@@ -376,6 +376,7 @@ export async function seedSide(db: PrismaClient, side: Side) {
       idempotencyKey: `recording:iso-${side}`,
       clientRecordingId: side === "a" ? "00000000-0000-4000-8000-00000000000a" : "00000000-0000-4000-8000-00000000000b",
       title: m(side, "os-upload"),
+      meetingId: i.meeting,
       manifest: [{ index: 0, bytes: 4, sha256: "0".repeat(64) }],
       segments: { create: [{ index: 0, bytes: 4, sha256: "0".repeat(64), data: Buffer.from(m(side, "os-audio")) }] },
     },

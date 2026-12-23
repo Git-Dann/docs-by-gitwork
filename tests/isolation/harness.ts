@@ -200,6 +200,8 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   "clients/*/wiki/changelog": (v) => v.changelog,
   "clients/*/wiki/course-requests": (v) => v.courseRequest,
   "clients/*/meetings": (v) => v.meeting,
+  // A phone recording (§449). The victim's own one, so only the ownership check can refuse it.
+  recordings: (v) => v.meeting,
   "clients/*/crm/actions": (v) => v.leadAction,
   "clients/*/projects": (v) => v.project,
   "clients/*/integrations": (v) => v.integrationConnection,
