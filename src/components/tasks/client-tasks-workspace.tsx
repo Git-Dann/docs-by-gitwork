@@ -48,7 +48,8 @@ import {
 } from "@/hooks/use-tasks";
 import { buildTaskStatusCounts } from "@/types/tasks";
 import type { FeatureBlockDTO, MilestoneDTO, TaskDTO } from "@/types/tasks";
-import { getClientMeeting, type ScribeMeeting } from "@/lib/api";
+import { getClientMeeting, listTasks, type ScribeMeeting } from "@/lib/api";
+import { useToast } from "@/components/ui/toast";
 import { TaskBoard } from "@/components/tasks/task-board";
 import { TaskList } from "@/components/tasks/task-list";
 import type { GanttBlock, GanttMilestone } from "@/components/tasks/gantt-chart";
@@ -124,7 +125,7 @@ export function ClientTasksWorkspace({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
   useEffect(() => {
     const fromUrl = searchParams.get("task");
-    if (fromUrl && !openTaskId) setOpenTaskId(fromUrl);
+    if (fromUrl) setOpenTaskId(fromUrl);
     const sourceMeetingId = searchParams.get("sourceMeeting");
     if (sourceMeetingId) {
       setFilters((prev) =>
@@ -133,9 +134,7 @@ export function ClientTasksWorkspace({ slug }: { slug: string }) {
           : { ...prev, sourceMeetingIds: [sourceMeetingId] },
       );
     }
-    // Intentionally only react to the search-params object identity; opening
-    // the drawer manually shouldn't fight the URL.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // Only when the URL changes: opening the drawer by hand shouldn't fight it.
   }, [searchParams]);
   const closeTaskDrawer = () => {
     setOpenTaskId(null);
@@ -158,8 +157,9 @@ export function ClientTasksWorkspace({ slug }: { slug: string }) {
   const { data: tasks = [], isPending: tasksLoading } = useTasks({
     clientId: clientId ?? undefined,
     doneWithinDays: allDone ? "all" : undefined,
-  });
+  }, { enabled: Boolean(clientId) }); // without it, the first request asked for every client's tasks
   const updateTask = useUpdateTask();
+  const toast = useToast();
   const { data: blocks = [] } = useFeatureBlocks(clientId);
   const { data: boardColumns = NO_COLUMNS } = useBoardColumns(clientId);
   const { data: releases = [] } = useReleases(clientId);
@@ -200,6 +200,13 @@ export function ClientTasksWorkspace({ slug }: { slug: string }) {
       return true;
     });
   }, [tasks, filters, planFilter]);
+
+  // Bulk actions only ever cover rows on screen: a filter or a refresh drops the rest.
+  const selectable = view === "archived" ? archivedTasks : filtered;
+  useEffect(() => {
+    const ids = new Set(selectable.map((t) => t.id));
+    setSelected((s) => ([...s].every((id) => ids.has(id)) ? s : new Set([...s].filter((id) => ids.has(id)))));
+  }, [selectable]);
 
   // Only dated blocks become Gantt bars; undated ones are board-only groupings.
   // A section shows on the Gantt once it has a span: explicit start/end, or — when
@@ -271,6 +278,23 @@ export function ClientTasksWorkspace({ slug }: { slug: string }) {
     () => milestones.map((m) => ({ id: m.id, name: m.name, date: m.date, color: m.color })),
     [milestones],
   );
+
+  /** The board's tasks come without descriptions, so ask for them before writing the file. */
+  async function exportCsv() {
+    const archived = view === "archived";
+    try {
+      const full = await listTasks({
+        clientId: clientId ?? undefined,
+        archived,
+        doneWithinDays: allDone ? "all" : undefined,
+        descriptions: true,
+      });
+      const byId = new Map(full.map((t) => [t.id, t.description]));
+      downloadTasksCsv(slug, (archived ? archivedTasks : filtered).map((t) => ({ ...t, description: byId.get(t.id) ?? null })));
+    } catch (e) {
+      toast.error("Couldn't export the tasks", e instanceof Error ? e.message : undefined);
+    }
+  }
 
   function switchView(v: View) {
     setView(v);
@@ -369,7 +393,7 @@ export function ClientTasksWorkspace({ slug }: { slug: string }) {
                 <button
                   type="button"
                   className={cn(menuItem, "gap-2")}
-                  onClick={() => downloadTasksCsv(slug, view === "archived" ? archivedTasks : filtered)}
+                  onClick={() => void exportCsv()}
                 >
                   <ArrowDownTrayIcon className="h-4 w-4 text-[var(--text-4)]" />
                   Export CSV ({(view === "archived" ? archivedTasks : filtered).length})
@@ -633,12 +657,17 @@ function CategoryManagerModal({
   onEdit: (block: FeatureBlockDTO) => void;
 }) {
   const del = useDeleteFeatureBlock();
+  const toast = useToast();
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const sortedBlocks = [...blocks].sort((a, b) => a.orderKey - b.orderKey || a.name.localeCompare(b.name));
 
   async function handleDelete(block: FeatureBlockDTO) {
-    await del.mutateAsync(block.id);
-    setConfirmingId(null);
+    try {
+      await del.mutateAsync(block.id);
+      setConfirmingId(null);
+    } catch (e) {
+      toast.error("Couldn't delete the category", e instanceof Error ? e.message : undefined);
+    }
   }
 
   return (

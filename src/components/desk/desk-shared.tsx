@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/format";
+import { isPastDue } from "@/lib/tasks/due";
 import type { TaskDTO, TaskStatus } from "@/types/tasks";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 
@@ -216,9 +217,7 @@ export function DeskTaskRow({
   showStatus?: boolean;
   index?: number;
 }) {
-  const overdue = task.dueDate
-    ? new Date(task.dueDate) < new Date() && task.status !== "DONE"
-    : false;
+  const overdue = task.status !== "DONE" && isPastDue(task.dueDate);
   return (
     <Link
       href={`/app/portal/${task.client.slug}/tasks`}

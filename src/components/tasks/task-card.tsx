@@ -4,7 +4,8 @@ import { FlagIcon, CalendarDaysIcon, BookmarkIcon } from "@heroicons/react/16/so
 import { daysInProgress, DEFAULT_STALE_DAYS } from "@/lib/tasks/stuck";
 import { cn, formatDate, taskRef } from "@/lib/format";
 import type { TaskDTO } from "@/types/tasks";
-import { releaseLabel } from "@/lib/tasks/releases";
+import { isPastDue } from "@/lib/tasks/due";
+import { releaseLabel, shownVersion } from "@/lib/tasks/releases";
 import { AssigneeStack } from "@/components/tasks/task-avatar";
 import { CardProgressChip, ItemTypeChip, SignOffChip, TierChip } from "@/components/tasks/product-card-parts";
 import { TaskPriorityDot, TaskStatusBadge, TaskLabelBadge, TaskBlockedBadge } from "@/components/tasks/task-badges";
@@ -12,7 +13,7 @@ import { TaskPriorityDot, TaskStatusBadge, TaskLabelBadge, TaskBlockedBadge } fr
 /** Is the due date in the past and the task still open? */
 function isOverdue(task: TaskDTO): boolean {
   if (!task.dueDate || task.status === "DONE") return false;
-  return new Date(task.dueDate).getTime() < Date.now();
+  return isPastDue(task.dueDate);
 }
 
 const PRIORITY_FLAG: Record<string, { iconColor: string; label: string }> = {
@@ -166,7 +167,7 @@ export const TaskCard = memo(function TaskCard({
             style={{ fontFamily: "var(--font-mono)" }}
             title={releaseLabel(task.release)}
           >
-            {task.release.version}
+            {shownVersion(task.release)}
           </span>
         ) : null}
 

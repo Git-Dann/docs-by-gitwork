@@ -82,8 +82,12 @@ export function FeatureBlockFormModal({
 
   async function handleDelete() {
     if (!block) return;
-    await del.mutateAsync(block.id);
-    onClose();
+    try {
+      await del.mutateAsync(block.id);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't delete it");
+    }
   }
 
   return (

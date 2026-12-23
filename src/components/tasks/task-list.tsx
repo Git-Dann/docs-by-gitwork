@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { cn, formatDate, taskRef } from "@/lib/format";
+import { isPastDue } from "@/lib/tasks/due";
 import type { TaskDTO, TaskStatus, TaskPriority } from "@/types/tasks";
 import { TASK_STATUSES, TASK_STATUS_LABELS } from "@/types/tasks";
 import { AssigneeStack } from "@/components/tasks/task-avatar";
@@ -12,7 +13,7 @@ import { ChevronDownIcon, ChevronRightIcon, CheckIcon, FlagIcon } from "@heroico
 
 function isOverdue(task: TaskDTO): boolean {
   if (!task.dueDate || task.status === "DONE") return false;
-  return new Date(task.dueDate).getTime() < Date.now();
+  return isPastDue(task.dueDate);
 }
 
 // Restrained, on-brand: one quiet labelled status dot per group (no rainbow fills).

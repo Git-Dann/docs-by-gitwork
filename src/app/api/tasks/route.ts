@@ -19,7 +19,7 @@ function taskListResponse(task: TaskDTO): TaskDTO {
     release: task.release,
     parentId: task.parentId,
     title: task.title,
-    description: null,
+    description: task.description,
     acceptanceCriteria: null,
     status: task.status,
     boardColumnId: task.boardColumnId,
@@ -30,10 +30,10 @@ function taskListResponse(task: TaskDTO): TaskDTO {
     startedAt: task.startedAt,
     completedAt: task.completedAt,
     archivedAt: task.archivedAt,
-    blockedReason: null,
-    blockedAt: null,
+    blockedReason: task.blockedReason,
+    blockedAt: task.blockedAt,
     blockedResponse: null,
-    blockedResponseAt: null,
+    blockedResponseAt: task.blockedResponseAt,
     flag: task.flag ?? null,
     commentCount: task.commentCount,
     subtaskCount: task.subtaskCount,
@@ -68,6 +68,7 @@ export async function GET(req: Request) {
       archived: url.searchParams.get("archived") ?? undefined,
       limit: url.searchParams.get("limit") ?? undefined,
       doneWithinDays: url.searchParams.get("doneWithinDays") ?? undefined,
+      descriptions: url.searchParams.get("descriptions") ?? undefined,
     });
     // Default the active board/list to the last 90 days of DONE (older ones load
     // on demand via doneWithinDays=all). The Archived tab and status-filtered /
@@ -88,6 +89,7 @@ export async function GET(req: Request) {
       // response when a workspace has a large backlog.
       limit: Math.min(q.limit ?? MAX_TASK_LIST_ROWS, MAX_TASK_LIST_ROWS),
       doneWithinDays,
+      withDescriptions: q.descriptions === "true",
     });
     return apiOk(tasks.map(taskListResponse));
   } catch (e) {

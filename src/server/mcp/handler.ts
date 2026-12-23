@@ -2586,6 +2586,7 @@ const TOOLS: ToolDef[] = [
         assigneeId: parsed.assigneeId,
         // Active + archived, as the description promises — not archived-only (§177).
         includeArchived: parsed.includeArchived ?? false,
+        withDescriptions: Boolean(parsed.q), // only to search them
       });
       if (parsed.q) {
         const needle = parsed.q.toLowerCase();
@@ -2593,7 +2594,7 @@ const TOOLS: ToolDef[] = [
           (t) =>
             t.title.toLowerCase().includes(needle) ||
             (t.description ?? "").toLowerCase().includes(needle),
-        );
+        ).map((t) => ({ ...t, description: null }));
       }
       const total = tasks.length;
       const cap = parsed.limit ?? 100;

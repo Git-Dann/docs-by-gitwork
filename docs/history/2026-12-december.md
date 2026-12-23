@@ -9399,3 +9399,21 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - A finished task no longer asks the client to unblock it. Course requests keep the day they were first
   sent. An unassigned document can only be added to a wiki in its own business. A link shared for one
   section can't write to the Launchpad. Failed saves in the wiki's settings, code and monitors say so.
+
+## §458 — Tasks, reviewed: blocked work that never showed, and a day-early "overdue"
+
+- **Blocked tasks never looked blocked.** The task list sent no blocked fields, so a card had no red
+  stroke or badge and Dispatch counted nobody's work as blocked. The list now carries the first 200
+  characters of the reason and its dates.
+- **Subtask progress was always 0%** on cards: the done count was only worked out in the drawer.
+- **Due today showed as overdue** on cards, the list and the Desk. One rule now: `isPastDue`
+  (`src/lib/tasks/due.ts`), which compares days.
+- **Descriptions were missing** from Slack project updates set to show them, from the CSV download, and
+  from the MCP's `list_tasks` search. Asked for only where they're needed (`withDescriptions`).
+- A task or release on an **archived project** couldn't be saved at all. The project is only checked when
+  it changes.
+- **"Published" was said when Slack had refused** the roll-up, the daily update or a broadcast. Each now
+  says so, and a broadcast names the clients it didn't reach.
+- **Bulk actions** covered tasks a filter had since hidden. Selection follows what's on screen.
+- A link to a deleted task loaded for ever, and "Delivers" did nothing with a task already open. Comment
+  notifications showed mention codes. Cards show a release's changelog number where a client uses those.

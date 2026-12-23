@@ -153,7 +153,7 @@ function taskRowToDTO(row: TaskRow): TaskDTO {
  * criteria, and imported ClickUp metadata can be arbitrarily large, so keep
  * them behind the detail endpoint instead of repeating them for every card.
  */
-function taskListDTO(task: TaskDTO): TaskDTO {
+function taskListDTO(task: TaskDTO, withDescription = false): TaskDTO {
   return {
     // Keep this an explicit allowlist. Spreading TaskDTO here would make a
     // future large field leak into every board/list response again.
@@ -166,7 +166,7 @@ function taskListDTO(task: TaskDTO): TaskDTO {
     release: task.release,
     parentId: task.parentId,
     title: task.title,
-    description: null,
+    description: withDescription ? task.description : null,
     acceptanceCriteria: null,
     status: task.status,
     boardColumnId: task.boardColumnId,
@@ -177,10 +177,11 @@ function taskListDTO(task: TaskDTO): TaskDTO {
     startedAt: task.startedAt,
     completedAt: task.completedAt,
     archivedAt: task.archivedAt,
-    blockedReason: null,
-    blockedAt: null,
+    // Short, so a card can say it's blocked and counts of blocked work are right.
+    blockedReason: task.blockedReason?.slice(0, 200) ?? null,
+    blockedAt: task.blockedAt,
     blockedResponse: null,
-    blockedResponseAt: null,
+    blockedResponseAt: task.blockedResponseAt,
     flag: task.flag ?? null,
     commentCount: task.commentCount,
     subtaskCount: task.subtaskCount,
@@ -489,6 +490,8 @@ export async function listTasks(
     plannedOnly?: boolean;
     /** Exclude DONE. */
     openOnly?: boolean;
+    /** Send each task's description too. Off for boards: they can be very long. */
+    withDescriptions?: boolean;
   } = {},
 ): Promise<TaskDTO[]> {
   const where = await clientScopeWhere(user);
@@ -575,8 +578,22 @@ export async function listTasks(
     include: taskInclude,
     ...(opts.limit ? { take: opts.limit } : {}),
   });
-  const tasks = await attachScribeSources(user.workspaceId, rows.map(taskRowToDTO));
-  return tasks.map(taskListDTO);
+  const [tasks, doneSubtasks] = await Promise.all([
+    attachScribeSources(user.workspaceId, rows.map(taskRowToDTO)),
+    countDoneSubtasks(user.workspaceId, rows.filter((r) => r._count.subtasks > 0).map((r) => r.id)),
+  ]);
+  return tasks.map((t) => taskListDTO({ ...t, subtaskDoneCount: doneSubtasks.get(t.id) ?? 0 }, opts.withDescriptions));
+}
+
+/** How many of each parent's subtasks are done: one query for the whole list. */
+async function countDoneSubtasks(workspaceId: string, parentIds: string[]): Promise<Map<string, number>> {
+  if (parentIds.length === 0) return new Map();
+  const rows = await prisma.task.groupBy({
+    by: ["parentId"],
+    where: { workspaceId, parentId: { in: parentIds }, status: "DONE" },
+    _count: { _all: true },
+  });
+  return new Map(rows.map((r) => [r.parentId as string, r._count._all]));
 }
 
 /**
@@ -615,7 +632,7 @@ export async function listCardLinks(
       include: taskInclude,
     }),
   ]);
-  return { linked: linked.map(taskRowToDTO), candidates: candidates.map(taskRowToDTO) };
+  return { linked: linked.map((r) => taskListDTO(taskRowToDTO(r))), candidates: candidates.map((r) => taskListDTO(taskRowToDTO(r))) };
 }
 
 export async function getTask(user: EffectiveUser, id: string): Promise<TaskDetailDTO> {
@@ -1219,6 +1236,7 @@ export async function updateTask(
       flaggedAt: true,
       blockedReason: true,
       blockedAt: true,
+      projectId: true,
     },
   });
   if (!existing) throw new ForbiddenError("Task not found");
@@ -1276,7 +1294,10 @@ export async function updateTask(
     }
   }
   if (input.projectId !== undefined) {
-    if (input.projectId) await assertProjectInClient(user.workspaceId, existing.clientId, input.projectId);
+    // Only when it changes: a task on a project since archived could otherwise never be saved again.
+    if (input.projectId && input.projectId !== existing.projectId) {
+      await assertProjectInClient(user.workspaceId, existing.clientId, input.projectId);
+    }
     data.projectId = input.projectId || null;
   }
   if (input.dueDate !== undefined) data.dueDate = input.dueDate ? new Date(input.dueDate) : null;
@@ -1972,7 +1993,7 @@ export async function addTaskComment(
       title: `New comment on "${task.title}"`,
       titleForCount: (n) =>
         n === 1 ? `New comment on "${task.title}"` : `${n} new comments on "${task.title}"`,
-      body: body.slice(0, 140),
+      body: stripMentionTokens(body).trim().slice(0, 140),
       actionUrl: `/app/portal/${task.client.slug}/tasks?task=${taskId}`,
       groupKey: `tasks.commented:${taskId}`,
       metadata: { taskId, commentId: row.id },

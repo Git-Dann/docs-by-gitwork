@@ -349,6 +349,8 @@ export type BroadcastResult = {
   ok: boolean;
   postedCount: number;
   channels: string[];
+  /** Where Slack refused the post, by name. */
+  failed: string[];
 };
 
 /** A recent ad-hoc Slack push, for the broadcast card's history line. */

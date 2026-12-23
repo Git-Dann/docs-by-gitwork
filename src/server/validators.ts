@@ -1252,6 +1252,8 @@ export const taskListQuerySchema = z.object({
   // boards). "all" disables the cap so older done tasks load on demand. The route
   // applies a sensible default when absent.
   doneWithinDays: z.union([z.coerce.number().int().min(0).max(3650), z.literal("all")]).optional(),
+  // "true" → each task's description too (the CSV download). Boards leave them out.
+  descriptions: z.enum(["true", "false"]).optional(),
 });
 
 /** Bulk edit — apply one patch (any subset of fields) to many tasks at once. */
