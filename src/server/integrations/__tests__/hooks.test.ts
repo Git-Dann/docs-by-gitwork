@@ -1,5 +1,5 @@
 /**
- * Being told of changes as they happen (CLAUDE.md §470), for every tool that offers it: how it's
+ * Being told of changes as they happen (CLAUDE.md §480), for every tool that offers it: how it's
  * asked for, what's believed, and that one call reads one item rather than the whole board.
  */
 import { createHmac } from "node:crypto";

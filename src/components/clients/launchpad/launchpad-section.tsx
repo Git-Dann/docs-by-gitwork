@@ -201,7 +201,7 @@ function DetailFields({
         </span>
         <span
           className={`shrink-0 text-[10px] font-semibold uppercase tracking-wide ${
-            blank > 0 ? "text-[var(--warning-500)]" : "text-[var(--text-4)]"
+            blank > 0 ? "text-[var(--warning-text)]" : "text-[var(--text-4)]"
           }`}
           style={{ fontFamily: MONO }}
         >

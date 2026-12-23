@@ -457,7 +457,7 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
   {
     prefix: "integration-hook/",
     api: "/api/integration-hook",
-    why: "A client's tool saying something changed (§470). The address carries 32 random bytes, stored only as a hash, for one live connection (Jira's one shared address is held to its signature instead); tools that sign are checked. All a call can do is have us read those items from the tool with the connection's own key. It's told nothing back, and a suspended business's are dropped.",
+    why: "A client's tool saying something changed (§480). The address carries 32 random bytes, stored only as a hash, for one live connection (Jira's one shared address is held to its signature instead); tools that sign are checked. All a call can do is have us read those items from the tool with the connection's own key. It's told nothing back, and a suspended business's are dropped.",
     proof: /receiveHook|hookInUse/,
   },
   {

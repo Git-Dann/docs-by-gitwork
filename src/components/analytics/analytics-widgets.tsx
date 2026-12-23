@@ -186,7 +186,7 @@ export function TrendBadge({
   if (!delta || delta.deltaPct == null || delta.direction === "flat") return flat;
   const up = delta.direction === "up";
   const good = goodWhen === "neutral" ? null : up === (goodWhen === "up");
-  const color = good == null ? "var(--text-3)" : good ? "var(--success-500)" : "var(--danger-500)";
+  const color = good == null ? "var(--text-3)" : good ? "var(--success-text)" : "var(--danger-500)";
   const pct = Math.abs(Math.round(delta.deltaPct * 100));
   return (
     <span

@@ -190,9 +190,9 @@ export const UndoToast: React.FC<UndoToastProps> = ({
     if (icon) return icon;
     switch (variant) {
       case 'success':
-        return <CheckIcon className="w-4 h-4 text-[var(--success-500)]" />;
+        return <CheckIcon className="w-4 h-4 text-[var(--success-text)]" />;
       case 'warning':
-        return <ExclamationTriangleIcon className="w-4 h-4 text-[var(--warning-500)]" />;
+        return <ExclamationTriangleIcon className="w-4 h-4 text-[var(--warning-text)]" />;
       case 'error':
         return <ExclamationCircleIcon className="w-4 h-4 text-[var(--danger-500)]" />;
       case 'info':
@@ -245,7 +245,7 @@ export const UndoToast: React.FC<UndoToastProps> = ({
               animate={{ scale: 1 }}
               transition={reduceMotion ? instant : springSnappy}
             >
-              <CheckIcon className="w-4 h-4 text-[var(--success-500)]" />
+              <CheckIcon className="w-4 h-4 text-[var(--success-text)]" />
             </motion.div>
           ) : (
             getVariantIcon()

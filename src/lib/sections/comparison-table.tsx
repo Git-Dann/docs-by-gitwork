@@ -61,7 +61,7 @@ function CellPreview({
 }) {
   if (value === true) {
     return (
-      <span className={positive ? "text-[var(--success-500)]" : "text-[var(--text-3)]"}>
+      <span className={positive ? "text-[var(--success-text)]" : "text-[var(--text-3)]"}>
         <CheckIcon className="inline h-4 w-4" />
       </span>
     );

@@ -1690,20 +1690,6 @@ export async function updatePulseEmbedConfig(patch: {
   });
 }
 
-export interface FixAgentResult {
-  proposedFixes: Array<{ checkKey: string; filePath: string; newContent: string; explanation: string }>;
-  prUrl: string | null;
-  manualActions: Array<{ checkKey: string; label: string; why: string }>;
-  summary: string;
-}
-
-export async function triggerFixAgent(scanId: string): Promise<FixAgentResult> {
-  return apiFetch<FixAgentResult>(
-    `/api/pulse/scans/${scanId}/fix-agent`,
-    { method: "POST" },
-  );
-}
-
 export async function triggerBrowserAgent(scanId: string): Promise<{ insights: BrowserAgentInsights; checksAdded: number }> {
   return apiFetch<{ insights: BrowserAgentInsights; checksAdded: number }>(
     `/api/pulse/scans/${scanId}/run-browser`,

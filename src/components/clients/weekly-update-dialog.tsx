@@ -173,11 +173,11 @@ export function WeeklyUpdateDialog({
             disabled={!body || !result || publish.isPending}
             title="Show this update to the client in their wiki, under Updates"
           >
-            {published ? <CheckIcon className="h-4 w-4 text-[var(--success-500)]" /> : <GlobeAltIcon className="h-4 w-4" />}
+            {published ? <CheckIcon className="h-4 w-4 text-[var(--success-text)]" /> : <GlobeAltIcon className="h-4 w-4" />}
             {published ? "On their wiki" : publish.isPending ? "Publishing…" : "Publish to wiki"}
           </button>
           <button type="button" onClick={copy} className="app-button app-button-secondary app-button-sm" disabled={!body}>
-            {copied ? <CheckIcon className="h-4 w-4 text-[var(--success-500)]" /> : <ClipboardDocumentIcon className="h-4 w-4" />}
+            {copied ? <CheckIcon className="h-4 w-4 text-[var(--success-text)]" /> : <ClipboardDocumentIcon className="h-4 w-4" />}
             {copied ? "Copied" : "Copy"}
           </button>
           <a

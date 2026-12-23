@@ -43,8 +43,8 @@ export function OverdueTasksCard() {
                   <span className="shrink-0 text-[10px] text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>
                     {taskRef(t.id)}
                   </span>
-                  <span className="truncate text-sm font-medium text-[var(--text-1)]">{t.title}</span>
-                  <span className="shrink-0 truncate text-[11px] text-[var(--text-4)]">· {t.client.name}</span>
+                  <span className="truncate text-sm font-medium text-[var(--text-1)]" title={t.title}>{t.title}</span>
+                  <span className="hidden shrink-0 truncate text-[11px] text-[var(--text-4)] sm:inline">· {t.client.name}</span>
                 </div>
                 <span className="shrink-0 text-[11px] font-medium tabular-nums text-red-600">
                   {t.dueDate ? formatDate(t.dueDate) : ""}

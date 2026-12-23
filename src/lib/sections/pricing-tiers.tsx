@@ -383,7 +383,7 @@ export const pricingTiersSection = defineSection<PricingTiersSectionData>({
               <ul className="mt-4 space-y-2 text-sm leading-6 text-[var(--text-2)]">
                 {tier.features.map((feature, fi) => (
                   <li key={fi} className="flex items-start gap-2">
-                    <CheckIcon className="mt-1 h-3.5 w-3.5 text-[var(--success-500)] shrink-0" />
+                    <CheckIcon className="mt-1 h-3.5 w-3.5 text-[var(--success-text)] shrink-0" />
                     <span>{feature || "—"}</span>
                   </li>
                 ))}

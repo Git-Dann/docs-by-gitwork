@@ -54,7 +54,6 @@ export function usePermissions() {
     // Off → Docs is scoped to the lightweight types (no proposals/contracts). Default off for devs.
     canViewAdminDocTypes: can("docs.viewAdminTypes"),
     // Action gates (view vs manage + high-risk)
-    canRunFixAgent: can("pulse.fixAgent"),
     /** Triage Pulse findings (send to board, accept risk, dismiss). Mirrors server canManagePulse. */
     canManagePulse: can("pulse.manage"),
     canManageCode: can("code.manage"),

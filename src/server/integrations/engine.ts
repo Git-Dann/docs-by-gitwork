@@ -710,7 +710,7 @@ async function claim(connectionId: string, at: Date): Promise<boolean> {
   return count > 0;
 }
 
-/** For somebody waiting at a button: most runs are over in a second or two (§470). */
+/** For somebody waiting at a button: most runs are over in a second or two (§480). */
 async function claimSoon(connectionId: string): Promise<boolean> {
   for (const ms of [300, 700, 1500]) {
     if (await claim(connectionId, new Date())) return true;
@@ -783,7 +783,7 @@ export const NUDGE_AFRESH = "**";
 export type WaitingOutcome = { status: "busy" | "skipped" } | { status: "everything"; full: boolean } | { status: "done"; looked: number; sent: number };
 
 /**
- * Only what's waiting (§470): the items the tool has said changed, and the cards changed here. It
+ * Only what's waiting (§480): the items the tool has said changed, and the cards changed here. It
  * reads those and nothing else, and leaves the scheduled run's place and figures alone, so
  * whatever this misses, that still finds. For the same reason a failure here isn't reported: if
  * something is really wrong, the scheduled run meets it too, and that's the one that says so.

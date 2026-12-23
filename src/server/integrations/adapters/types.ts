@@ -82,7 +82,7 @@ export interface HookCall {
 }
 
 /**
- * Being told of changes as they happen (§470). A call only ever says WHICH items to look at; what
+ * Being told of changes as they happen (§480). A call only ever says WHICH items to look at; what
  * they say is then read from the tool like anything else.
  */
 export interface ProviderHooks {

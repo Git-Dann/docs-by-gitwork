@@ -30,7 +30,6 @@ import {
   getPulseStats,
   sharePulseScan,
   unsharePulseScan,
-  triggerFixAgent,
   triggerBrowserAgent,
   triggerDiscoveryKit,
   loadDemoScan,
@@ -373,12 +372,6 @@ export function useGeneratePulseProposal() {
       refreshScanLists(queryClient);
       queryClient.invalidateQueries({ queryKey: ["proposals"] });
     },
-  });
-}
-
-export function useRunFixAgent() {
-  return useMutation({
-    mutationFn: triggerFixAgent,
   });
 }
 

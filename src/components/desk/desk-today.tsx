@@ -167,7 +167,7 @@ function NumbersStrip({
           {i > 0 ? <span className="text-[var(--border-1)]">·</span> : null}
           <span
             className={cn(
-              p.danger ? "text-[var(--danger-500)]" : p.good ? "text-[var(--success-500)]" : "",
+              p.danger ? "text-[var(--danger-500)]" : p.good ? "text-[var(--success-text)]" : "",
             )}
           >
             {p.label}

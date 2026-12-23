@@ -1,5 +1,5 @@
 /**
- * A client's tool telling us something changed (CLAUDE.md §470). Answered at once, since most of
+ * A client's tool telling us something changed (CLAUDE.md §480). Answered at once, since most of
  * them give up on an address that takes more than a few seconds, and looked at afterwards.
  * GET (and so HEAD) says whether the address is in use, which Trello asks before using it.
  */

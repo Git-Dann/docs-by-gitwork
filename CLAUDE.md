@@ -211,7 +211,7 @@ GEMINI_API_KEY=""      # optional
 # API auth — gates all /api/ routes (except /api/health)
 API_KEY=""             # never NEXT_PUBLIC_API_KEY: no longer accepted (§353). Unset = only sessions/workspace keys work
 
-# GitHub — required for Pulse repo scans and fix-agent PR creation
+# GitHub — required for Pulse repo scans. Read only: Pulse never writes to a repo (§470)
 GITHUB_TOKEN=""        # PAT with repo + metadata read permissions
 
 # Encryption — used by the client onboarding flow to encrypt bank details
@@ -258,7 +258,7 @@ The sidebar uses different labels from the URL routes — mapping below.
 | Sidebar label | Route | Server module | Description |
 |---|---|---|---|
 | **Foundry HQ** | `/app` | — | Dashboard overview. `/app/projects/[slug]` hangs off it (project detail; `app-shell.tsx` deliberately highlights HQ for it) |
-| **Pulse** | `/app/pulse` | `src/server/pulse*.ts` + `pulse-agents/` | AI project validation — ~600 checks in `checks-registry.ts`, gap analysis, GitHub fix-agent, continuous monitors. Also hosts the optional **Study** research tool (no longer a top-level module — see §26) |
+| **Pulse** | `/app/pulse` | `src/server/pulse*.ts` + `pulse-agents/` | AI project validation — ~600 checks in `checks-registry.ts`, gap analysis, continuous monitors. Also hosts the optional **Study** research tool (no longer a top-level module — see §26) |
 | **Provenance** (lab) | `/app/provenance` | `src/server/provenance/` | Attestation layer — strikes a **Countermark** from a completed Pulse scan: a frozen, digest-and-seal-verified certificate of what a piece of software was found to be, what could **not** be established, and how long the mark is valid for. Public certificate at `/countermark/[token]` (no auth, noindex). **No sidebar item** — entry point is Settings → Labs (§4a) while it's an experiment. Gated by the **admin-only `provenance` feature perm** (default-off, NOT a module id — see §38); issuing/revoking is the separate high-risk `provenance.issue`. See §38 + `docs/provenance.md` |
 | **Platform** | `/app/platform` | `src/server/platform/` | Gitwork's console of every business on Foundry: add a business, see what each one has (§270–§274). **No sidebar item since §276** — reached from **Settings → Labs**, where the row shows only to platform admins (`User.isPlatformAdmin` or the seed list in `src/server/platform/admin.ts`). The gate is the page itself (`notFound()` on a live `isPlatformAdminUserId` read) and `requirePlatformAdmin` on every `/api/platform` route; a workspace Super Admin is not enough. In `UNGATED_APP_PREFIXES` so no external role reaches it. **Demo Co** (§366): a demo business made, opened and reset from its console (`src/server/platform/demo-workspace.ts`); every demo seed route writes there, never into Gitwork. The same panel finds what the old seeds left in other businesses, by exact seed fingerprints, and removes it after a preview (§367, `demo-cleanup.ts`). **Suspend / Lift** (§368): a business's overview suspends it with a reason (platform admins only see it), audit-logged; `Workspace.suspendedAt` then refuses it everywhere the workspace gate runs and its members see one "This business is suspended" page. Gitwork can never be suspended; Demo Co needs an extra tick. **Export and delete** (§369): a business's Data section downloads everything it holds as a zip and deletes it (typed slug; never Gitwork or Demo Co; only once suspended and after an export from the last 24 hours), with the tables worked out from the schema in `src/server/platform/workspace-scope.ts` |
 | **Staff** (was Code) | `/app/staff` · Developers `/app/staff/developers` · Hiring `/app/staff/hiring/**` (legacy `/app/code`, `/app/codeclear/**` redirect) | `src/server/codeclear*.ts` | People, developers, and Hiring (overview, pipeline, DevSignal). See §87.1 for the path map. ⚠️ `/app/staff/hiring/devsignal` must stay ahead of `/app/staff` in `MODULE_PATHS`, or admin-only DevSignal regates onto the staff-inherited `codeclear` module |
@@ -366,7 +366,7 @@ src/
       settings/                   ← Settings page (Dispatch's tabs moved to dispatch/, §371)
       dispatch/                   ← Dispatch's page: settings, knowledge base, library, tuning (§371)
     api/                          ← REST API routes (all gated by middleware)
-      pulse/scans/                ← Pulse scan CRUD + run/stream/cancel/fix-agent/share
+      pulse/scans/                ← Pulse scan CRUD + run/stream/cancel/share
       pulse/monitors/             ← GitHub monitors CRUD
       study/studies/              ← Study CRUD + plan/run/stream
       support/clients/            ← Care client/ticket/conversation CRUD
@@ -397,7 +397,6 @@ src/
       browser-agent.ts            ← Headless browser / rendered HTML checks
       code-agent.ts               ← GitHub repo analysis
       deploy-agent.ts             ← Deployment / infra checks
-      fix-agent.ts                ← Auto-generates fix PRs on GitHub
       monitor.ts                  ← GitHub webhook monitors, triggerMonitorScan
     study.ts                      ← Study CRUD + runStudy pipeline (uses after() for async)
     study-agents/
@@ -1242,6 +1241,7 @@ be resolved by reading. Do not renumber either one.
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
 - **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
 - **§453** — Notion, Airtable and monday.com are two-way too
+- **§480** — Integrations: changes arrive in seconds, and are sent within a minute
 - **§465** — Recordings: hear them on the web, and say who's speaking; tasks and calendar for the phone
 - **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left
 - **§462** — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly
@@ -1255,4 +1255,4 @@ be resolved by reading. Do not renumber either one.
 - **§467** — Sign-in, billing, roles and MCP, reviewed: locked documents that could change, and permissions that came back
 - **§468** — Pulse, monitors and scheduled work, reviewed: outages nobody was told about, and re-scans that weren't comparable
 - **§469** — Studio, Settings, Starters and Handbook, reviewed: access saves that wiped clients, and edits undone by a deploy
-- **§470** — Integrations: changes arrive in seconds, and are sent within a minute
+- **§470** — Pulse never writes to a repo, and green and amber words can be read

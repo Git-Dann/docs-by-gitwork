@@ -139,7 +139,7 @@ export function MyDeveloperCard({ number }: { number: string }) {
                 </button>
               ) : null}
               {removeHandle && !draft.githubHandle.trim() ? (
-                <span className="mt-1 block text-[12px] font-normal text-[var(--warning-500)]">
+                <span className="mt-1 block text-[12px] font-normal text-[var(--warning-text)]">
                   Your GitHub username will be removed when you save. Add your own any time.
                 </span>
               ) : null}

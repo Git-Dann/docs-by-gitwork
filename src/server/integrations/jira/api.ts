@@ -213,7 +213,7 @@ export class JiraApi {
     return r.id;
   }
 
-  /** Ask to be told when an issue or version in the project changes. Its id (§470). */
+  /** Ask to be told when an issue or version in the project changes. Its id (§480). */
   async addHook(url: string, jqlFilter: string): Promise<string> {
     const events = ["jira:issue_created", "jira:issue_updated", "jira:version_created", "jira:version_updated", "jira:version_released", "jira:version_unreleased"];
     const r = await this.request<{ webhookRegistrationResult?: unknown[] }>("/webhook", { method: "POST", body: { url, webhooks: [{ events, jqlFilter }] }, once: true });

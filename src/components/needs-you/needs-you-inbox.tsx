@@ -165,7 +165,7 @@ export function NeedsYouInbox() {
           <span
             className={cn(
               "widget-header__status truncate",
-              counts.open === 0 ? "text-[var(--success-500)]" : critical > 0 ? "text-[var(--danger-500)]" : "text-[var(--warning-500)]",
+              counts.open === 0 ? "text-[var(--success-text)]" : critical > 0 ? "text-[var(--danger-500)]" : "text-[var(--warning-text)]",
             )}
             style={{ fontFamily: "var(--font-mono)" }}
           >
@@ -300,7 +300,7 @@ function Empty({ view, filtered, line }: { view: InboxView; filtered: boolean; l
   return (
     <div className="flex items-center gap-3 px-4 py-6">
       {view === "open" && !filtered ? (
-        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--success-50)] text-[var(--success-500)]">
+        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--success-50)] text-[var(--success-text)]">
           <CheckIcon className="h-4 w-4" strokeWidth={2.5} />
         </span>
       ) : null}

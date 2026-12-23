@@ -208,7 +208,7 @@ function Results({ report, latest }: { report: AiAnswersReport; latest: AnswerRu
         />
       </div>
       {summary.failed > 0 ? (
-        <p className="text-sm text-[var(--warning-500)]">
+        <p className="text-sm text-[var(--warning-text)]">
           {summary.failed} answer{summary.failed === 1 ? "" : "s"} couldn&apos;t be asked and {summary.failed === 1 ? "is" : "are"} left out of these
           figures. The reasons are under each question.
         </p>
@@ -253,7 +253,7 @@ function EngineTable({ report, latest }: { report: AiAnswersReport; latest: Answ
               </td>
               <td className={cn(td, "text-right tabular-nums")}>{e.answered ? e.named : "—"}</td>
               <td className={cn(td, "text-right tabular-nums")}>{e.answered ? e.cited : "—"}</td>
-              <td className={cn(td, "text-right tabular-nums", e.failed > 0 && "text-[var(--warning-500)]")}>{e.failed || "—"}</td>
+              <td className={cn(td, "text-right tabular-nums", e.failed > 0 && "text-[var(--warning-text)]")}>{e.failed || "—"}</td>
             </tr>
           ))}
           {notAsked.map((e) => (
@@ -274,13 +274,13 @@ function Verdict({ r }: { r: AnswerResult | undefined }) {
   if (!r) return <span className="text-[var(--text-4)]">—</span>;
   if (r.status !== "ok")
     return (
-      <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--warning-500)]" title={r.error ?? undefined}>
+      <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--warning-text)]" title={r.error ?? undefined}>
         Couldn&apos;t ask
       </span>
     );
-  if (r.named && r.cited) return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--success-500)]">Named + cited</span>;
-  if (r.named) return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--success-500)]">Named</span>;
-  if (r.cited) return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--success-500)]">Cited</span>;
+  if (r.named && r.cited) return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--success-text)]">Named + cited</span>;
+  if (r.named) return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--success-text)]">Named</span>;
+  if (r.cited) return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--success-text)]">Cited</span>;
   return <span className="font-mono text-[11px] uppercase tracking-[0.04em] text-[var(--text-4)]">Not mentioned</span>;
 }
 
@@ -373,7 +373,7 @@ function AnswerDetail({ engine, r }: { engine: AiEngineId; r: AnswerResult | und
       {!r ? (
         <p className="text-sm text-[var(--text-4)]">Not asked in this run.</p>
       ) : r.status !== "ok" ? (
-        <p className="text-sm text-[var(--warning-500)]">{r.error}</p>
+        <p className="text-sm text-[var(--warning-text)]">{r.error}</p>
       ) : (
         <>
           <p className="whitespace-pre-wrap break-words text-sm text-[var(--text-2)]">{r.excerpt}</p>

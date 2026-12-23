@@ -84,7 +84,7 @@ export const categoryChecklistSection = defineSection<CategoryChecklistSectionDa
                 <InlineStringList
                   items={group.items ?? []}
                   onChange={(items) => updateGroup(i, { items })}
-                  marker={() => <CheckIcon className="h-3.5 w-3.5 text-[var(--success-500)]" />}
+                  marker={() => <CheckIcon className="h-3.5 w-3.5 text-[var(--success-text)]" />}
                   placeholder="Check item"
                   addLabel="Add item"
                 />
@@ -118,7 +118,7 @@ export const categoryChecklistSection = defineSection<CategoryChecklistSectionDa
                   key={j}
                   className="flex items-start gap-2 text-pretty text-[13px] leading-[1.45] text-[var(--doc-ink-soft,#4b4a44)]"
                 >
-                  <CheckIcon className="mt-[0.15em] h-3.5 w-3.5 shrink-0 text-[var(--success-500)]" />
+                  <CheckIcon className="mt-[0.15em] h-3.5 w-3.5 shrink-0 text-[var(--success-text)]" />
                   <span>{item}</span>
                 </li>
               ))}

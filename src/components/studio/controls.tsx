@@ -107,7 +107,7 @@ export function ColorField({ value, onChange }: { value: string; onChange: (c: s
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
           />
         </span>
-        <input className="app-input w-full min-w-0 font-mono text-[12px]" value={value} onChange={(e) => onChange(e.target.value)} />
+        <input aria-label="Colour code" className="app-input w-full min-w-0 font-mono text-[12px]" value={value} onChange={(e) => onChange(e.target.value)} />
       </div>
       <div className="flex items-center gap-2" title="Opacity">
         <span className="relative flex h-4 flex-1 items-center">

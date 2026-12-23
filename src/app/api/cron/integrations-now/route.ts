@@ -10,7 +10,7 @@ export const maxDuration = 300;
  * GET /api/cron/integrations-now  (VPS crontab, every minute — deploy/crontab)
  *
  * Only what's waiting: items a client's tool has just told us of, and cards just changed here
- * (CLAUDE.md §470). integrations-sync still goes over everything.
+ * (CLAUDE.md §480). integrations-sync still goes over everything.
  */
 export async function GET(request: NextRequest) {
   try {

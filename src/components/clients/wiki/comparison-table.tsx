@@ -70,7 +70,7 @@ export function CellGlyph({ cell }: { cell: ComparisonCell | undefined }) {
   if (state === "yes") {
     return (
       <span className="inline-flex flex-col items-center gap-0.5">
-        <CheckIcon aria-hidden="true" className="h-[18px] w-[18px] stroke-[2.4] text-[var(--success-500)]" />
+        <CheckIcon aria-hidden="true" className="h-[18px] w-[18px] stroke-[2.4] text-[var(--success-text)]" />
         <span className="sr-only">{CELL_LABEL.yes}</span>
         {qualifier}
       </span>
@@ -88,7 +88,7 @@ export function CellGlyph({ cell }: { cell: ComparisonCell | undefined }) {
   if (state === "partial") {
     return (
       <span className="inline-flex flex-col items-center gap-0.5">
-        <PartialGlyph className="h-4 w-4 text-[var(--warning-500)]" />
+        <PartialGlyph className="h-4 w-4 text-[var(--warning-text)]" />
         <span className="sr-only">{CELL_LABEL.partial}</span>
         {qualifier}
       </span>
@@ -112,11 +112,11 @@ export function ComparisonLegend({ trailing }: { trailing?: ReactNode }) {
       style={{ fontFamily: MONO }}
     >
       <span className="inline-flex items-center gap-1.5">
-        <CheckIcon aria-hidden="true" className="h-3.5 w-3.5 stroke-[2.4] text-[var(--success-500)]" />
+        <CheckIcon aria-hidden="true" className="h-3.5 w-3.5 stroke-[2.4] text-[var(--success-text)]" />
         {CELL_LABEL.yes}
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <PartialGlyph className="h-3.5 w-3.5 text-[var(--warning-500)]" />
+        <PartialGlyph className="h-3.5 w-3.5 text-[var(--warning-text)]" />
         {CELL_LABEL.partial}
       </span>
       <span className="inline-flex items-center gap-1.5">

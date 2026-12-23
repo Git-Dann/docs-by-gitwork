@@ -7940,11 +7940,11 @@ model IntegrationConnection {
   lastSyncedAt        DateTime?
   lastSyncStats       Json?
   lastSyncError       String?             @db.Text
-  /// When a scheduled run last started reading from the tool: what `every` is counted from (§470).
+  /// When a scheduled run last started reading from the tool: what `every` is counted from (§480).
   lastPulledAt        DateTime?
-  /// Not to be asked about single items before this (§470).
+  /// Not to be asked about single items before this (§480).
   waitUntil           DateTime?
-  /// Being told of changes at once (§470): the tool's own id for the notification, SHA-256 of the
+  /// Being told of changes at once (§480): the tool's own id for the notification, SHA-256 of the
   /// key in its address, the signing secret (encrypted), when we last asked, why it said no, and
   /// when one last arrived.
   hookId              String?
@@ -8030,7 +8030,7 @@ model OAuthConnectState {
   @@index([expiresAt])
 }
 
-/// "This item has changed", from the tool itself, until it's been looked at (§470). Only ever a
+/// "This item has changed", from the tool itself, until it's been looked at (§480). Only ever a
 /// pointer: what the item says is read from the tool. externalId "*" means look at everything.
 model IntegrationNudge {
   id           String                @id @default(cuid())

@@ -484,7 +484,7 @@ export async function chooseScopeForLink(token: string, input: { groupId: string
         connectedAt: new Date(),
         pendingSites: [],
         lastSyncError: null,
-        // Ask again, with this key and for this scope (§470).
+        // Ask again, with this key and for this scope (§480).
         hookAskedAt: null,
         hookHeardAt: null,
         waitUntil: null,

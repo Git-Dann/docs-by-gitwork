@@ -37,9 +37,9 @@ export function renderSummaryAnnotations(v: ScanView) {
             {hasTrust && (
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
                 <span className="widget-data-label">Confidence</span>
-                {working > 0 && <span className="text-[var(--success-500)]">{working} verified working</span>}
+                {working > 0 && <span className="text-[var(--success-text)]">{working} verified working</span>}
                 {confirmed > 0 && <span className="text-[var(--danger-500)]">{confirmed} confirmed {confirmed !== 1 ? "problems" : "problem"}</span>}
-                {likely > 0 && <span className="text-[var(--warning-500)]">{likely} likely</span>}
+                {likely > 0 && <span className="text-[var(--warning-text)]">{likely} likely</span>}
                 {inconclusive > 0 && <span className="text-[var(--text-3)]">{inconclusive} inconclusive</span>}
               </div>
             )}

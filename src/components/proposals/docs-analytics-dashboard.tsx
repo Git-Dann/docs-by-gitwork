@@ -262,7 +262,7 @@ function Kpi({
       </p>
       <p
         className={`mt-1 text-2xl font-semibold tabular-nums ${
-          tone === "good" ? "text-[var(--success-500)]" : "text-[var(--text-1)]"
+          tone === "good" ? "text-[var(--success-text)]" : "text-[var(--text-1)]"
         }`}
       >
         {value}

@@ -156,7 +156,7 @@ export function ClearBacklogModal({
 
         <div className="mt-5 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
           {!resolved.ok ? (
-            <p className="text-[13px] text-[var(--warning-500)]">{resolved.reason}</p>
+            <p className="text-[13px] text-[var(--warning-text)]">{resolved.reason}</p>
           ) : counting ? (
             <p className="flex items-center gap-2 text-[13px] text-[var(--text-3)]">
               <Spinner size="xs" /> Counting…

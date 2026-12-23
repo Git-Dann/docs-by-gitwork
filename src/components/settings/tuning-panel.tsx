@@ -210,18 +210,18 @@ function AnswerAudit() {
                       {r.by ? <span>{r.by}</span> : null}
                       {r.client ? <span>· {r.client.name}</span> : null}
                       <span>· {formatRelative(r.createdAt)}</span>
-                      {r.signal ? <span className="text-[var(--warning-500)]">· {SIGNAL_LABEL[r.signal]}</span> : null}
+                      {r.signal ? <span className="text-[var(--warning-text)]">· {SIGNAL_LABEL[r.signal]}</span> : null}
                     </span>
                   </span>
                   <span className="shrink-0">
                     {r.rating === "down" ? (
                       r.status === "resolved" ? (
-                        <span className="inline-flex items-center gap-1 text-xs text-[var(--success-500)]">
+                        <span className="inline-flex items-center gap-1 text-xs text-[var(--success-text)]">
                           <CheckCircleIcon aria-hidden className="h-3.5 w-3.5" />
                           {r.cause ? CAUSE_LABEL[r.cause] : "Resolved"}
                         </span>
                       ) : (
-                        <span className="text-xs text-[var(--warning-500)]">{r.cause ? CAUSE_LABEL[r.cause] : "To review"}</span>
+                        <span className="text-xs text-[var(--warning-text)]">{r.cause ? CAUSE_LABEL[r.cause] : "To review"}</span>
                       )
                     ) : null}
                   </span>
@@ -278,7 +278,7 @@ function RatingMark({ rating }: { rating: "up" | "down" }) {
       aria-label={rating === "up" ? "Thumbs up" : "Thumbs down"}
       className={cn(
         "mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px]",
-        rating === "up" ? "bg-[var(--success-50)] text-[var(--success-500)]" : "bg-[var(--warning-50)] text-[var(--warning-500)]",
+        rating === "up" ? "bg-[var(--success-50)] text-[var(--success-text)]" : "bg-[var(--warning-50)] text-[var(--warning-text)]",
       )}
     >
       <Icon aria-hidden className="h-4 w-4" />
@@ -289,7 +289,7 @@ function RatingMark({ rating }: { rating: "up" | "down" }) {
 function Figure({ label, value, tone, pressed, onClick }: { label: string; value: string; tone?: "success" | "warning"; pressed?: boolean; onClick?: () => void }) {
   const body = (
     <>
-      <span className={cn("block text-[22px] font-medium leading-none tabular-nums", tone === "warning" ? "text-[var(--warning-500)]" : tone === "success" ? "text-[var(--success-500)]" : "text-[var(--text-1)]")} style={MONO}>
+      <span className={cn("block text-[22px] font-medium leading-none tabular-nums", tone === "warning" ? "text-[var(--warning-text)]" : tone === "success" ? "text-[var(--success-text)]" : "text-[var(--text-1)]")} style={MONO}>
         {value}
       </span>
       <span className="mt-1.5 block text-xs text-[var(--text-3)]">{label}</span>

@@ -71,7 +71,7 @@ export default function LaunchpadWidget({ index }: { size: WidgetSize; index: nu
                   <span
                     className={cn(
                       "widget-data-label shrink-0",
-                      done ? "text-[var(--success-500)]" : "text-[var(--warning-500)]",
+                      done ? "text-[var(--success-text)]" : "text-[var(--warning-text)]",
                     )}
                   >
                     {lp.percent}%

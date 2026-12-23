@@ -490,7 +490,7 @@ export function TeamSection() {
                 <div className="flex shrink-0 items-center gap-1.5">
                   <Button type="button" variant="secondary" size="xs" onClick={() => void copyLink(inv.token, inv.id)}>
                     {copiedId === inv.id ? (
-                      <CheckIcon className="h-3.5 w-3.5 text-[var(--success-500)]" />
+                      <CheckIcon className="h-3.5 w-3.5 text-[var(--success-text)]" />
                     ) : (
                       <ClipboardDocumentIcon className="h-3.5 w-3.5" />
                     )}

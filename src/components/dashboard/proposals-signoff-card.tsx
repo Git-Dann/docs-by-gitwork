@@ -45,7 +45,7 @@ export function ProposalsSignoffCard() {
                 className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border-2)] bg-white px-3 py-2 transition hover:bg-[var(--surface-1)]"
               >
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-[var(--text-1)]">{p.title}</p>
+                  <p className="truncate text-sm font-medium text-[var(--text-1)]" title={p.title}>{p.title}</p>
                   {p.clientName ? <p className="truncate text-[11px] text-[var(--text-4)]">{p.clientName}</p> : null}
                 </div>
                 <span className="shrink-0 rounded-full bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-700">

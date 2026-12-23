@@ -123,7 +123,7 @@ prints the same without shell access.
 - **`integrations-sync`** (every 5 minutes) pulls what changed in each connected client tool onto
   its board (§193). Each connection holds its own claim, so a slow run is skipped, not doubled.
 - **`integrations-now`** (every minute) does the same for only what's waiting: items a tool has
-  just told us of and cards just changed here (§470). It also asks tools to tell us, weekly. Nothing
+  just told us of and cards just changed here (§480). It also asks tools to tell us, weekly. Nothing
   waiting costs two queries.
 - **`wedge-hub-sync`** (05:37) sends Wedge's wiki, Pages, meetings, releases, changelog, platforms
   and course-request totals to the Wedge data hub (§464). It answers `{ skipped }` until

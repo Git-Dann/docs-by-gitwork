@@ -109,7 +109,7 @@ export function AiDraftModal({ open, onClose, documentId, onApply }: AiDraftModa
           {result ? (
             <div className="space-y-4 p-6">
               <div className="rounded-[10px] border border-[var(--success-500)]/30 bg-[var(--success-50)] px-4 py-3">
-                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--success-500)]">
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--success-text)]">
                   DRAFT APPLIED
                 </p>
                 <p className="mt-1 text-sm text-[var(--text-2)]">

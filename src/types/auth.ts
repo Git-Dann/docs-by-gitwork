@@ -250,13 +250,6 @@ export const PERMISSION_CATALOG: readonly ProductPermissions[] = [
     permissions: [
       { id: "pulse", category: "module", label: "Pulse", description: "Open Pulse and read its scans." },
       { id: "pulse.manage", category: "action", label: "Run and delete scans", description: "Without it, Pulse is read-only." },
-      {
-        id: "pulse.fixAgent",
-        category: "action",
-        label: "Open fix pull requests",
-        description: "Let Pulse's fix agent open pull requests on a client's GitHub repo.",
-        highRisk: true,
-      },
       { id: "provenance", category: "feature", label: "Provenance", description: "Read the register of countermarks." },
       {
         id: "provenance.issue",
@@ -511,7 +504,7 @@ export const DEFAULT_ROLE_PERMISSIONS: RoleMatrix = {
     "docs.viewAdminTypes",
     "rateCard.view",
     // Staff can manage (create/edit/delete) within their products by default — but NOT
-    // the high-risk actions (fix-agent PRs, public sharing), which stay Admin-only.
+    // the high-risk actions (such as public sharing), which stay Admin-only.
     "pulse.manage",
     "code.manage",
     "docs.manage",

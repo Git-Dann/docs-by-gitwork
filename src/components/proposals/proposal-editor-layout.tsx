@@ -1883,7 +1883,7 @@ export function ProposalEditorLayout({
                         Save current structure as a template…
                       </button>
                       {templateSavedAt ? (
-                        <p className="mt-1 text-xs text-[var(--success-500)]">
+                        <p className="mt-1 text-xs text-[var(--success-text)]">
                           Saved as &ldquo;{templateSavedAt}&rdquo;
                         </p>
                       ) : null}

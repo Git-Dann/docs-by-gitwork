@@ -21,7 +21,7 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "wiki-monitors": 10 * MIN,
   "wedge-keepwarm": 30 * MIN,
   "integrations-sync": 30 * MIN,
-  // §470: what a tool has just told us of, and cards just changed here.
+  // §480: what a tool has just told us of, and cards just changed here.
   "integrations-now": 10 * MIN,
   // §364: the knowledge layer's indexer, every ten minutes.
   "knowledge-index": 40 * MIN,

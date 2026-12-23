@@ -1,4 +1,4 @@
-/** What the adapters' `hooks` share (CLAUDE.md §470): checking a call is really from the tool. */
+/** What the adapters' `hooks` share (CLAUDE.md §480): checking a call is really from the tool. */
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { prop, text } from "@/lib/integrations/item";

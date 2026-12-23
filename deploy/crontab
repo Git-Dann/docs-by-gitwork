@@ -33,7 +33,7 @@
 0 8-18 * * 1-5 /opt/apps/foundry/run-cron.sh crm-sync >> /tmp/foundry-cron.log 2>&1
 # Client tools (Jira first): pulls what changed onto each connected client's board (CLAUDE.md §193).
 */5 * * * * /opt/apps/foundry/run-cron.sh integrations-sync >> /tmp/foundry-cron.log 2>&1
-# The same, for only what's waiting: items a tool has just told us of, cards just changed here (§470).
+# The same, for only what's waiting: items a tool has just told us of, cards just changed here (§480).
 * * * * * /opt/apps/foundry/run-cron.sh integrations-now >> /tmp/foundry-cron.log 2>&1
 # Dispatch's knowledge layer (CLAUDE.md §364): indexes what changed in meetings, wiki, Pages, tasks
 # and documents, and embeds new passages with each workspace's own OpenAI key.

@@ -491,7 +491,7 @@ export function allowedDocTypesForUser(user: EffectiveUser | null): DocumentType
 // ── Action-level (view vs manage + high-risk) ────────────────────────────────
 // Each gates the write surface of a product. Without the `*.manage` permission a
 // member can still open the module (view) but not create/edit/delete. High-risk
-// actions (fix-agent PRs, public sharing) default to Admin-only. Enforced on the
+// actions (such as public sharing) default to Admin-only. Enforced on the
 // mutation routes — read paths stay open to anyone with the module.
 
 function can(user: EffectiveUser, id: string): boolean {
@@ -506,10 +506,6 @@ export function canUseStudio(user: EffectiveUser): boolean {
 /** Create and delete Pulse scans. */
 export function canManagePulse(user: EffectiveUser): boolean {
   return can(user, "pulse.manage");
-}
-/** Run the Pulse fix-agent (opens GitHub PRs on the client repo). High-risk. */
-export function canRunFixAgent(user: EffectiveUser): boolean {
-  return can(user, "pulse.fixAgent");
 }
 /**
  * Strike or withdraw a Countermark attestation (Provenance).

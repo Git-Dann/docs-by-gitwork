@@ -183,7 +183,7 @@ export function WikiRoundupSection({
           {r.blindSpots.length > 0 && (
             <div className="mt-5 space-y-2 border-t border-[var(--border-1)] pt-4">
               <p
-                className="text-[11px] tracking-[0.12em] text-[var(--warning-500)] uppercase"
+                className="text-[11px] tracking-[0.12em] text-[var(--warning-text)] uppercase"
                 style={{ fontFamily: MONO }}
               >
                 What this does not cover

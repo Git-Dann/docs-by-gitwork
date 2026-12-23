@@ -78,8 +78,10 @@ colour; a Tailwind `blue-*` class stays Foundry blue for everyone.
 ### Semantic
 
 - **Success** (`{colors.success}`): `#16A34A` — Positive states, passing checks.
+- **Success Text** (`--success-text`): `#15803D` — Green words. Success itself is a fill (3.3:1 on white), so it never colours text (§470).
 - **Success Soft** (`{colors.success-soft}`): `#DCFCE7` — Success badge background.
 - **Warning** (`{colors.warning}`): `#D97706` — Caution states, in-progress.
+- **Warning Text** (`--warning-text`): `#B45309` — Amber words, for the same reason.
 - **Warning Soft** (`{colors.warning-soft}`): `#FEF3C7` — Warning badge background.
 - **Danger** (`{colors.danger}`): `#DC2626` — Error states, critical alerts.
 - **Danger Soft** (`{colors.danger-soft}`): `#FEE2E2` — Error badge background.

@@ -53,7 +53,7 @@ export function DocsAcceptBar({
     return (
       <div className="border-t border-[var(--border-2)] bg-[var(--success-50)]">
         <div className="mx-auto flex max-w-[880px] items-center gap-3 px-4 py-8 sm:px-6">
-          <CheckCircleIcon className="h-7 w-7 shrink-0 text-[var(--success-500)]" />
+          <CheckCircleIcon className="h-7 w-7 shrink-0 text-[var(--success-text)]" />
           <div>
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[1.2px] text-[var(--success-600,#15803d)]">
               ACCEPTED
