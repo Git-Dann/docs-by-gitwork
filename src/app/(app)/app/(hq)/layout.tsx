@@ -1,3 +1,4 @@
+import { WorkEntry } from "@/components/dispatch/work-brain";
 import { AppShell } from "@/components/app-shell";
 import { HqLayoutHeader } from "@/components/dashboard/hq-layout-header";
 
@@ -12,7 +13,7 @@ import { HqLayoutHeader } from "@/components/dashboard/hq-layout-header";
  */
 export default function HqLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell title="Foundry HQ" subtitle="Your workspace at a glance">
+    <AppShell title="Foundry HQ" titleAccessory={<WorkEntry />} subtitle="Your workspace at a glance">
       <HqLayoutHeader />
       {children}
     </AppShell>

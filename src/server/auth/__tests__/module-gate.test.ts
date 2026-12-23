@@ -10,6 +10,7 @@ import { MODULE_PATHS, hasModuleAccess, matchesPrefix, moduleForPath,
 // test below fails and tells them to pick.
 const APP_ROUTE_SEGMENTS = [
   "account-settings",
+  "work-intelligence",
   "analytics",
   "provenance",
   "backstage",
