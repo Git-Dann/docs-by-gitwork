@@ -1934,6 +1934,15 @@ export const socialWriteSchema = z.object({
   used: z.array(z.string().max(200)).max(60),
 });
 
+/** Change one post (§451): its words as asked, or a new idea for its picture. */
+export const socialChangeSchema = z.object({
+  for: socialFor,
+  what: z.enum(["words", "picture"]),
+  ask: z.string().trim().max(300),
+  text: z.string().trim().min(1, "Write something first").max(3000),
+  art: socialArtSchema,
+});
+
 export const broadcastCreateSchema = z.object({
   message: z.string().trim().min(1, "Message can't be empty").max(500),
   durationDays: z.union([

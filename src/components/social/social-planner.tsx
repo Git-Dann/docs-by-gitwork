@@ -8,24 +8,28 @@
  * anyone: they copy it out, or open LinkedIn with it ready, and press Post themselves.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdjustmentsHorizontalIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AdjustmentsHorizontalIcon, ExclamationTriangleIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { SkeletonCards } from "@/components/ui/motion/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { useToast } from "@/components/ui/toast";
-import { useSaveSocialProfile, useSocialPhotos, useSocialPlanner, useSocialPosts, writeSocialPost } from "@/hooks/use-social";
+import { useSaveSocialProfile, useSocialPhotos, useSocialPlanner, useSocialPosts, writeSocialPost, type PostChange } from "@/hooks/use-social";
 import { localToday } from "@/lib/my-work/views";
-import { nextPostingDates } from "@/lib/social/dates";
-import { MAX_DRAFTS, readDrafts, writeDrafts, type SocialDraft } from "@/lib/social/drafts";
+import { nextPostingDates, nextUp } from "@/lib/social/dates";
+import { draftStore, MAX_DRAFTS, type SocialDraft } from "@/lib/social/drafts";
 import type { SocialPlannerDTO, SocialPostDTO, SocialPostFields } from "@/types/social";
-import { usePostActions } from "./post-actions";
+import { NextUp } from "./next-up";
+import { usePostActions, type Sent } from "./post-actions";
 import { PostCard } from "./post-card";
 import { PostEditor } from "./post-editor";
+import { PostGuide } from "./post-guide";
 import { ProfileDialog } from "./profile-dialog";
+import { SocialCalendar, type CalendarPost } from "./social-calendar";
 import { WritePanel, type WriteAsk } from "./write-panel";
 
-const CARDS = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
+// Three across only from xl: at lg the sidebar leaves too little for a card's two buttons.
+const CARDS = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
 
 const fieldsOf = ({ date, about, strength, text, comment, check, carousel, slides }: SocialPostFields): SocialPostFields => ({ date, about, strength, text, comment, check, carousel, slides });
 
@@ -47,22 +51,47 @@ export function SocialPlanner() {
 
 function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId: string | null; onOwner: (id: string) => void }) {
   const { owner, posts, profile } = planner;
-  const { success, error, undo } = useToast();
+  const { success, error, undo, toast } = useToast();
   const actions = usePostActions(owner);
   const saved = useSocialPosts(forId);
   const photos = useSocialPhotos(forId);
   const saveProfile = useSaveSocialProfile(forId);
-  const [view, setView] = useState<"todo" | "posted">("todo");
+  const [view, setView] = useState<"todo" | "posted" | "calendar">("todo");
   const [open, setOpen] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
   const [writing, setWriting] = useState(0);
   const [canShare, setCanShare] = useState(false);
-  const { drafts, setDrafts } = useDrafts(planner.draftsKey, () => error("Drafts aren't being kept", "This browser's storage is full or switched off. Save the ones you want."));
+  const [today, setToday] = useState(localToday);
+  // The post being taken to LinkedIn, and what is ready for it so far.
+  const [guide, setGuide] = useState<{ id: string; sharing: boolean; sent: Sent | null } | null>(null);
+  // What a draft became once saved, for anything still on its way to it: a last word, an AI change.
+  const became = useRef(new Map<string, string>());
+  const saves = useRef(new Map<string, Promise<SocialPostDTO | null>>());
+  const { drafts, setDrafts, store } = useDrafts(planner.draftsKey, () => error("Drafts aren't being kept", "This browser's storage is full or switched off. Save the ones you want."));
 
   useEffect(() => {
     // Only a touch device: a desktop's share menu is a detour from copy and paste.
     const probe = new File([""], "a.png", { type: "image/png" });
     setCanShare(window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [probe] }));
+  }, []);
+
+  const retry = () => void saved.retry().catch((e: unknown) => error("Still not saved", e instanceof Error ? e.message : undefined));
+  // The open post says so itself; anything else would look done when it isn't.
+  const quiet = useRef(false);
+  quiet.current = open !== null;
+  const told = useRef(false);
+  useEffect(() => {
+    if (saved.state === "idle") told.current = false;
+    if (saved.state !== "failed" || quiet.current || told.current) return;
+    told.current = true;
+    toast({ variant: "error", title: "That change didn't save", description: "It's still here. Check your connection, then try again from the top of the page." });
+  }, [saved.state, toast]);
+
+  // A planner left open overnight should still know what day it is.
+  useEffect(() => {
+    const check = () => setToday(localToday());
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
   }, []);
 
   const todo = useMemo(() => posts.filter((p) => !p.postedAt).sort((a, b) => (a.date ?? "9").localeCompare(b.date ?? "9")), [posts]);
@@ -71,7 +100,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   // The newest value, for posts that arrive while others are still being written.
   const latest = useRef({ drafts, todo });
   latest.current = { drafts, todo };
-  const nextDate = () => nextPostingDates(localToday(), profile.days, [...latest.current.drafts, ...latest.current.todo].map((p) => p.date), 1)[0] ?? null;
+  const nextDate = () => nextPostingDates(today, profile.days, [...latest.current.drafts, ...latest.current.todo].map((p) => p.date), 1)[0] ?? null;
 
   const addDraft = useCallback(
     (post: SocialPostFields): string => {
@@ -82,7 +111,8 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
     [setDrafts],
   );
 
-  const write = async ({ count, ...ask }: WriteAsk) => {
+  /** `on` puts it on a day someone picked in the calendar. */
+  const write = async ({ count, ...ask }: WriteAsk, on?: string) => {
     if (drafts.length + count > MAX_DRAFTS) return error("That's a lot of drafts", "Save or discard some first.");
     setWriting(count);
     const used = drafts.flatMap((d) => [d.text.split("\n")[0], d.slides[0].head]).map((s) => s.slice(0, 200)).slice(0, 60);
@@ -92,7 +122,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
       Array.from({ length: count }, async (_, slot) => {
         try {
           const { post } = await writeSocialPost(forId, { ...ask, slot, used });
-          const date = nextDate();
+          const date = on ?? nextDate();
           const draft = { ...post, date, key: crypto.randomUUID() };
           // Straight away, so the next one to arrive doesn't take the same day.
           latest.current = { ...latest.current, drafts: [draft, ...latest.current.drafts] };
@@ -108,24 +138,49 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
     else error("Nothing was written", why);
   };
 
-  const blank = () =>
+  const blank = (on?: string) =>
     setOpen(
-      addDraft({ date: nextDate(), about: "", strength: "", text: "", comment: profile.link, check: "", carousel: false, slides: [{ kind: "say", brand: "house", tone: 0, head: "Your question?", items: ["Yes.", "But…", ""] }] }),
+      addDraft({ date: on ?? nextDate(), about: "", strength: "", text: "", comment: profile.link, check: "", carousel: false, slides: [{ kind: "say", brand: "house", tone: 0, head: "Your question?", items: ["Yes.", "But…", ""] }] }),
     );
 
-  const save = async (d: SocialDraft): Promise<boolean> => {
+  /** Change a draft or a saved post, as it is now rather than as it was when this was asked for. */
+  const edit = (id: string, how: PostChange) => {
+    if (store.get().some((d) => d.key === id))
+      setDrafts((all) =>
+        all.map((d) => {
+          if (d.key !== id) return d;
+          const patch = typeof how === "function" ? how(d) : how;
+          return patch ? { ...d, ...patch } : d;
+        }),
+      );
+    else saved.change(became.current.get(id) ?? id, how);
+  };
+
+  const save = (d: SocialDraft): Promise<SocialPostDTO | null> => {
+    const had = saves.current.get(d.key);
+    if (had) return had;
+    const mine = saveOnce(d).finally(() => saves.current.delete(d.key));
+    saves.current.set(d.key, mine);
+    return mine;
+  };
+  const saveOnce = async (d: SocialDraft): Promise<SocialPostDTO | null> => {
     if (!d.text.trim()) {
       error("Write something first");
-      return false;
+      return null;
     }
     try {
-      const made = await saved.create(fieldsOf(d));
+      const sent = fieldsOf(d);
+      const made = await saved.create(sent);
+      // Anything typed while it was saving goes to the saved post too.
+      const now = store.get().find((x) => x.key === d.key);
+      became.current.set(d.key, made.id);
+      if (now && JSON.stringify(fieldsOf(now)) !== JSON.stringify(sent)) saved.change(made.id, fieldsOf(now));
       setDrafts((all) => all.filter((x) => x.key !== d.key));
       setOpen((o) => (o === d.key ? made.id : o));
-      return true;
+      return made;
     } catch (e) {
       error("That didn't save", e instanceof Error ? e.message : undefined);
-      return false;
+      return null;
     }
   };
   const [savingAll, setSavingAll] = useState(false);
@@ -157,6 +212,28 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
     undo(posted ? "Marked as posted" : "Moved back to To post", () => saved.change(p.id, { posted: !posted }), { variant: "success" });
   };
 
+  /** Ready the image and open LinkedIn, inside the click so the browser allows both; the guide says what's next. */
+  const go = async (id: string, post: SocialPostFields) => {
+    if (!post.text.trim()) return error("Write something first");
+    setOpen(null);
+    setGuide({ id, sharing: canShare, sent: null });
+    const sent = await (canShare ? actions.share(post) : actions.openLinkedIn(post));
+    setGuide((g) => (g?.id === id ? { ...g, sent } : g));
+  };
+  const finish = async () => {
+    const draft = drafts.find((d) => d.key === guide?.id);
+    const kept = posts.find((p) => p.id === (became.current.get(guide?.id ?? "") ?? guide?.id));
+    if (draft) {
+      const made = await save(draft);
+      if (!made) return;
+      setPosted(made, true);
+    } else if (kept) setPosted(kept, true);
+    setGuide(null);
+  };
+  const again = (p: SocialPostDTO) => {
+    setOpen(addDraft({ ...fieldsOf(p), date: nextDate() }));
+  };
+
   const addPhoto = async (f: File): Promise<string> => {
     try {
       return (await photos.add.mutateAsync(f)).photo.id;
@@ -168,11 +245,31 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
 
   const openDraft = drafts.find((d) => d.key === open);
   const openPost = posts.find((p) => p.id === open);
-  const editing = openDraft ?? openPost;
-  const shown = view === "todo" ? todo : done;
+  // The instant a draft becomes a saved post, it is in neither list. Hold it, or the editor would
+  // close and open again under someone still typing.
+  const held = useRef<SocialPostFields | undefined>(undefined);
+  held.current = openDraft ?? openPost ?? (open && [...became.current].some((pair) => pair.includes(open)) ? held.current : undefined);
+  const editing = held.current;
+  const up = nextUp(todo, today);
+  const shown = view === "posted" ? done : todo.filter((p) => p.id !== up?.id);
+  const guided = guide ? (drafts.find((d) => d.key === guide.id) ?? posts.find((p) => p.id === (became.current.get(guide.id) ?? guide.id))) : undefined;
+  const writes = planner.canWrite && planner.hasFacts;
+  const onCalendar: CalendarPost[] = [
+    ...drafts.map((d) => ({ ...inCalendar(d), id: d.key, state: "draft" as const })),
+    ...posts.map((p) => ({ ...inCalendar(p), id: p.id, state: p.postedAt ? ("posted" as const) : ("planned" as const) })),
+  ];
+  // One editor from draft to saved post, so saving never takes the cursor away.
+  const editorKey = [...became.current].find(([, id]) => id === open)?.[0] ?? open;
 
   return (
     <div className="space-y-5">
+      {saved.state === "failed" && !editing ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-[10px] bg-[var(--warning-50)] p-4 text-sm text-[var(--text-1)]">
+          <ExclamationTriangleIcon className="size-5 shrink-0 text-[var(--warning-500)]" aria-hidden />
+          <p className="min-w-0 flex-1">Your last change isn&apos;t saved yet. Keep this page open.</p>
+          <Button onClick={retry}>Try again</Button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {planner.people.length > 1 ? (
@@ -190,15 +287,29 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
           <Button leadingIcon={<AdjustmentsHorizontalIcon className="size-4" />} onClick={() => setSettings(true)}>
             Voice and facts
           </Button>
-          <Button leadingIcon={<PlusIcon className="size-4" />} onClick={blank}>
+          <Button leadingIcon={<PlusIcon className="size-4" />} onClick={() => blank()}>
             Write my own
           </Button>
         </div>
       </div>
 
+      {up ? (
+        <NextUp
+          key={`next-${up.id}`}
+          post={up}
+          today={today}
+          forId={owner.id}
+          actions={actions}
+          canShare={canShare}
+          onOpen={() => setOpen(up.id)}
+          onGo={() => void go(up.id, up)}
+          onPosted={() => setPosted(up, true)}
+        />
+      ) : null}
+
       {planner.canWrite ? (
         planner.hasFacts ? (
-          <WritePanel topics={profile.topics} busy={writing > 0} onWrite={(a) => void write(a)} />
+          <WritePanel number={up ? "02" : "01"} topics={profile.topics} busy={writing > 0} onWrite={(a) => void write(a)} />
         ) : (
           <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-[10px] p-4">
             <p className="text-sm text-[var(--text-2)]">Add a few facts and posts can be written for you, with images to match.</p>
@@ -236,6 +347,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
                 canShare={canShare}
                 draft
                 posted={false}
+                today={today}
                 onOpen={() => setOpen(d.key)}
                 onSave={async () => void ((await save(d)) && success("Saved to planner"))}
                 onDelete={() => discard(d)}
@@ -253,9 +365,22 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
           options={[
             { value: "todo", label: "To post", count: todo.length },
             { value: "posted", label: "Posted", count: done.length },
+            { value: "calendar", label: "Calendar" },
           ]}
         />
-        {shown.length ? (
+        {view === "calendar" ? (
+          <SocialCalendar
+            posts={onCalendar}
+            days={profile.days}
+            today={today}
+            forId={owner.id}
+            canWrite={writes && writing === 0}
+            onOpen={setOpen}
+            onMove={(id, date) => edit(id, { date })}
+            onWrite={(date) => void write({ topic: "", brief: "", carousel: false, count: 1 }, date)}
+            onBlank={blank}
+          />
+        ) : shown.length ? (
           <div className={CARDS}>
             {shown.map((p) => (
               <PostCard
@@ -266,20 +391,23 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
                 canShare={canShare}
                 draft={false}
                 posted={!!p.postedAt}
+                today={today}
                 onOpen={() => setOpen(p.id)}
+                onGo={() => void go(p.id, p)}
+                onAgain={() => again(p)}
                 onPosted={() => setPosted(p, !p.postedAt)}
                 onDelete={() => void remove(p)}
               />
             ))}
           </div>
         ) : (
-          <p className="app-card rounded-[10px] p-5 text-sm text-[var(--text-3)]">{view === "todo" ? "Nothing planned yet. Saved posts show here in date order." : "Posts you mark as posted move here."}</p>
+          <p className="app-card rounded-[10px] p-5 text-sm text-[var(--text-3)]">{view === "posted" ? "Posts you mark as posted move here." : up ? "Nothing else planned after that one." : "Nothing planned yet. Saved posts show here in date order."}</p>
         )}
       </section>
 
       {editing ? (
         <PostEditor
-          key={open}
+          key={`edit-${editorKey}`}
           post={editing}
           planner={planner}
           actions={actions}
@@ -288,7 +416,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
             openDraft ? "Draft, only in this browser" : saved.state === "saving" ? "Saving…" : saved.state === "failed" ? (
               <>
                 Your last change didn&apos;t save.{" "}
-                <Button variant="link" onClick={() => void saved.retry().catch((e: unknown) => error("Still not saved", e instanceof Error ? e.message : undefined))}>
+                <Button variant="link" onClick={retry}>
                   Try again
                 </Button>
               </>
@@ -296,15 +424,20 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
               "Changes save by themselves"
             )
           }
-          onChange={(patch) => (openDraft ? setDrafts((all) => all.map((d) => (d.key === openDraft.key ? { ...d, ...patch } : d))) : openPost && saved.change(openPost.id, patch))}
+          onChange={(how) => edit(open!, how)}
           onClose={() => {
             // A blank one nobody wrote in isn't worth keeping.
             if (openDraft && !openDraft.text.trim() && openDraft.slides[0].head === "Your question?") setDrafts((all) => all.filter((d) => d.key !== openDraft.key));
             setOpen(null);
           }}
+          onGo={() => void go(open!, editing)}
           onSave={openDraft ? async () => void ((await save(openDraft)) && success("Saved to planner")) : undefined}
           onAddPhoto={addPhoto}
         />
+      ) : null}
+
+      {guide && guided ? (
+        <PostGuide key={`guide-${guide.id}`} post={guided} sent={guide.sent} sharing={guide.sharing} actions={actions} onShare={() => void go(guide.id, guided)} onDone={finish} onClose={() => setGuide(null)} />
       ) : null}
 
       {settings ? (
@@ -329,42 +462,29 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   );
 }
 
-/** Drafts in this browser: read once, written a moment after each change. */
+const inCalendar = (p: SocialPostFields) => ({ date: p.date, title: p.text.split("\n")[0].trim() || "Nothing written yet", art: p.slides[0], pages: p.carousel ? p.slides.length : 1 });
+
+const NONE: SocialDraft[] = [];
+
+/** Drafts in this browser, kept outside the page: see `draftStore`. */
 function useDrafts(key: string, onLost: () => void) {
-  const [drafts, setState] = useState<SocialDraft[]>([]);
-  const ready = useRef(false);
-  const warned = useRef(false);
-  const lost = useRef(onLost);
-  lost.current = onLost;
-
+  const store = draftStore(key);
+  const drafts = useSyncExternalStore(store.subscribe, store.get, () => NONE);
+  const lost = useSyncExternalStore(store.subscribe, store.lost, () => false);
+  const say = useRef(onLost);
+  say.current = onLost;
   useEffect(() => {
-    setState(readDrafts(key));
-    ready.current = true;
-  }, [key]);
-
-  const setDrafts = useCallback(
-    (change: (d: SocialDraft[]) => SocialDraft[]) =>
-      setState((d) => change(d)),
-    [],
-  );
-
-  const now = useRef(drafts);
-  now.current = drafts;
+    if (lost) say.current();
+  }, [lost]);
   useEffect(() => {
-    if (!ready.current) return;
-    const put = () => {
-      if (!writeDrafts(key, now.current) && !warned.current) {
-        warned.current = true;
-        lost.current();
-      }
-    };
-    const t = setTimeout(put, 250);
-    window.addEventListener("pagehide", put);
+    const elsewhere = (e: StorageEvent) => e.key === key && store.reload();
+    window.addEventListener("pagehide", store.flush);
+    window.addEventListener("storage", elsewhere);
     return () => {
-      clearTimeout(t);
-      window.removeEventListener("pagehide", put);
+      window.removeEventListener("storage", elsewhere);
+      window.removeEventListener("pagehide", store.flush);
+      store.flush();
     };
-  }, [drafts, key]);
-
-  return { drafts, setDrafts };
+  }, [key, store]);
+  return { drafts, setDrafts: store.set, store };
 }

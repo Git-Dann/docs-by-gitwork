@@ -21,8 +21,18 @@ export function linkedInUrl(text: string): string {
   return url.length <= 7000 ? url : "https://www.linkedin.com/feed/?shareActive=true";
 }
 
+/** What is ready for the person after pressing Open in LinkedIn or Share, for the guide to say. */
+export interface Sent {
+  /** On the clipboard, a PDF in their downloads, an image file in their downloads, or not made. */
+  image: "copied" | "pdf" | "file" | "none";
+  /** False when the browser stopped the new tab. */
+  opened: boolean;
+  /** For the phone's share sheet: whether anything was picked in it. */
+  shared?: boolean;
+}
+
 export function usePostActions(owner: { id: string; name: string }) {
-  const { success, error, toast } = useToast();
+  const { success, error } = useToast();
   return useMemo(() => {
     const failed = (e: unknown, fallback: string) => error(e instanceof Error && e.message ? e.message : fallback);
 
@@ -41,14 +51,16 @@ export function usePostActions(owner: { id: string; name: string }) {
       return navigator.clipboard.write([new ClipboardItem({ "image/png": pngOf(pages[page] ?? pages[0], page + 1, pages.length, owner.id) })]);
     };
 
-    const downloadImage = async (post: SocialPostFields, page: number) => {
+    const downloadImage = async (post: SocialPostFields, page: number): Promise<boolean> => {
       const pages = pagesOf(post);
       try {
         const name = fileName(owner.name, post.slides[0], post.date);
         saveBlob(await pngOf(pages[page] ?? pages[0], page + 1, pages.length, owner.id), pages.length > 1 ? `${name}-${page + 1}.png` : `${name}.png`);
         success("Image downloaded");
+        return true;
       } catch (e) {
         failed(e, "The image couldn't be made.");
+        return false;
       }
     };
 
@@ -87,46 +99,37 @@ export function usePostActions(owner: { id: string; name: string }) {
     };
 
     /** Puts the picture where LinkedIn can take it, then opens LinkedIn with the words in the box. */
-    const openLinkedIn = async (post: SocialPostFields) => {
-      const url = linkedInUrl(post.text);
+    const openLinkedIn = async (post: SocialPostFields): Promise<Sent> => {
       const carousel = pagesOf(post).length > 1;
-      let ready = "";
+      let image: Sent["image"] = carousel ? "pdf" : "copied";
       try {
-        if (carousel) {
-          await savePdf(post);
-          ready = "The carousel PDF is in your downloads. Add it with LinkedIn's document button.";
-        } else {
-          await putImage(post, 0);
-          ready = "The image is copied. Paste it into the post.";
-        }
+        await (carousel ? savePdf(post) : putImage(post, 0));
       } catch {
-        await downloadImage(post, 0);
-        ready = "The image is in your downloads. Add it to the post.";
+        // One page of a carousel isn't the carousel, so the guide offers the PDF again instead.
+        image = !carousel && (await downloadImage(post, 0)) ? "file" : "none";
       }
-      const opened = window.open(url, "_blank");
+      const opened = window.open(linkedInUrl(post.text), "_blank");
       if (opened) opened.opener = null;
-      toast({
-        title: opened ? "LinkedIn is open with your words in it" : "Your browser blocked the new tab",
-        description: ready,
-        duration: 12_000,
-        ...(opened ? {} : { action: { label: "Open LinkedIn", onAction: () => void window.open(url, "_blank", "noopener") }, actionVariant: "default" as const }),
-      });
+      return { image, opened: !!opened };
     };
 
     /** The phone's own share sheet, with the images attached. The words are copied too: apps often drop them. */
-    const share = async (post: SocialPostFields) => {
+    const share = async (post: SocialPostFields): Promise<Sent> => {
       try {
         const files = await carouselFiles(pagesOf(post), fileName(owner.name, post.slides[0], post.date), owner.id);
         await navigator.clipboard.writeText(post.text).catch(() => {});
         await navigator.share({ files, text: post.text });
+        return { image: "copied", opened: true, shared: true };
       } catch (e) {
-        if (e instanceof DOMException && e.name === "AbortError") return;
-        failed(e, "Your phone couldn't share that.");
+        // Closed without picking anything, or the images took so long to draw that the phone no
+        // longer counts the tap. They're drawn now, so the guide's Share button works at once.
+        if (!(e instanceof DOMException && (e.name === "AbortError" || e.name === "NotAllowedError"))) failed(e, "Your phone couldn't share that.");
+        return { image: "copied", opened: false, shared: false };
       }
     };
 
     return { copyText, copyImage, downloadImage, downloadPdf, downloadAll, openLinkedIn, share };
-  }, [error, owner.id, owner.name, success, toast]);
+  }, [error, owner.id, owner.name, success]);
 }
 
 export type PostActions = ReturnType<typeof usePostActions>;
