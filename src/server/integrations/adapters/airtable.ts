@@ -4,11 +4,12 @@
  * a record doesn't say when it changed, and one that hasn't costs the engine nothing.
  */
 
+import { parseChoices, settled, unclaimed, type Choices } from "@/lib/integrations/columns";
 import { asArray, asObject, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { columnFor, named, otherDate, FEED_MAX_ITEMS, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { ProviderError, RefusedError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
-import { merged, onDay, tableCells, tableLacks, type Column as Cell, type Fallbacks } from "@/server/integrations/adapters/table";
+import { merged, offered, onDay, tableCells, tableLacks, type Column as Cell, type Fallbacks } from "@/server/integrations/adapters/table";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.airtable.com/v0";
@@ -52,22 +53,25 @@ function cell(v: unknown): unknown {
   return v;
 }
 
-export function airtableItem(record: unknown, base: string, table: Table): ExternalItem | null {
+export function airtableItem(record: unknown, base: string, table: Table, said: Choices = {}): ExternalItem | null {
   const id = text(prop(record, "id"), 100);
   const fields = asObject(prop(record, "fields"));
   if (!id || !fields) return null;
+  const choices = settled(said, table.columns.map((c) => c.name));
   const only = (type: string) => {
     const of = table.columns.filter((c) => c.type === type);
-    return of.length === 1 && !(type === "date" && otherDate(of[0].name)) ? cell(prop(fields, of[0].name)) : null;
+    return of.length === 1 && unclaimed(choices, of[0].name) && !(type === "date" && otherDate(of[0].name)) ? cell(prop(fields, of[0].name)) : null;
   };
-  const row = Object.fromEntries(Object.entries(fields).flatMap(([k, v]) => (k === table.title ? [] : [[k, cell(v)]])));
+  // It leaves out a box that isn't ticked, which is an answer like any other.
+  const boxes = Object.fromEntries(table.columns.flatMap((c) => (c.type === "checkbox" ? [[c.name, false]] : [])));
+  const row = Object.fromEntries(Object.entries({ ...boxes, ...fields }).flatMap(([k, v]) => (k === table.title ? [] : [[k, cell(v)]])));
   return rowItem(row, {
     id,
     title: table.title ? cell(prop(fields, table.title)) : null,
     url: `https://airtable.com/${encodeURIComponent(base)}/${encodeURIComponent(table.id)}/${encodeURIComponent(id)}`,
     status: only("singleSelect"),
     due: only("date"),
-  });
+  }, choices);
 }
 
 const KIND: Record<string, Cell["kind"]> = { singleLineText: "text", multilineText: "text", richText: "text", date: "date", dateTime: "date", singleSelect: "choice", checkbox: "tick" };
@@ -115,8 +119,8 @@ const airtableWriter = makeWriter<AirtableRow>({
     const table = record ? await tableOf(secrets.apiKey, base, scopeKey) : null;
     return table && airtableRow(record, base, table);
   },
-  item: ({ record, base, table }) => airtableItem(record, base, table),
-  description: ({ columns }) => columnFor("description", columns)?.raw,
+  item: ({ record, base, table }, { config }) => airtableItem(record, base, table, parseChoices(config)),
+  description: ({ columns }, { config }) => columnFor("description", columns, [], parseChoices(config))?.raw,
   lacks: ({ columns, fallback }, ctx) => tableLacks(columns, fallback, ctx),
   async change(job) {
     const { ctx, changes, wants, raw, refuse } = job;
@@ -163,7 +167,14 @@ export const airtableAdapter: ProviderAdapter = {
     }
     return out;
   },
-  async *items({ secrets, siteId, scopeKey, note }) {
+  async columns({ secrets, siteId, scopeKey }) {
+    const table = await tableOf(secrets.apiKey, siteId ?? "", scopeKey);
+    if (!table) throw new ProviderError("That table isn't in Airtable any more, or the token can't see it.", false, 422);
+    const { columns, fallback } = airtableRow({}, siteId ?? "", table);
+    return offered(columns, fallback);
+  },
+  async *items({ secrets, siteId, scopeKey, note, config }) {
+    const choices = parseChoices(config);
     const base = siteId ?? "";
     const table = (await tablesOf(secrets.apiKey, base)).find((t) => t.id === scopeKey);
     if (!table) throw new ProviderError("That table isn't in Airtable any more, or the token can't see it.", false, 422);
@@ -171,7 +182,7 @@ export const airtableAdapter: ProviderAdapter = {
     let offset: string | null = null;
     do {
       const res: unknown = await get(secrets.apiKey, `/${encodeURIComponent(base)}/${encodeURIComponent(scopeKey)}?pageSize=100${offset ? `&offset=${encodeURIComponent(offset)}` : ""}`);
-      items.push(...asArray(prop(res, "records")).flatMap((r) => airtableItem(r, base, table) ?? []));
+      items.push(...asArray(prop(res, "records")).flatMap((r) => airtableItem(r, base, table, choices) ?? []));
       offset = text(prop(res, "offset"), 1000);
       if (offset && items.length >= FEED_MAX_ITEMS) {
         note(`Only the first ${FEED_MAX_ITEMS.toLocaleString("en-GB")} records were read.`);

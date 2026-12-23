@@ -4,11 +4,12 @@
  * read by name like a feed's, with Notion's Status and Date columns as the fallback.
  */
 
+import { parseChoices, settled, unclaimed, type Choices } from "@/lib/integrations/columns";
 import { asArray, asObject, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { columnFor, named, otherDate, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
-import { merged, onDay, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
+import { merged, offered, onDay, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.notion.com/v1";
@@ -56,12 +57,13 @@ export function notionValue(p: unknown): unknown {
   }
 }
 
-export function notionItem(page: unknown): ExternalItem | null {
+export function notionItem(page: unknown, said: Choices = {}): ExternalItem | null {
   const id = text(prop(page, "id"), 100);
   const properties = asObject(prop(page, "properties"));
   if (!id || !properties) return null;
   const cells = Object.entries(properties);
-  const first = (type: string) => notionValue(cells.find(([, p]) => prop(p, "type") === type)?.[1]);
+  const choices = settled(said, cells.map(([name]) => name));
+  const first = (type: string) => notionValue(cells.find(([name, p]) => prop(p, "type") === type && unclaimed(choices, name))?.[1]);
   const dates = cells.filter(([, p]) => prop(p, "type") === "date");
   const number = cells.find(([, p]) => prop(p, "type") === "unique_id");
   return rowItem(
@@ -74,8 +76,9 @@ export function notionItem(page: unknown): ExternalItem | null {
       archived: prop(page, "in_trash") === true || prop(page, "archived") === true,
       status: first("status"),
       // One date column can only be the date. Of several, only a name says which.
-      due: dates.length === 1 && !otherDate(dates[0][0]) ? notionValue(dates[0][1]) : null,
+      due: dates.length === 1 && !otherDate(dates[0][0]) && unclaimed(choices, dates[0][0]) ? notionValue(dates[0][1]) : null,
     },
+    choices,
   );
 }
 
@@ -151,9 +154,9 @@ const notionWriter = makeWriter<NotionRow>({
     const here = page && sameId(prop(prop(page, "parent"), "data_source_id"), scopeKey) && prop(page, "in_trash") !== true && prop(page, "archived") !== true;
     return here ? notionRow(page) : null;
   },
-  item: ({ page }) => notionItem(page),
-  description: ({ columns }) => joined(columnFor("description", columns)?.raw),
-  unsafe: ({ columns }) => (styled(columnFor("description", columns)?.raw) ? "Notion's version has formatting, which ours would remove. Change it in Notion." : null),
+  item: ({ page }, { config }) => notionItem(page, parseChoices(config)),
+  description: ({ columns }, { config }) => joined(columnFor("description", columns, [], parseChoices(config))?.raw),
+  unsafe: ({ columns }, _ours, { config }) => (styled(columnFor("description", columns, [], parseChoices(config))?.raw) ? "Notion's version has formatting, which ours would remove. Change it in Notion." : null),
   lacks: ({ columns, fallback }, ctx) => tableLacks(columns, fallback, ctx),
   async change(job) {
     const { ctx, changes, wants, raw, refuse } = job;
@@ -204,13 +207,20 @@ export const notionAdapter: ProviderAdapter = {
     }
     return out;
   },
-  async *items({ secrets, scopeKey, since }) {
+  async columns({ secrets, scopeKey }) {
+    // A row with every column in it, blank, so it's read exactly as a real one is.
+    const props = await schema(secrets.apiKey, scopeKey);
+    const { columns, fallback } = notionRow({ properties: props });
+    return offered(columns, fallback);
+  },
+  async *items({ secrets, scopeKey, since, config }) {
+    const choices = parseChoices(config);
     const body = {
       sorts: [{ timestamp: "last_edited_time", direction: "ascending" }],
       ...(since ? { filter: { timestamp: "last_edited_time", last_edited_time: { on_or_after: since.toISOString() } } } : {}),
     };
     for await (const list of pages(secrets.apiKey, `/data_sources/${encodeURIComponent(scopeKey)}/query`, body)) {
-      const items = list.flatMap((p) => notionItem(p) ?? []);
+      const items = list.flatMap((p) => notionItem(p, choices) ?? []);
       yield* withBlankReleases(items);
     }
   },

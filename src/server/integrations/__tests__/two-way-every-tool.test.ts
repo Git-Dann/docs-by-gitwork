@@ -28,7 +28,7 @@ import { PROVIDERS } from "@/lib/integrations/providers";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { ADAPTERS } from "@/server/integrations/adapters";
 import { addCardToTool, cardIntegration } from "@/server/integrations/cards";
-import { listClientConnections, setStatusNames } from "@/server/integrations/connections";
+import { listClientConnections, listColumns, setColumns, setStatusNames } from "@/server/integrations/connections";
 import { runConnectionSync } from "@/server/integrations/engine";
 import { airtable, asana, clickup, github, gitlab, json, linear, monday, notion, trello, type FakeTool } from "./two-way-tools";
 
@@ -827,5 +827,108 @@ describe("a table whose columns are the client's own (§453)", () => {
     await edit({ description: words });
     await sync();
     expect(t.see("1").description).toBe(words);
+  });
+});
+
+/** Columns the team matched themselves (§481): a second pick-list that's the real status, a second date. */
+describe("matched columns", () => {
+  const states = ["To do", "Doing", "Done"];
+  const n = notion();
+  const a = airtable();
+  const m = monday();
+  const cases = [
+    {
+      t: n as FakeTool,
+      add: () => Object.assign(n.schema, { "Where it is": { id: "wi", type: "select", select: { options: states.map((name) => ({ name })) } }, Ships: { id: "sh", type: "date", date: {} } }),
+      put: (state: string, day: string) => {
+        n.cell("1", "Where it is").select = { name: state };
+        n.cell("1", "Ships").date = { start: day, end: null, time_zone: null };
+      },
+      get: () => [(n.cell("1", "Where it is").select as Row).name, (n.cell("1", "Ships").date as Row | null)?.start],
+      high: () => void (n.cell("1", "Priority").select = { name: "High" }),
+      rename: () => {
+        n.schema.Elsewhere = n.schema["Where it is"];
+        delete n.schema["Where it is"];
+        const p = n.pages.get("1")!.properties as Row;
+        p.Elsewhere = p["Where it is"];
+        delete p["Where it is"];
+      },
+    },
+    {
+      t: a as FakeTool,
+      add: () => a.fields.push({ id: "f8", name: "Where it is", type: "singleSelect", options: { choices: states.map((name) => ({ name })) } }, { id: "f9", name: "Ships", type: "date" }),
+      put: (state: string, day: string) => void Object.assign(a.records.get("1")!.fields as Row, { "Where it is": state, Ships: day }),
+      get: () => [(a.records.get("1")!.fields as Row)["Where it is"], (a.records.get("1")!.fields as Row).Ships],
+      high: () => void ((a.records.get("1")!.fields as Row).Priority = "P1"),
+      rename: () => {
+        a.fields.find((f) => f.id === "f8")!.name = "Elsewhere";
+        const f = a.records.get("1")!.fields as Row;
+        f.Elsewhere = f["Where it is"];
+        delete f["Where it is"];
+      },
+    },
+    {
+      t: m as FakeTool,
+      add: () => m.columns.push({ id: "c8", title: "Where it is", type: "status", settings: { labels: states.map((label, id) => ({ id, label })) } }, { id: "c9", title: "Ships", type: "date", settings: {} }),
+      put: (state: string, day: string) => {
+        m.cell("1", "c8").text = state;
+        m.cell("1", "c9").text = day;
+      },
+      get: () => [m.cell("1", "c8").text, m.cell("1", "c9").text],
+      high: () => void (m.cell("1", "c3").text = "High"),
+      rename: () => {
+        m.columns.find((c) => c.id === "c8")!.title = "Elsewhere";
+        (m.cell("1", "c8").column as Row).title = "Elsewhere";
+      },
+    },
+  ];
+  const save = (columns: Record<string, string | null>) => setColumns({ ...scope, connectionId: "conn1", actorId: "u1", columns });
+
+  it.each(cases.map((c) => [c.t.provider, c] as const))("%s: reads and changes the ones that were chosen", async (_n, c) => {
+    connect(c.t);
+    c.add();
+    c.t.put("1");
+    c.put("Doing", "2027-02-01");
+    await sync();
+    expect(card().status).toBe("TODO");
+
+    const found = await listColumns({ ...scope, connectionId: "conn1" });
+    expect(found.columns).toEqual(expect.arrayContaining([{ name: "Where it is", kind: "choice" }, { name: "Ships", kind: "date" }]));
+    expect(found.choices).toEqual({});
+
+    await save({ status: "Where it is", due: "Ships", priority: null });
+    await sync();
+    expect(card()).toMatchObject({ status: "DOING", dueDate: new Date("2027-02-01") });
+    await settled();
+
+    const before = c.t.see("1").status;
+    await edit({ status: "DONE", dueDate: new Date("2027-03-01"), priority: "LOW" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(c.get()).toEqual(["Done", "2027-03-01"]);
+    // Not the column that would have been guessed, and nothing for the one we were told to leave.
+    expect(c.t.see("1")).toMatchObject({ status: before, priority: null });
+    c.high();
+    c.t.client("1", {});
+    await sync();
+    expect(card()).toMatchObject({ status: "DONE", priority: "LOW" });
+    await settled();
+    expect(notes()).toEqual([]);
+
+    // Renamed there: found by name again, and the dialog no longer shows it as chosen.
+    c.rename();
+    c.t.client("1", {});
+    await sync();
+    expect(card().status).toBe("TODO");
+    expect((await listColumns({ ...scope, connectionId: "conn1" })).choices).toEqual({ due: "Ships", priority: null });
+  });
+
+  it("isn't offered where fields are set, or during a sync", async () => {
+    connect(github());
+    await expect(listColumns({ ...scope, connectionId: "conn1" })).rejects.toThrow("set fields");
+    await expect(save({})).rejects.toThrow("set fields");
+    connect(n);
+    conn().syncLockedUntil = new Date(Date.now() + 60_000);
+    await expect(save({ status: null })).rejects.toThrow("syncing right now");
+    await expect(listColumns({ ...scope, clientId: "c2", connectionId: "conn1" })).rejects.toThrow("not found");
   });
 });
