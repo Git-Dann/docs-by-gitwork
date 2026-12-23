@@ -98,7 +98,7 @@ describe("a pasted key, start to finish", () => {
 
     await chooseScopeForLink(token, { groupId: "org", scopeId: "team1" });
     expect(T().connections[0]).toMatchObject({ status: "CONNECTED", scopeKey: "team1", scopeName: "Engineering", siteName: "Acme", connectedByName: "Sam at Acme" });
-    expect(await connectLinkView(token)).toEqual({ provider: "LINEAR", clientName: "Acme", sends: false, step: "done", scopeName: "Engineering" });
+    expect(await connectLinkView(token)).toEqual({ provider: "LINEAR", clientName: "Acme", sends: true, step: "done", scopeName: "Engineering" });
     await expect(saveCredentialsForLink(token, { apiKey: "someone-elses" })).rejects.toMatchObject({ status: 410 });
     await expect(listScopesForLink(token)).rejects.toMatchObject({ status: 410 });
 

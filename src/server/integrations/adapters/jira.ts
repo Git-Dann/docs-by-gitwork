@@ -1,15 +1,17 @@
 /** Jira as an adapter (CLAUDE.md §193, §445): its own OAuth and REST client, mapped to plain items. */
 
-import { adfToText, jiraIssueFields, jiraIssueMeta, jiraParentId, mapJiraStatus, parseJiraConfig, type JiraIssue, type JiraMappingConfig } from "@/lib/integrations/jira-map";
+import { adfToText, isJiraEpic, jiraIssueFields, jiraReleaseId, jiraVersionIds, jiraIssueMeta, jiraParentId, mapJiraStatus, parseJiraConfig, type JiraIssue, type JiraMappingConfig } from "@/lib/integrations/jira-map";
 import { pickPriority, planStatus } from "@/lib/integrations/jira-write";
 import { markdownToAdf, wouldLose } from "@/lib/integrations/markdown-adf";
 import type { FieldMap, FieldValue } from "@/lib/integrations/three-way";
 import { moment, prop, type ExternalItem } from "@/lib/integrations/item";
+import { externalRelease } from "@/lib/integrations/release";
 import { JiraApi, JiraApiError, jqlString, type JiraFieldMeta } from "@/server/integrations/jira/api";
 import { ProviderError, type ProviderAdapter, type ProviderScope, type ProviderWriter, type SendResult, type WriteContext } from "@/server/integrations/adapters/types";
 
 export function jiraItem(issue: JiraIssue, config: unknown, siteUrl: string | null): ExternalItem {
   const fields = issue.fields ?? {};
+  const subtask = prop(prop(fields, "issuetype"), "subtask") === true;
   return {
     id: issue.id,
     key: issue.key,
@@ -17,7 +19,10 @@ export function jiraItem(issue: JiraIssue, config: unknown, siteUrl: string | nu
     updatedAt: moment(prop(fields, "updated")),
     fields: jiraIssueFields(issue, parseJiraConfig(config)),
     // Only a sub-task hangs under its parent. An epic is a bigger thing than a card's parent.
-    parentId: prop(prop(fields, "issuetype"), "subtask") === true ? jiraParentId(issue) : null,
+    parentId: subtask ? jiraParentId(issue) : null,
+    // A sub-task ships with its parent and belongs to its parent's epic.
+    ...(subtask ? {} : { releaseId: jiraReleaseId(issue), epicId: isJiraEpic(issue) ? null : jiraParentId(issue) }),
+    isEpic: isJiraEpic(issue),
     archived: false,
     meta: jiraIssueMeta(issue),
   };
@@ -66,18 +71,19 @@ function turn(field: string, value: FieldValue, meta: JiraFieldMeta, config: Jir
     const id = pickPriority(String(value), meta.options, config);
     return id ? { value: { id }, reads: value } : { why: "This Jira project has no priority that matches." };
   }
+  if (field === "release") return { value: value === null ? [] : [{ id: String(value) }], reads: value };
   return { value, reads: value };
 }
 
-const JIRA_FIELD: Record<string, string> = { title: "summary", description: "description", priority: "priority", dueDate: "duedate" };
+const JIRA_FIELD: Record<string, string> = { title: "summary", description: "description", priority: "priority", dueDate: "duedate", release: "fixVersions" };
 
 const jiraWriter: ProviderWriter = {
-  async read(ctx, id) {
+  async read(ctx, { id }) {
     const issue = await issueInScope(open(ctx), ctx, id);
     return issue ? jiraItem(issue, ctx.config, ctx.sites.find((s) => s.id === ctx.siteId)?.url ?? null) : null;
   },
 
-  async send(ctx, id, changes) {
+  async send(ctx, { id }, changes) {
     const api = open(ctx);
     const config = parseJiraConfig(ctx.config);
     const out: SendResult = { sent: {}, refused: {} };
@@ -93,10 +99,13 @@ const jiraWriter: ProviderWriter = {
       const reads: FieldMap = {};
       for (const f of wanted) {
         const name = JIRA_FIELD[f];
+        const versions = f === "release" ? jiraVersionIds(issue).length : 0;
         const lost = f === "description" ? wouldLose(prop(issue.fields, "description")) : null;
         const t: Turned = !Object.hasOwn(editable, name)
           ? { why: "Jira doesn't let this be changed on this issue." }
-          : lost
+          : versions > 1
+            ? { why: `In Jira this is in ${versions} versions, and ours would replace them all. Change it in Jira.` }
+            : lost
             ? { why: `Jira's version has ${lost}, which ours would delete. Change it in Jira.` }
             : turn(f, changes[f], editable[name], config);
         if ("why" in t) out.refused[f] = t.why;
@@ -158,7 +167,7 @@ const jiraWriter: ProviderWriter = {
       throw new ProviderError(`Jira asks for ${missing.slice(0, 3).map((m) => m.name).join(", ")} on every new ${type.name}. Make it in Jira with the same title and it will link to this card.`, false, 409);
     }
     try {
-      return await api.create(fields);
+      return { id: await api.create(fields), key: null };
     } catch (err) {
       // Not a no, and not a sign-in problem: it may well exist now.
       if (err instanceof JiraApiError ? err.status >= 500 : (err as Error).name === "TimeoutError") {
@@ -199,6 +208,12 @@ export const jiraAdapter: ProviderAdapter = {
       for (const issue of res.issues) yield jiraItem(issue, config, siteUrl);
       page = res.nextPageToken;
     } while (page);
+  },
+  async releases({ connectionId, siteId, scopeKey }) {
+    if (!siteId) return [];
+    return (await new JiraApi(connectionId, siteId).versions(scopeKey)).flatMap(
+      (v) => externalRelease({ id: prop(v, "id"), name: prop(v, "name"), startDate: prop(v, "startDate"), endDate: prop(v, "releaseDate"), released: prop(v, "released") === true, archived: prop(v, "archived") === true }) ?? [],
+    );
   },
   writer: jiraWriter,
 };

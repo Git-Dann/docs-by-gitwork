@@ -2007,7 +2007,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 );
               }
               const m = row.m;
-              const chip = meetingStatusChip(m.status, m.summaryError);
+              const chip = meetingStatusChip(m.status, m.summaryError, m.source);
               const ready = m.status === "SUMMARISED";
               const retryable = m.status === "NO_TRANSCRIPT" || m.status === "ERROR";
               const busy = busyId === m.calendarEventId;
@@ -2019,13 +2019,13 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 <>
                   {s ? <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", SERIES_TONE_CLASS[s.tone].stripe)} /> : null}
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <MeetingKindTile kind={kind} client={people.client} />
+                    <MeetingKindTile kind={kind} client={people.client} voice={m.source === "FOUNDRY_OS"} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-[var(--text-1)]" title={m.title}>{m.title}</p>
                       <p className="widget-timestamp mt-0.5 truncate">
                         {formatDate(m.startedAt ?? m.createdAt)}
                         {time ? ` · ${time}` : ""}
-                        {kind ? ` · ${MEETING_KIND_LABEL[kind]}` : ""}
+                        {m.source === "FOUNDRY_OS" ? " · Voice note" : kind ? ` · ${MEETING_KIND_LABEL[kind]}` : ""}
                       </p>
                     </div>
                   </div>

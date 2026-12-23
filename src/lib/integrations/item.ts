@@ -22,8 +22,18 @@ export interface ExternalItem {
   fields: FieldMap;
   /** The item this one is a sub-task of, by the tool's own id. */
   parentId: string | null;
+  /** The release it ships in there, by the tool's id for it; null for none. Left out when the tool has no such thing. */
+  releaseId?: string | null;
+  /** Its release's name, from a tool that can't list its releases: one is made from the name. */
+  releaseName?: string | null;
+  /** The bigger piece of work it is part of (an epic), by that item's id. Left out as above. */
+  epicId?: string | null;
+  /** It IS one of those: it becomes a product card, and its items the work that delivers it. */
+  isEpic?: boolean;
   /** Archived or closed off there: never makes a new card, but a linked card still follows it. */
   archived: boolean;
+  /** Ticked off as done there, whichever list or status it is under. */
+  finished?: boolean;
   /** Shown on the card, never synced back. */
   meta: Record<string, string | null>;
 }
@@ -99,6 +109,11 @@ const BACKLOG_WORDS = /\b(backlog|icebox|ideas?|someday|later|triage|parked)\b/;
  * claims nothing.
  */
 export function statusFromName(name: unknown): FoundryTaskStatus {
+  return statusGuess(name) ?? "TODO";
+}
+
+/** The same, but null when nothing in the name says. */
+export function statusGuess(name: unknown): FoundryTaskStatus | null {
   const s = (text(name, 200) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (!s || /\b(not started|not done|to ?do|todo|unstarted|incomplete|not complete|open|new|next|ready|planned)\b/.test(s)) {
     return REVIEW_WORDS.test(s) ? "IN_REVIEW" : "TODO";
@@ -107,7 +122,7 @@ export function statusFromName(name: unknown): FoundryTaskStatus {
   if (REVIEW_WORDS.test(s)) return "IN_REVIEW";
   if (DOING_WORDS.test(s)) return "DOING";
   if (BACKLOG_WORDS.test(s)) return "BACKLOG";
-  return "TODO";
+  return null;
 }
 
 export function priorityFromName(name: unknown): FoundryTaskPriority {

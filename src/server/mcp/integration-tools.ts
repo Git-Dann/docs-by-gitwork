@@ -112,7 +112,7 @@ export function buildIntegrationTools({ resolveClient, textResult }: Integration
     {
       name: "list_integrations",
       description:
-        "List a client's integrations: the outside tools feeding their board (Jira, Linear, GitHub Issues, Trello, Asana, ClickUp, a data feed, the AI collector), whether each is connected, when it last synced, any problem, how many cards it's linked to and how many items are waiting for review. Admins only.",
+        `List a client's integrations: the outside tools feeding their board (${PROVIDERS.map((p) => p.label).join(", ")}), whether each is connected, when it last synced, any problem, how many cards it's linked to and how many items are waiting for review. Admins only.`,
       inputSchema: { type: "object", properties: { client: CLIENT }, required: ["client"], additionalProperties: false },
       handler: async (user, args) => {
         assertAtLeastAdmin(user);

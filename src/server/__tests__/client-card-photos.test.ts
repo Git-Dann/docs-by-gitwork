@@ -1,5 +1,5 @@
 /**
- * §449: a client card shows the photo on someone's account, falling back to their Staff record's.
+ * §450: a client card shows the photo on someone's account, falling back to their Staff record's.
  * It read only the record, so a developer with an account photo showed as initials on the card
  * and as a face on the client's page.
  */
@@ -31,7 +31,7 @@ const row = (id: string, record: string | null, account: string | null | undefin
   },
 });
 
-describe("the photos on a client card (§449)", () => {
+describe("the photos on a client card (§450)", () => {
   it("uses the account photo, then the Staff record's, then none", async () => {
     placements.rows = [
       row("account", null, "/api/avatars/u1"),

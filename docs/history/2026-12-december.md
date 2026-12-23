@@ -9164,7 +9164,75 @@ is [`docs/integrations.md`](../integrations.md).
 Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
 Jira.
 
-## §449 — Client cards show people's account photos
+## §448 — Integrations: releases, timelines and epics come across, and any platform can be linked
+
+The guide is [`docs/integrations.md`](../integrations.md).
+
+- **Releases** (`src/server/integrations/releases.ts`, `src/lib/integrations/release.ts`). An
+  adapter may list what its tool plans by: Jira fix versions, Linear projects, GitHub and GitLab
+  milestones. Each is linked to a `ClientRelease` by an `IntegrationLink` with `entityType`
+  `RELEASE`, compared field by field like a card, read before the items on every run. Made under
+  the Changelog's own lock (§214), so two sources can't both make one.
+- **A card's release is one more synced field**, held as the tool's id for it, or `foundry:<id>`
+  when the tool has no such release. Moving a card between releases here changes `fixVersions` in
+  Jira. ⚠️ When a release is deleted here its id is taken OUT of the base rather than compared: the
+  difference would otherwise be sent, and take the version off the client's issues.
+- ⚠️ **The client's version is never replaced on a guess.** If Jira now has the issue in a version
+  that isn't a release here, ours isn't sent and the card says why. A release that was only ever
+  kept here stays held when the client later makes a version with its name (`heldNow`); one
+  somebody chose, or was told about, goes then (`later` on the hold).
+- **An existing connection** goes over everything once when its first release is linked. A release
+  somebody had already chosen on a card stays, and isn't sent.
+- **Epics** become product cards, only when the card is made from the epic. ⚠️ Never on a card that
+  was here: a product card's description is shown to the client (§124), and ours may be private.
+- **An address for anything else** (`PUSH`, `POST /api/integration-push/[token]`,
+  `src/server/integrations/push.ts`): Zapier, Make, n8n or a script sends an item and only the
+  fields it sends are touched. The key is kept as a hash (`pushKeyHash`), shown once, and reads
+  nothing. It goes through the same engine, so matching, review and the lock all apply.
+- **GitLab, Notion, Airtable, monday.com.** The last three share `rowItem` with feeds: columns are
+  read by name, then by kind. `every` in `providers.ts` spaces out the two that limit calls.
+  ⚠️ Notion's API version is pinned to 2025-09-03: from 2026-12-01 a query returns only titles.
+- **Where statuses go** (`src/lib/integrations/status-map.ts`, `namedStatuses` in `providers.ts`).
+  Trello lists, Notion statuses and the like are only names, guessed from their words. The run's
+  figures keep the names it has seen, the card says when one isn't recognised, and the team's
+  answers live in `config.statusNames`. Saving reads everything again. ⚠️ A new answer isn't the
+  client moving a card, so the engine doesn't let it win over one somebody has moved here.
+- **Blank isn't unreadable.** A row with an empty release column is in no release; one whose column
+  is a linked record or a relation says nothing, and the card's release is left alone.
+- **Every adapter** now goes through one test of nonsense replies and a refused key. It found that
+  an unexpected reply crashed Jira's project list; fixed.
+- Schema: four enum values, `IntegrationConnection.pushKeyHash` and its index. Additive.
+
+Not built: a version's name and dates back to Jira (it needs the `manage:jira-project` scope, so
+every client would have to approve again), task start dates (a Foundry task has none), and a screen
+for matching columns (they're found by name). Tested against stand-ins shaped like each API's documentation, not live
+accounts.
+
+## §449 — Recordings: your phone's voice notes on the web, and filing one under a client
+
+Phone recordings had no page on the web, so nobody could find a transcript once it was sent.
+`/app/recordings` (HQ's cards and ⌘K) lists your own: transcript, summary, decisions, action items
+to tick off, and, when something is missing, why.
+
+- **Only yours.** `asRecorder` refuses a guest and "view as"; every lookup is by your user and
+  workspace, so a Super Admin gets a 404 for someone else's. The card shows for whoever may connect
+  the phone (`mcp.connect`).
+- **File under a client**, from the page or the phone (`GET /api/os/v1/clients`,
+  `PUT /api/os/v1/uploads/{id}/client`). Only a client you can open. The dialog says who will then
+  be able to read it. Portal's Meeting notes labels it "Voice note".
+- **Fixed:** moving a meeting to another client kept `sharedWithClientAt`, so a note shared to one
+  client's wiki appeared on the next client's. `reassignMeetingClient` now clears it on a move.
+- **Rename and delete**, from the page or the phone (`deleteOsRecording`). Deleting takes the audio,
+  transcript, notes and action items, and the client facts and search passages made from them
+  (loose ids, so nothing cascades). The upload is locked first, and the audio goes before the rows:
+  if the bucket won't delete it, the recording stays and says so. Moving it to another client clears those two as well. Board
+  tasks made from it stay.
+- **A failed summary can be tried again** from the page (needs `ai.generate`). Only the worker
+  retried it before, and only while one is running.
+
+No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.
+
+## §450 — Client cards show people's account photos
 
 A client card's row of faces read only the Staff record's picture (`Candidate.avatarUrl`), so a
 developer whose photo is on their account showed as initials on the card and as a face on the
@@ -9210,3 +9278,35 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
   then, and an AI change is dropped if you edited the post while it was being written.
 - **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
   "Turn notes into a post".
+
+## §452 — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
+
+Two-way sync was Jira's alone (§447). A client on Trello or Linear had their board copied in, and
+anything done in Foundry stayed there. Now the same promise holds for all seven: title, description,
+status, priority, due date and release go back, the client's tool wins, nothing is deleted there.
+
+- **One writer, six tools** (`adapters/writer.ts`, `makeWriter`). It reads the item, leaves alone
+  what can't be sent safely, makes the change, then reads what the tool now says. ⚠️ That last step
+  matters: GitHub and GitLab answer 200 and silently drop a field the key's owner may not set.
+- **Nothing is made up in a client's tool** (`write-back.ts`). A status goes to a list, section,
+  status or label that's already there. "Cancelled" and "Won't do" are never picked for Done, and
+  two that both fit are put to a person. A label is only touched if a status or priority is all it says.
+- **A field with no home stays here quietly.** GitHub has no due date and Asana no priority, so the
+  card keeps its own (a hold marked `own`), and a milestone's date doesn't write over it.
+- **A key that can only read** is one message on the connection, not a note on every card. Changes
+  wait, the reading carries on, and they go when it's reconnected.
+- **One item isn't the key.** An item made private answers like a dead key, so before asking anyone
+  to reconnect we check the connected project still opens (`readItem`). An item the account may not
+  edit is held by itself once another has gone through; only when none does is it the key.
+- **One bad field doesn't sink the rest**: a refused request with several fields is asked again one
+  by one. Making an item is never asked twice, whatever the answer, so there's no second copy.
+- **Refused rather than damaged**: a formatted Asana description, a description longer than we hold,
+  and lines GitLab would run as commands (`/close`).
+- **Existing connections don't change.** Send changes stays off until somebody turns it on, and most
+  will need a key that can edit. New ones have it on, and the connect page says so.
+- Schema: nothing.
+
+Not built: Notion, Airtable and monday.com, whose columns are the client's own. Tested against
+stateful stand-ins shaped like each API's documentation (`two-way-tools.ts`), not live accounts.
+Three things their documentation doesn't settle, which reading back covers: whether an empty date
+clears one in GitLab and in ClickUp, and the exact error Linear gives a read-only key.

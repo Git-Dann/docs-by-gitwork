@@ -5,7 +5,7 @@ import { PROVIDERS } from "@/lib/integrations/providers";
 describe("integration request validation (CLAUDE.md §193, §445)", () => {
   it("takes every provider there is, and no other", () => {
     for (const p of PROVIDERS) expect(integrationCreateSchema.safeParse({ provider: p.id }).success, p.id).toBe(true);
-    for (const bad of [{ provider: "MONDAY" }, {}, { provider: "LINEAR", clientId: "x" }, { provider: "LINEAR", links: ["https://a.test"] }]) expect(integrationCreateSchema.safeParse(bad).success).toBe(false);
+    for (const bad of [{ provider: "BASECAMP" }, { provider: "PUSH", links: ["https://a.test"] }, {}, { provider: "LINEAR", clientId: "x" }, { provider: "LINEAR", links: ["https://a.test"] }]) expect(integrationCreateSchema.safeParse(bad).success).toBe(false);
   });
   it("bounds what the collector is given", () => {
     expect(integrationCreateSchema.parse({ provider: "AI", links: [" https://a.test "], brief: "x" })).toEqual({ provider: "AI", links: ["https://a.test"], brief: "x" });

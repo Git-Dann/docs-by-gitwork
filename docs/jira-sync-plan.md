@@ -171,8 +171,8 @@ Each phase ships something usable by itself.
 | **0. Spike** | Register the Atlassian app, connect to the first client's site (sandbox project), read issues, workflow, custom fields, versions. Confirm webhook expiry, webhook verification and which events are available | A written note of that client's workflow + fields, and this plan corrected where the API differs |
 | **1. Live mirror (Jira → Foundry)** | Connection model, OAuth, mapping editor, initial import, webhooks + catch-up sync | The client's board in Foundry follows Jira within a minute, and survives a missed webhook |
 | **2. Write-back** | Outbox, status via transitions, title, due date, assignee, comments, conflict rule | A Foundry edit appears in Jira; a clash resolves to Jira and is recorded on the task |
-| **3. Timelines** | Fix versions ↔ releases, epics ↔ product cards, start dates | The Board's Schedule and Timeline (§128, §155) match Jira's versions and dates |
-| **4. Second app** | Reuse the connection layer for the next tool | Driven by which client needs it |
+| **3. Timelines** | **Done in §448.** Fix versions → releases with their dates; a card's release ↔ its fix version; epics → product cards. Not done: a version's own name and dates back to Jira (needs the `manage:jira-project` scope, so the Atlassian app changes and every client reconnects), and start dates (a Foundry task has none) | The Plan matches Jira's versions and dates |
+| **4. Second app** | **Done in §445 and §448**: ten more tools, a feed, and an address for anything else | Driven by which client needs it |
 
 ## 6. Open questions
 

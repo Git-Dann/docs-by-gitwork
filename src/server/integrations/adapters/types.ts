@@ -5,6 +5,7 @@
  */
 
 import type { ExternalItem } from "@/lib/integrations/item";
+import type { ExternalRelease } from "@/lib/integrations/release";
 import type { FieldMap } from "@/lib/integrations/three-way";
 import type { IntegrationProviderId } from "@/lib/integrations/providers";
 
@@ -50,6 +51,14 @@ export interface SendResult {
   sent: FieldMap;
   /** Fields it wouldn't take, and why, in words for the team. Asking again won't help. */
   refused: Record<string, string>;
+  /** Fields the tool has no place for: ours stay on the card, and nobody needs telling (§452). */
+  keeps?: string[];
+}
+
+/** An item by the tool's id, and by what people call it: some APIs only take the second. */
+export interface ItemRef {
+  id: string;
+  key: string | null;
 }
 
 /**
@@ -58,10 +67,10 @@ export interface SendResult {
  */
 export interface ProviderWriter {
   /** The item as it is this moment; null when it's gone, or is no longer in the connected scope. */
-  read(ctx: WriteContext, id: string): Promise<ExternalItem | null>;
-  send(ctx: WriteContext, id: string, changes: FieldMap): Promise<SendResult>;
+  read(ctx: WriteContext, item: ItemRef): Promise<ExternalItem | null>;
+  send(ctx: WriteContext, item: ItemRef, changes: FieldMap): Promise<SendResult>;
   /** A new item. Only what it takes to exist: the engine sends the rest with `send`. */
-  create(ctx: WriteContext, fields: FieldMap): Promise<string>;
+  create(ctx: WriteContext, fields: FieldMap): Promise<ItemRef>;
 }
 
 export interface ProviderAdapter {
@@ -72,6 +81,12 @@ export interface ProviderAdapter {
   account(source: ProviderSource, siteId?: string): Promise<string | null>;
   listScopes(source: ProviderSource): Promise<ProviderScope[]>;
   items(ctx: FetchContext): AsyncGenerator<ExternalItem>;
+  /**
+   * What the scope plans by: versions, milestones, projects (§448). Read before the items, every
+   * run, so a moved date arrives even when nothing in the release changed. Items point at one by
+   * `releaseId`. Leave it out when the tool has none, or only names them on its items.
+   */
+  releases?(ctx: FetchContext): Promise<ExternalRelease[]>;
   writer?: ProviderWriter;
 }
 
@@ -82,7 +97,28 @@ export class ProviderError extends Error {
     public readonly needsReconnect = false,
     /** What our own API answers. Never the tool's 401: that would read as OUR sign-in ending. */
     public readonly status = 502,
+    /** What the tool answered, when it did. */
+    public readonly http: number | null = null,
   ) {
     super(message);
+  }
+}
+
+/** The tool took the question and said no to it: asking again won't help (§452). */
+export class RefusedError extends ProviderError {
+  constructor(
+    label: string,
+    /** Its own words for why, if it gave any. */
+    public readonly reason: string | null,
+    http: number | null = null,
+  ) {
+    super(reason ? `${label} said: ${reason}` : `${label} wouldn't take it.`, false, 409, http);
+  }
+}
+
+/** The key can read but not change anything: true of every card, so sending stops there (§452). */
+export class ReadOnlyKeyError extends ProviderError {
+  constructor(label: string, http: number | null = null) {
+    super(`${label} won't let the connected key make changes, so they're waiting here. Reconnect with a key that can edit, or switch off sending changes.`, false, 409, http);
   }
 }

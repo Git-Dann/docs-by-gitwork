@@ -40,6 +40,7 @@ import { avatarPosition, resolveAvatar } from "@/lib/avatar";
 import { useAccount } from "@/hooks/use-account";
 import { isAtLeast, isExternalRole, isSuperAdmin } from "@/types/auth";
 import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
+import { canUseRecordings } from "@/components/dashboard/hq-header";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { useViewAs, type ViewAsRole, type ViewAsUser } from "@/lib/view-as";
 import { listTeamMembers } from "@/lib/api";
@@ -537,6 +538,7 @@ export function AppShell({
         canSeeClients={primaryNav.some((item) => item.href === "/app/portal")}
         canSeeDocs={primaryNav.some((item) => item.href === "/app/docs")}
         canUseMyWork={Boolean(account.data) && !isExternalRole(account.data?.role ?? "")}
+        canUseRecordings={canUseRecordings(account.data)}
         canUseSocial={Boolean(account.data) && !isExternalRole(account.data?.role ?? "") && workspaceHasModule("labs", account.data?.workspaceModules ?? undefined)}
         canManageDispatch={isSuperAdmin(account.data?.role ?? "") && workspaceHasModule("clients", workspaceModules)}
       />
@@ -1194,7 +1196,7 @@ function isActivePath(pathname: string | null, href: string) {
     // HQ's places share its header (§286), so they keep HQ lit too.
     return (
       pathname === "/app" ||
-      Boolean(pathname && /^\/app\/(projects|my-work|social|money|analytics|starters)(\/|$)/.test(pathname))
+      Boolean(pathname && /^\/app\/(projects|my-work|social|recordings|money|analytics|starters)(\/|$)/.test(pathname))
     );
   }
   // Staff owns /app/staff/** (Developers and Hiring included). /app/code and /app/codeclear

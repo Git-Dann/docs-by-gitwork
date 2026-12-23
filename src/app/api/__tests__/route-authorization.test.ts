@@ -449,6 +449,12 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /signupEnabled|assertWithinRateLimit|completeSignup|finishGoogleSignup/,
   },
   {
+    prefix: "integration-push/",
+    api: "/api/integration-push",
+    why: "An address an automation sends work to (§448). Its key is 32 random bytes, stored only as a hash, and reaches one live connection on one client: it adds and changes that connection's own items and reads nothing. Suspended businesses are refused, and it's rate limited.",
+    proof: /connectionForPush/,
+  },
+  {
     prefix: "integration-connect/",
     api: "/api/integration-connect",
     why: "A client's connect link for their own tool (§193). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",
@@ -619,6 +625,17 @@ const VERDICTS: Record<string, string> = {
       "DELETE my-work/lists/[id]/route.ts",
     ],
     "My work is private to its owner (§282): every query in my-work.ts is scoped to userId + workspaceId, and a test fails if any other file reads its tables. There is no one else's list to reach.",
+  ),
+  ...each(
+    [
+      "GET recordings/route.ts",
+      "GET recordings/[id]/route.ts",
+      "PATCH recordings/[id]/route.ts",
+      "DELETE recordings/[id]/route.ts",
+      "POST recordings/[id]/summary/route.ts",
+      "PATCH recordings/actions/[id]/route.ts",
+    ],
+    "A person's own phone recordings (§449). asRecorder() refuses a guest and a view-as preview, then every lookup is ownOsMeetings(): the caller's user and workspace, so anyone else's id is a 404, Super Admins included. Filing one goes through assertClientAccess.",
   ),
   ...each(
     [

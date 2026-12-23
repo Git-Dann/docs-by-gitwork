@@ -1,12 +1,15 @@
 /** ClickUp: a list's tasks, with a personal API token (CLAUDE.md §445). */
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem, type FoundryTaskStatus } from "@/lib/integrations/item";
-import { apiJson } from "@/server/integrations/adapters/http";
+import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { makeWriter, placeFor, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.clickup.com/api/v2";
 const headers = (key: string) => ({ Authorization: key });
 const get = (key: string, path: string) => apiJson<unknown>("ClickUp", `${API}${path}`, { headers: headers(key) });
+
+const send = (key: string, method: string, path: string, body: unknown) => apiJson<unknown>("ClickUp", `${API}${path}`, { headers: headers(key), write: true, once: method === "POST", method, body });
 
 /** ClickUp marks the finished kinds itself; the ones in between are only names. */
 export function clickupStatus(status: unknown): FoundryTaskStatus {
@@ -40,8 +43,55 @@ export function clickupItem(task: unknown): ExternalItem | null {
   };
 }
 
+const PRIORITY: Record<string, number> = { HIGH: 2, MEDIUM: 3, LOW: 4 };
+
+const clickupWriter = makeWriter<unknown>({
+  label: "ClickUp",
+  async fetch({ secrets, scopeKey }, ref) {
+    const task = await orGone(get(secrets.apiKey, `/task/${encodeURIComponent(ref.id)}?include_markdown_description=true`));
+    // A task can be in more than one list.
+    const lists = [prop(task, "list"), ...asArray(prop(task, "locations"))].map((l) => text(prop(l, "id"), 100));
+    return task && lists.includes(scopeKey) ? task : null;
+  },
+  item: clickupItem,
+  description: (task) => prop(task, "markdown_description") ?? prop(task, "description"),
+  async change(job) {
+    const { ctx, changes, wants, raw } = job;
+    const key = ctx.secrets.apiKey;
+    const body: Record<string, unknown> = {};
+    if (wants("title")) body.name = changes.title;
+    // A space is how ClickUp takes "nothing".
+    if (wants("description")) body.markdown_content = changes.description ?? " ";
+    if (wants("priority")) body.priority = PRIORITY[String(changes.priority)] ?? 3;
+    if (wants("dueDate")) {
+      const was = moment(prop(raw, "due_date"));
+      // The time of day the client set stays.
+      body.due_date = changes.dueDate === null ? null : Date.parse(`${changes.dueDate}T${was ? was.toISOString().slice(11) : "12:00:00.000Z"}`);
+      if (changes.dueDate !== null && !was) body.due_date_time = false;
+    }
+    if (wants("status")) {
+      // Its statuses belong to its home list.
+      const list = await get(key, `/list/${encodeURIComponent(text(prop(prop(raw, "list"), "id"), 100) ?? ctx.scopeKey)}`);
+      const places = asArray(prop(list, "statuses")).flatMap((s) => {
+        const name = text(prop(s, "status"), 200);
+        return name ? [{ id: name, name, status: clickupStatus(s), sure: ["open", "closed", "done"].includes(text(prop(s, "type"), 50) ?? "") }] : [];
+      });
+      const mine = text(prop(prop(raw, "status"), "status"), 200)?.toLowerCase();
+      const to = placeFor(job, "ClickUp", places, placeStatus(ctx, places.find((p) => p.name.toLowerCase() === mine)), { one: "status", many: "statuses" });
+      if (to) body.status = to.name;
+    }
+    if (Object.keys(body).length) await job.attempt(Object.keys(changes).filter(wants), () => send(key, "PUT", `/task/${encodeURIComponent(job.ref.id)}`, body));
+    return null;
+  },
+  async create({ secrets, scopeKey }, name, description) {
+    const id = text(prop(await send(secrets.apiKey, "POST", `/list/${encodeURIComponent(scopeKey)}/task`, { name, ...(description ? { markdown_content: description } : {}) }), "id"), 100);
+    return id ? { id, key: null } : null;
+  },
+});
+
 export const clickupAdapter: ProviderAdapter = {
   provider: "CLICKUP",
+  writer: clickupWriter,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await get(secrets.apiKey, "/user"), "user"), "username"), 200);

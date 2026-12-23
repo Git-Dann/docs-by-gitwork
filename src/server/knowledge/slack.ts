@@ -63,6 +63,7 @@ export interface SlackIndexReport {
   limited: boolean;
 }
 
+export { Budget as AtlasSlackBudget, readRange as atlasReadRange, namesFor as atlasNamesFor };
 class Budget {
   calls = 0;
   limited = false;
