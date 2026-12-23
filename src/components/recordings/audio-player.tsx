@@ -1,6 +1,6 @@
 "use client";
 
-/** Plays a recording on the page (§453). The transcript can start it anywhere, and follows along. */
+/** Plays a recording on the page (§465). The transcript can start it anywhere, and follows along. */
 
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { PauseIcon, PlayIcon } from "@heroicons/react/24/solid";

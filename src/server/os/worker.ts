@@ -152,7 +152,7 @@ export type TranscriptSubmission = {
   language?: string | null;
   segments: WhisperSegment[];
   turns: SpeakerTurn[];
-  /** Voices the person has already named on the phone (§453). */
+  /** Voices the person has already named on the phone (§465). */
   names?: Record<string, string>;
 };
 
@@ -221,7 +221,7 @@ const CUT_OFF_MS = 20 * 60_000;
 let retrying = false;
 
 /**
- * Write the summaries that failed, backed off like Scribe's, and those cut off part way (§453).
+ * Write the summaries that failed, backed off like Scribe's, and those cut off part way (§465).
  * Run every minute by the job worker, and by the transcription worker when idle: until then only
  * the second did, so with no worker running nothing was ever retried, whatever the page said.
  */

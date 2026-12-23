@@ -796,7 +796,7 @@ const mineWhere = (user: EffectiveUser): Prisma.TaskWhereInput => ({
   OR: [{ assignees: { some: { id: user.id } } }, { assigneeId: user.id }],
 });
 
-/** Every open task of one person's, soonest due first and undated last (§453, the phone). */
+/** Every open task of one person's, soonest due first and undated last (§465, the phone). */
 export async function listMyOpenTasks(user: EffectiveUser) {
   const rows = await prisma.task.findMany({
     where: { ...(await clientScopeWhere(user)), ...mineWhere(user), status: { not: "DONE" } },
@@ -1520,7 +1520,7 @@ export async function moveTask(
 
 /**
  * Move one of the caller's own tasks to the end of another status, with everything `moveTask`
- * does. Returns the status it was in, or null when it isn't theirs (§453).
+ * does. Returns the status it was in, or null when it isn't theirs (§465).
  */
 export async function moveMyTask(user: EffectiveUser, id: string, status: TaskStatus): Promise<TaskStatus | null> {
   const task = await prisma.task.findFirst({

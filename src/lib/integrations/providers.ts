@@ -181,12 +181,12 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     site: "https://notion.so",
     fields: [{ name: "apiKey", label: "Integration secret", placeholder: "ntn_…", secret: true }],
     steps: [
-      "Open Notion's integrations page and make a new internal integration that can read content.",
+      "Open Notion's integrations page and make a new internal integration that can read, update and insert content.",
       "In Notion, open the database, choose ••• then Connections, and add the integration.",
       "Copy the integration's secret here.",
     ],
     helpUrl: "https://www.notion.so/profile/integrations",
-    writes: false,
+    writes: true,
     namedStatuses: true,
     releases: true,
     revoke: "remove the integration from the database in Notion, or delete it",
@@ -202,11 +202,11 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [{ name: "apiKey", label: "Personal access token", placeholder: "pat…", secret: true }],
     steps: [
       "Open Airtable's token page and make a new token.",
-      "Give it data.records:read and schema.bases:read, and add the base it should see.",
+      "Give it data.records:read, data.records:write and schema.bases:read, and add the base it should see.",
       "Copy it here.",
     ],
     helpUrl: "https://airtable.com/create/tokens",
-    writes: false,
+    writes: true,
     namedStatuses: true,
     releases: true,
     // Free bases stop at 1,000 calls a month, and it can take several to read one table.
@@ -224,7 +224,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [{ name: "apiKey", label: "Personal API token", placeholder: "eyJ…", secret: true }],
     steps: ["In monday.com, open your picture, then Developers.", "Open API token and choose Show.", "Copy it here."],
     helpUrl: "https://developer.monday.com/api-reference/docs/authentication",
-    writes: false,
+    writes: true,
     namedStatuses: true,
     releases: true,
     // The smaller plans stop at 200 calls a day.
