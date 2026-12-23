@@ -20,6 +20,8 @@ import { useState } from "react";
 import { MONO, SERIF, StatTile } from "@/components/analytics/analytics-widgets";
 import { InsightVennChart } from "@/components/clients/insights/insight-charts";
 import { GanttChart, type GanttBlock, type GanttMilestone } from "@/components/tasks/gantt-chart";
+import { useTimelineTaskCard } from "@/components/tasks/use-timeline-task-card";
+import type { WikiBoardCard, WikiTimelineRelease } from "@/types/wiki-board";
 import {
   summariseDelivery,
   type DeliveryBlock,
@@ -98,6 +100,8 @@ export function WikiRoundupSection({
   blockers,
   unassigned,
   now,
+  cards,
+  cardReleases,
 }: {
   /**
    * The DTO's timeline block satisfies both shapes. Typed as the intersection so the
@@ -113,7 +117,11 @@ export function WikiRoundupSection({
   unassigned?: readonly import("@/lib/wiki-roundup").RoundupTask[];
   /** Injected so a test or a screenshot can pin the window. Defaults to render time. */
   now?: Date;
+  /** The timeline's task cards (§439), so a task in the work timeline opens its card. */
+  cards?: Record<string, WikiBoardCard>;
+  cardReleases?: WikiTimelineRelease[];
 }) {
+  const taskCard = useTimelineTaskCard(cards, cardReleases);
   const at = now ?? new Date();
   const r = summariseRoundup(blocks, at, { unassigned });
   // On now and Up next sit side by side: both show the same number of rows so they end level.
@@ -268,6 +276,7 @@ export function WikiRoundupSection({
                 blocks={blocks}
                 milestones={milestones}
                 slippage={false}
+                taskCard={taskCard}
                 emptyHint="The timeline will appear once phases are scheduled."
               />
               {r.totals.planned + r.totals.inFlight + r.totals.delivered >

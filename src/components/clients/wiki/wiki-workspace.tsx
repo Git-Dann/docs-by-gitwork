@@ -1733,6 +1733,8 @@ export function WikiWorkspace({ slug, clientName }: Props) {
           milestones={wiki!.timeline.milestones}
           blockers={wiki!.blockers}
           unassigned={wiki!.timeline.unassigned}
+          cards={wiki!.timeline.cards}
+          cardReleases={wiki!.timeline.cardReleases}
         />
       );
     }

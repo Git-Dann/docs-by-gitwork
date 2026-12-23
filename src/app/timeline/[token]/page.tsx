@@ -76,7 +76,7 @@ export default async function PublicTimelinePage({
           </p>
         </header>
 
-        <PublicTimelineGantt blocks={blocks} releases={releases} />
+        <PublicTimelineGantt blocks={blocks} releases={releases} cards={timeline.cards} cardReleases={timeline.cardReleases} />
 
         {powered ? (
           <footer className="mt-8 flex items-center justify-center gap-1.5 text-xs text-[var(--text-4)]">
