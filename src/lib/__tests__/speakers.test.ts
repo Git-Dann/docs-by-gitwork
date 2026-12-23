@@ -1,4 +1,4 @@
-/** Naming the voices in a transcript (§452). */
+/** Naming the voices in a transcript (§453). */
 import { describe, expect, it } from "vitest";
 import { labelChanges, namedSince, nameVoices, swapLabels, voiceOf, voices } from "@/lib/speakers";
 

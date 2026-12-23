@@ -1,5 +1,5 @@
 /**
- * Who a transcript's voices are (§452). Each line keeps the voice it came from (`voice`,
+ * Who a transcript's voices are (§453). Each line keeps the voice it came from (`voice`,
  * e.g. SPEAKER_00) beside the name shown for it, so a name can be changed, or two voices
  * given one name, and undone later. Pure, and shared by the page and the server.
  */
@@ -8,7 +8,7 @@ export type VoicedLine = { speaker: string; voice?: string };
 
 const LABEL = /^Speaker (\d{1,3})$/;
 
-/** The voice a line belongs to. Lines from before §452 have none, so it's read back from their label. */
+/** The voice a line belongs to. Lines from before §453 have none, so it's read back from their label. */
 export function voiceOf(line: VoicedLine): string {
   if (line.voice) return line.voice;
   const n = LABEL.exec(line.speaker);

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ uploadId: string }> };
 
-/** PATCH /api/os/v1/uploads/{uploadId} — rename the recording it became, or name its speakers (§452). */
+/** PATCH /api/os/v1/uploads/{uploadId} — rename the recording it became, or name its speakers (§453). */
 export async function PATCH(request: Request, { params }: Params) {
   const { uploadId } = await params;
   return withOsActor(request, async (actor) => {

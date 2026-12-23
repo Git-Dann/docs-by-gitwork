@@ -16,6 +16,8 @@ export interface Hold {
   sent?: true;
   // Somebody did ask for it; the tool has no such release yet. It goes once there is one.
   later?: true;
+  // The tool has nowhere to put it, so what it seems to say about it doesn't replace ours.
+  own?: true;
 }
 export type Holds = Record<string, Hold>;
 
@@ -26,9 +28,9 @@ export function parseHolds(raw: unknown): Holds {
   const out: Holds = {};
   for (const [field, h] of Object.entries(raw as Record<string, unknown>)) {
     if (!h || typeof h !== "object" || !("value" in h)) continue;
-    const { value, why, sent, later } = h as { value: unknown; why?: unknown; sent?: unknown; later?: unknown };
+    const { value, why, sent, later, own } = h as { value: unknown; why?: unknown; sent?: unknown; later?: unknown; own?: unknown };
     if (value !== null && !["string", "number", "boolean"].includes(typeof value)) continue;
-    out[field] = { value: value as FieldValue, ...(typeof why === "string" ? { why } : {}), ...(sent === true ? { sent: true as const } : {}), ...(later === true ? { later: true as const } : {}) };
+    out[field] = { value: value as FieldValue, ...(typeof why === "string" ? { why } : {}), ...(sent === true ? { sent: true as const } : {}), ...(later === true ? { later: true as const } : {}), ...(own === true ? { own: true as const } : {}) };
   }
   return out;
 }

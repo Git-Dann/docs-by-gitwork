@@ -5,6 +5,8 @@ const db = vi.hoisted(() => ({ findMany: vi.fn(), findFirst: vi.fn(), update: vi
 vi.mock("@/lib/prisma", () => ({ prisma: { task: db, clientAssignment: { findMany: vi.fn(async () => [{ clientId: "c1" }]) }, workspaceClient: { findFirst: vi.fn(async () => ({ id: "c1" })) } } }));
 vi.mock("@/server/bootstrap", () => ({ ensureBaseRecords: vi.fn(async () => ({})) }));
 vi.mock("@/server/client-assignments", () => ({ placementClientIds: vi.fn(async () => []) }));
+vi.mock("@/server/auth/effective-user", () => ({ ForbiddenError: class ForbiddenError extends Error {}, canSeeAllClients: () => false }));
+vi.mock("@/server/os/auth", () => ({}));
 vi.mock("@/server/notifications", () => ({ dispatchNotification: vi.fn() }));
 
 import type { OsActor } from "@/server/os/auth";

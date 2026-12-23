@@ -3099,7 +3099,7 @@ export const osCreateUploadSchema = z
 
 export type OsCreateUploadInput = z.infer<typeof osCreateUploadSchema>;
 
-/** Voice id → who it is (§452). An empty name puts "Speaker 2" back. One line each: the names go into the transcript's text. */
+/** Voice id → who it is (§453). An empty name puts "Speaker 2" back. One line each: the names go into the transcript's text. */
 const osSpeakerNames = z.record(z.string().min(1).max(60), z.string().max(60).transform((s) => s.replace(/[\r\n:]+/g, " ").trim())).refine((r) => Object.keys(r).length <= 100, "Too many speakers.");
 export const osTranscriptSchema = z.object({
   names: osSpeakerNames.optional(),

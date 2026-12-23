@@ -9271,7 +9271,39 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
 - **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
   "Turn notes into a post".
 
-## §452 — Recordings: hear them on the web, and say who's speaking
+## §452 — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
+
+Two-way sync was Jira's alone (§447). A client on Trello or Linear had their board copied in, and
+anything done in Foundry stayed there. Now the same promise holds for all seven: title, description,
+status, priority, due date and release go back, the client's tool wins, nothing is deleted there.
+
+- **One writer, six tools** (`adapters/writer.ts`, `makeWriter`). It reads the item, leaves alone
+  what can't be sent safely, makes the change, then reads what the tool now says. ⚠️ That last step
+  matters: GitHub and GitLab answer 200 and silently drop a field the key's owner may not set.
+- **Nothing is made up in a client's tool** (`write-back.ts`). A status goes to a list, section,
+  status or label that's already there. "Cancelled" and "Won't do" are never picked for Done, and
+  two that both fit are put to a person. A label is only touched if a status or priority is all it says.
+- **A field with no home stays here quietly.** GitHub has no due date and Asana no priority, so the
+  card keeps its own (a hold marked `own`), and a milestone's date doesn't write over it.
+- **A key that can only read** is one message on the connection, not a note on every card. Changes
+  wait, the reading carries on, and they go when it's reconnected.
+- **One item isn't the key.** An item made private answers like a dead key, so before asking anyone
+  to reconnect we check the connected project still opens (`readItem`). An item the account may not
+  edit is held by itself once another has gone through; only when none does is it the key.
+- **One bad field doesn't sink the rest**: a refused request with several fields is asked again one
+  by one. Making an item is never asked twice, whatever the answer, so there's no second copy.
+- **Refused rather than damaged**: a formatted Asana description, a description longer than we hold,
+  and lines GitLab would run as commands (`/close`).
+- **Existing connections don't change.** Send changes stays off until somebody turns it on, and most
+  will need a key that can edit. New ones have it on, and the connect page says so.
+- Schema: nothing.
+
+Not built: Notion, Airtable and monday.com, whose columns are the client's own. Tested against
+stateful stand-ins shaped like each API's documentation (`two-way-tools.ts`), not live accounts.
+Three things their documentation doesn't settle, which reading back covers: whether an empty date
+clears one in GitLab and in ClickUp, and the exact error Linear gives a read-only key.
+
+## §453 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces
   of about a minute; this serves them as one WAV and answers a `Range` by reading only the pieces it
@@ -9290,3 +9322,7 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
 - The phone can name them first and sends the names with its transcript (`names`), or PATCHes
   `speakers` on the upload or meeting afterwards. A summary being written meanwhile gets the names too.
 - Naming doesn't touch client facts already taken from a filed recording.
+- **For the phone's tasks and calendar screens**: `GET /api/os/v1/tasks` is the caller's own open tasks
+  (200, soonest due first), `PATCH /api/os/v1/tasks/{id}` moves one of them through `moveTask` and
+  says where it was, for Undo, and `GET /api/os/v1/calendar` is their calendar for a fortnight.
+  Somebody else's task is a 404 even to an admin: the phone only lists your own.

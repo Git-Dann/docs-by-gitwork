@@ -152,7 +152,7 @@ export type TranscriptSubmission = {
   language?: string | null;
   segments: WhisperSegment[];
   turns: SpeakerTurn[];
-  /** Voices the person has already named on the phone (§452). */
+  /** Voices the person has already named on the phone (§453). */
   names?: Record<string, string>;
 };
 

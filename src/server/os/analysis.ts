@@ -134,7 +134,7 @@ export async function analyseOsMeeting(meetingId: string): Promise<AnalysisOutco
 
   const read = normaliseAnalysis(parseJsonObject<unknown>(raw));
   if (!read) return fail(meetingId, "The AI reply could not be read. It will be retried.");
-  // Anyone named while it was being written (§452): the notes should say who, not "Speaker 1".
+  // Anyone named while it was being written (§453): the notes should say who, not "Speaker 1".
   const now = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { transcriptData: true } });
   const analysis = swapLabels(read, namedSince((now?.transcriptData ?? []) as unknown as VoicedLine[]));
 
