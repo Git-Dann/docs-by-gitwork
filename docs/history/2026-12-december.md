@@ -8928,6 +8928,19 @@ No tool needed fixing. The workspace gate (§368) was confirmed on every way int
 routes need Manage clients, but the whole-wiki route serves the same sections to anyone who can
 see the client. Whether to tighten the whole-wiki route is a product call.
 
+## §437 — Production, CI and the engines move to Node 26 together, and the component tests run on it
+
+Dependabot's #1184 moved the Docker image to `node:26-alpine`, but CI ran on Node 22, so the
+runtime production would run was never what the tests ran on. `checks.yml` (all three jobs),
+`package.json` `engines` and the lockfile now say 26 as well, and `.npmrc`'s `engine-strict`
+makes a dependency that refuses 26 fail `npm ci` rather than install.
+
+Node 25+ has a global `localStorage` (Web Storage) that, without `--localstorage-file`, is an
+empty getter shadowing jsdom's, which failed 19 component tests on Node 26 with "Cannot read
+properties of undefined (reading 'clear')". `vitest.config.ts` passes
+`--no-experimental-webstorage`, which Node 22 also accepts, so jsdom's storage is used again.
+Rollback, if production misbehaves on 26: Actions → VPS ops → `rollback`, then revert this.
+
 ## §438 — The content security policy reports what it would block, and scripts are narrowed to what the app loads
 
 §435 added a `Content-Security-Policy-Report-Only` header but gave it nowhere to report, so the

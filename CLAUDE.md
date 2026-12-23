@@ -1219,4 +1219,5 @@ be resolved by reading. Do not renumber either one.
 - **§434** — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked
 - **§435** — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
 - **§436** — Every MCP tool asserts authority, reaches a gate the test has read, or says why it needs none
+- **§437** — Production, CI and the engines move to Node 26 together, and the component tests run on it
 - **§438** — The content security policy reports what it would block, and scripts are narrowed to what the app loads

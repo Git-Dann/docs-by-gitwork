@@ -28,5 +28,10 @@ export default defineConfig({
     // in flight — a flake that failed two unrelated files in one run and none
     // in the next six. See the file for the reproduction.
     setupFiles: ["./vitest.setup.ts"],
+    // Node 25+ has its own global `localStorage` (Web Storage), which without --localstorage-file
+    // is an empty getter that shadows jsdom's: 19 component tests failed on Node 26 with
+    // "Cannot read properties of undefined (reading 'clear')" (§437). Off, jsdom's is used again.
+    // Node 22 accepts the flag too, so it is safe either side of the upgrade.
+    execArgv: ["--no-experimental-webstorage"],
   },
 });
