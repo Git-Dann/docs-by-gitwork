@@ -144,11 +144,20 @@ function CardFace({
 /** Matches the server's MAX_PRESS_BYTES (press-body.ts), which can't be imported into the browser. */
 const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 
-const emptyItem = (): SuiteItem => ({
-  description: "",
-  quantity: 1,
-  unitPrice: 0,
-});
+/** A line as typed. Numbers stay text until they're used, or "-50" loses its minus on the way in. */
+type DraftItem = { description: string; quantity: string; unitPrice: string };
+
+const emptyItem = (): DraftItem => ({ description: "", quantity: "1", unitPrice: "" });
+
+/** The lines worth pricing. */
+const readItems = (items: DraftItem[]): SuiteItem[] =>
+  items
+    .filter((i) => i.description.trim())
+    .map((i) => ({
+      description: i.description,
+      quantity: Math.max(0, Number(i.quantity) || 0),
+      unitPrice: Number(i.unitPrice) || 0,
+    }));
 
 /** The last few things this person started, kept in their browser only (§343). */
 const RECENT_KEY = "foundry.docs.recent-templates";
@@ -216,7 +225,7 @@ export function NewDocumentGallery({
   const [error, setError] = useState<string | null>(null);
   // The priced-lines step for a quote or an invoice (§340).
   const [priced, setPriced] = useState<SuiteTemplate | null>(null);
-  const [items, setItems] = useState<SuiteItem[]>([emptyItem()]);
+  const [items, setItems] = useState<DraftItem[]>([emptyItem()]);
   const [vatRate, setVatRate] = useState(20);
   const [terms, setTerms] = useState<{
     vatRate: number;
@@ -394,7 +403,7 @@ export function NewDocumentGallery({
     if (busy) return;
     setBusy(template.id);
     setError(null);
-    const lines = items.filter((i) => i.description.trim());
+    const lines = readItems(items);
     rememberRecent(template.id);
     try {
       const { proposal } = await createProposal({
@@ -427,12 +436,12 @@ export function NewDocumentGallery({
   }
 
   const totals = suiteTotals(
-    items.filter((i) => i.description.trim()),
+    readItems(items),
     vatRate,
   );
   const gbp = (n: number) =>
     `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-  const setItem = (i: number, patch: Partial<SuiteItem>) =>
+  const setItem = (i: number, patch: Partial<DraftItem>) =>
     setItems((all) => all.map((it, j) => (j === i ? { ...it, ...patch } : it)));
 
   return (
@@ -502,9 +511,7 @@ export function NewDocumentGallery({
                         step="any"
                         value={it.quantity}
                         onChange={(e) =>
-                          setItem(i, {
-                            quantity: Math.max(0, Number(e.target.value) || 0),
-                          })
+                          setItem(i, { quantity: e.target.value })
                         }
                       />
                     </label>
@@ -518,9 +525,10 @@ export function NewDocumentGallery({
                         type="number"
                         inputMode="decimal"
                         step="0.01"
+                        placeholder="0"
                         value={it.unitPrice}
                         onChange={(e) =>
-                          setItem(i, { unitPrice: Number(e.target.value) || 0 })
+                          setItem(i, { unitPrice: e.target.value })
                         }
                       />
                     </label>

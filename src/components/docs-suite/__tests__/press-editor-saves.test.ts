@@ -30,4 +30,22 @@ describe("the Press editor", () => {
     expect(cover.indexOf("await flush()")).toBeGreaterThan(-1);
     expect(cover.indexOf("await flush()")).toBeLessThan(cover.indexOf("/cover`"));
   });
+
+  it("keeps a save that failed and tries it again, unless the server refused the file itself", () => {
+    expect(source).toContain("unsavedRef.current = next");
+    expect(source).toContain('window.addEventListener("online", retry)');
+    expect(source).toContain("[400, 403, 404, 409, 413, 415, 423].includes(response.status)");
+  });
+
+  it("saves when typing pauses and when the page is left, not only every 30 seconds", () => {
+    expect(source).toContain("onChange={documentId ? saveSoon : undefined}");
+    const leave = source.slice(source.indexOf("useLayoutEffect(\n"));
+    expect(leave).toContain("editorRef.current?.save()");
+  });
+
+  it("keys the crash snapshot and version history to the document, so one never lands in another", () => {
+    expect(source).toContain("documentKey={documentId}");
+    const banner = readFileSync(join(process.cwd(), "vendor/docx-editor/packages/react/src/components/AutosaveRestoreBanner.tsx"), "utf8");
+    expect(banner).toContain("r.key !== documentKey");
+  });
 });

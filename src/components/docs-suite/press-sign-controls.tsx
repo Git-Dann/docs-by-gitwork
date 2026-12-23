@@ -28,8 +28,8 @@ export function PressSignControls({
   insertBoth,
 }: {
   documentId: string;
-  /** Saves what is in the editor, so the roles read are the ones on screen. */
-  saveNow: () => Promise<void>;
+  /** Saves what is in the editor, so the roles read are the ones on screen. False when it didn't. */
+  saveNow: () => Promise<boolean>;
   /** Insert → Signature: both parties, at the cursor. */
   insertBoth: () => void;
 }) {
@@ -44,12 +44,16 @@ export function PressSignControls({
     setBusy(true);
     setError(null);
     try {
-      await saveNow();
+      const saved = await saveNow();
       const res = await fetch(`/api/documents/${documentId}/press-sign`);
       const json = await res.json().catch(() => null);
       if (!res.ok) throw new Error(json?.error ?? "Couldn't read the document.");
-      setRoles(json.roles);
       setSent(json.request);
+      // DocuSeal is sent the stored file. One already out for signature can't have changed, so it
+      // can still be sent again; anything else would go without what was just typed.
+      const out = json.request?.status === "SENT" || json.request?.status === "COMPLETED";
+      setRoles(saved || out ? json.roles : null);
+      if (!saved && !out) throw new Error("Your latest changes aren't saved yet, so this can't be sent. Check your connection and open this again.");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't read the document.");
     } finally {

@@ -34,6 +34,8 @@ export interface AutosaveRestoreBannerProps {
    * suppress the banner so we don't clobber the user's typing.
    */
   suppress?: boolean;
+  /** The open document. A snapshot of any other is never offered: restoring it would replace this one. */
+  documentKey?: string;
 }
 
 const STALE_AFTER_MS = 24 * 60 * 60 * 1000; // 24 h
@@ -88,7 +90,7 @@ const SECONDARY_BTN_STYLE: CSSProperties = {
   flexShrink: 0,
 };
 
-export function AutosaveRestoreBanner({ onRestore, suppress }: AutosaveRestoreBannerProps) {
+export function AutosaveRestoreBanner({ onRestore, suppress, documentKey }: AutosaveRestoreBannerProps) {
   const { t } = useTranslation();
   const [rec, setRec] = useState<AutosaveRecord | null>(null);
   const [dismissed, setDismissed] = useState(false);
@@ -98,7 +100,7 @@ export function AutosaveRestoreBanner({ onRestore, suppress }: AutosaveRestoreBa
     void (async () => {
       const r = await readAutosave();
       if (cancelled) return;
-      if (!r) {
+      if (!r || r.key !== documentKey) {
         setRec(null);
         return;
       }
@@ -116,6 +118,7 @@ export function AutosaveRestoreBanner({ onRestore, suppress }: AutosaveRestoreBa
     // Read on mount only — the banner is a "boot-time prompt", not a
     // live subscription. Re-reading every render would race with
     // discard/restore actions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!rec || dismissed || suppress) return null;

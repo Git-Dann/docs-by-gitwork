@@ -215,7 +215,7 @@ export function CollabPanel({ documentId, currentVersion }: CollabPanelProps) {
                     {v.changelog ?? "—"}
                   </span>
                   <span className="text-[11px] text-[var(--text-4)]">
-                    {new Date(v.createdAt).toLocaleDateString()}
+                    {new Date(v.createdAt).toLocaleDateString("en-GB")}
                   </span>
                 </li>
               ))}

@@ -14,6 +14,13 @@ vi.mock("@/server/send-completion-email", () => ({
   sendCompletionEmailsToAllSigners: vi.fn().mockResolvedValue(undefined),
 }));
 
+const decline = vi.fn();
+vi.mock("@/server/signatures", () => ({
+  declineSignature: (...args: unknown[]) => decline(...args),
+  syncSignerPayloadToDocumentSection: vi.fn(),
+}));
+vi.mock("@/server/slack-notify", () => ({ notifyDocumentEvent: vi.fn() }));
+
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     signatureRequest: {
@@ -29,6 +36,7 @@ vi.mock("@/lib/prisma", () => ({
       count: (...args: unknown[]) => countSigners(...args),
       updateMany: (...args: unknown[]) => updateManySigners(...args),
     },
+    document: { findUnique: vi.fn().mockResolvedValue(null) },
     documentSection: {
       findFirst: vi.fn().mockResolvedValue(null),
       update: vi.fn(),
@@ -284,7 +292,7 @@ describe("DocuSeal Webhook Endpoint (POST)", () => {
     });
 
     expect(updateManySigners).toHaveBeenCalledWith({
-      where: { requestId: "req_100" },
+      where: { requestId: "req_100", status: { not: "SIGNED" } },
       data: { status: "SIGNED", signedAt: expect.any(Date) },
     });
   });
@@ -401,6 +409,21 @@ describe("DocuSeal Webhook Endpoint (POST)", () => {
 
     // Handler must log a skip and NOT update the signer
     expect(updateSigner).not.toHaveBeenCalled();
+  });
+
+  // ── form.declined ───────────────────────────────────────────────────────────────────────
+
+  it("records a decline made on DocuSeal's own page", async () => {
+    findFirstSigner.mockResolvedValueOnce({ id: "signer_2", name: "Client", status: "VIEWED", request: { status: "SENT", documentId: "doc_1" } });
+    await POST(makeRequest({ event_type: "form.declined", data: { id: "sub_124", decline_reason: "Wrong price" } }));
+    expect(decline).toHaveBeenCalledWith("signer_2", "Wrong price");
+  });
+
+  it("leaves a signer who has already signed alone", async () => {
+    decline.mockClear();
+    findFirstSigner.mockResolvedValueOnce({ id: "signer_2", name: "Client", status: "SIGNED", request: { status: "SENT", documentId: "doc_1" } });
+    await POST(makeRequest({ event_type: "form.declined", data: { id: "sub_124" } }));
+    expect(decline).not.toHaveBeenCalled();
   });
 
   // ── Unknown event type ──────────────────────────────────────────────────────────────────

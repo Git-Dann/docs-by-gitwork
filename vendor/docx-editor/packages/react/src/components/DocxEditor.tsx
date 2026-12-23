@@ -810,6 +810,11 @@ export interface DocxEditorProps {
   pluginRenderedDomContext?: RenderedDomContext | null;
   /** Custom logo/icon for the title bar */
   renderLogo?: () => ReactNode;
+  /**
+   * The host's id for this document. Version history and the crash snapshot are kept per document
+   * by it; without one they fall back to the name, which every unnamed document shares.
+   */
+  documentKey?: string;
   /** Document name shown in the title bar */
   documentName?: string;
   /** Callback when document name changes */
@@ -1771,6 +1776,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     pluginRenderedDomContext,
     renderLogo,
     documentName,
+    documentKey,
     onDocumentNameChange,
     documentNameEditable = true,
     renderTitleBarRight,
@@ -2532,7 +2538,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
   // entries via the panel's "Save version…" button; auto entries every
   // 10 min while dirty.
   const versionCapture = useVersionHistoryCapture({
-    docId: documentName?.trim() || 'Untitled',
+    docId: documentKey ?? (documentName?.trim() || 'Untitled'),
     view: bodyView,
     author,
   });
@@ -6942,6 +6948,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
             ?.isDesktop;
           if (!onDesktop) {
             await writeAutosave({
+              key: documentKey,
               name: documentName?.trim() || 'Untitled',
               buffer,
               savedAt: Date.now(),
@@ -6955,7 +6962,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     };
     const interval = window.setInterval(tick, 30_000);
     return () => window.clearInterval(interval);
-  }, [handleSave, documentName, markDirty]);
+  }, [handleSave, documentName, documentKey, markDirty]);
 
   // File → Make a copy: download the current content as "Copy of <name>.docx".
   // The original document is unchanged, so we don't touch the dirty flag.
@@ -9073,6 +9080,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                   {!(window as { __deskApp__?: { isDesktop?: boolean } }).__deskApp__
                     ?.isDesktop && (
                     <AutosaveRestoreBanner
+                      documentKey={documentKey}
                       onRestore={(buf, name) => {
                         void loadBuffer(buf);
                         onDocumentNameChange?.(name);
@@ -9860,7 +9868,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                       fixed width. */}
                     {showVersionHistory && (
                       <VersionHistoryPanel
-                        docId={documentName?.trim() || 'Untitled'}
+                        docId={documentKey ?? (documentName?.trim() || 'Untitled')}
                         saveNamedVersion={versionCapture.saveNamedVersion}
                         onRestoreSnapshot={handleRestoreSnapshot}
                         onPreviewVersion={handlePreviewVersion}

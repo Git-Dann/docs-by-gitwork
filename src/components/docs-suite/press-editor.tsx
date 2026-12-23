@@ -16,7 +16,7 @@
  */
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from "react";
 
 import type { DocxEditorRef } from "@casualoffice/docs";
 
@@ -159,6 +159,12 @@ export function PressEditor({
   // to read. Saves are chained, not concurrent: each sends the version the one before it got back,
   // so two in flight would otherwise refuse each other (§430). Resolves true when it saved.
   const lastSaveRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  // A save that failed for a passing reason (offline, a restart) is kept and tried again: the
+  // editor counts the document as saved once it has handed the bytes over, so nothing else would.
+  const unsavedRef = useRef<ArrayBuffer | null>(null);
+  const inFlightRef = useRef(0);
+  const saveCountRef = useRef(0);
+  const [problem, setProblem] = useState<string | null>(null);
   const handleSave = useCallback(
     (next: ArrayBuffer) => {
       const id = idRef.current;
@@ -166,6 +172,12 @@ export function PressEditor({
       if (!id) return;
       if (blockedRef.current) return;
       setStatus("saving");
+      const mine = ++saveCountRef.current;
+      unsavedRef.current = next;
+      inFlightRef.current += 1;
+      const settled = () => {
+        if (saveCountRef.current === mine) unsavedRef.current = null;
+      };
       lastSaveRef.current = lastSaveRef.current.then(async () => {
         if (blockedRef.current) return false;
         try {
@@ -174,11 +186,17 @@ export function PressEditor({
           const response = await fetch(`/api/documents/${id}/file`, { method: "PUT", headers, body: next });
           if (response.ok) {
             versionRef.current = response.headers.get(PRESS_VERSION_HEADER) ?? versionRef.current;
+            settled();
+            setProblem(null);
             setStatus("saved");
             return true;
           }
+          const body = (await response.json().catch(() => ({}))) as { error?: string };
+          // Refused for what it is (too big, not a Word file): the same bytes would be refused again.
+          const final = [400, 403, 404, 409, 413, 415, 423].includes(response.status);
+          if (final) settled();
+          setProblem(final ? (body.error ?? null) : null);
           if (response.status === 409 || response.status === 423) {
-            const body = (await response.json().catch(() => ({}))) as { error?: string };
             stopSaving(
               response.status === 409 ? "conflict" : "locked",
               body.error ??
@@ -190,13 +208,35 @@ export function PressEditor({
           setStatus("error");
           return false;
         } catch {
+          setProblem(null);
           setStatus("error");
           return false;
         }
+      }).finally(() => {
+        inFlightRef.current -= 1;
       });
     },
     [stopSaving],
   );
+
+  useEffect(() => {
+    const retry = () => {
+      if (unsavedRef.current && !inFlightRef.current) handleSave(unsavedRef.current);
+    };
+    const guard = (event: BeforeUnloadEvent) => {
+      if (!unsavedRef.current || blockedRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    const timer = window.setInterval(retry, 15_000);
+    window.addEventListener("online", retry);
+    window.addEventListener("beforeunload", guard);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("online", retry);
+      window.removeEventListener("beforeunload", guard);
+    };
+  }, [handleSave]);
 
   // The editor's own handle (§344). Signatures and house blocks go in at the cursor through the
   // editor's paste path, so they become ordinary styled runs and nothing unsaved is lost, which
@@ -212,11 +252,28 @@ export function PressEditor({
   // stored file now matches the screen.
   const flush = useCallback(async (): Promise<boolean> => {
     await editorRef.current?.save();
-    return lastSaveRef.current;
+    return (await lastSaveRef.current) && !blockedRef.current;
   }, []);
-  const saveNow = useCallback(async () => {
-    await flush();
-  }, [flush]);
+  // The editor saves itself every 30 seconds, and nothing catches a click on a link inside
+  // Foundry. Saving as soon as typing pauses leaves only the last moment to lose, and leaving the
+  // page saves that.
+  const pauseRef = useRef<number | null>(null);
+  const saveSoon = useCallback(() => {
+    if (!idRef.current || blockedRef.current) return;
+    if (pauseRef.current) window.clearTimeout(pauseRef.current);
+    pauseRef.current = window.setTimeout(() => {
+      pauseRef.current = null;
+      void editorRef.current?.save();
+    }, 3_000);
+  }, []);
+  useLayoutEffect(
+    () => () => {
+      if (!pauseRef.current) return;
+      window.clearTimeout(pauseRef.current);
+      void editorRef.current?.save();
+    },
+    [],
+  );
   const readText = useCallback(() => {
     const view = editorRef.current?.getEditorRef()?.getView();
     return view ? textWithPositions(view.state.doc as unknown as TextNodeLike) : null;
@@ -246,9 +303,14 @@ export function PressEditor({
         stopSaving("locked", body.error ?? "This document is locked for signature.");
       }
       if (!response.ok) {
+        if (response.status !== 423) {
+          const body = (await response.json().catch(() => ({}))) as { error?: string };
+          setProblem(body.error ?? "The cover couldn't be added.");
+        }
         setStatus("error");
         return;
       }
+      setProblem(null);
       versionRef.current = response.headers.get(PRESS_VERSION_HEADER) ?? versionRef.current;
       setBuffer(await response.arrayBuffer());
       setStatus("saved");
@@ -293,10 +355,6 @@ export function PressEditor({
     [documentId, applyCover, insertHtml],
   );
 
-  // File → New replaces the loaded document with a blank one. Without this the menu item is
-  // inert, because the editor asks the host to do it rather than doing it itself.
-  const handleNew = useCallback(() => setBuffer(null), []);
-
   if (load !== "ready") {
     return (
       <div className="flex h-full items-center justify-center p-10">
@@ -334,7 +392,7 @@ export function PressEditor({
           role="status"
           className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
         >
-          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : (problem ?? "Not saved")}
         </span>
       ) : null}
       <DocxEditor
@@ -342,14 +400,16 @@ export function PressEditor({
         documentBuffer={buffer}
         author={author}
         onSave={documentId ? handleSave : undefined}
-        onNew={handleNew}
+        // No onNew: a new document is New in the library, not this one emptied.
+        documentKey={documentId}
+        onChange={documentId ? saveSoon : undefined}
         insertMenuExtras={insertMenuExtras}
         toolbarExtra={
           <>
             <span className="ml-2 inline-flex items-center gap-1.5">
               <PressStyleCheck readText={readText} goTo={goTo} />
               {documentId && canSign ? (
-                <PressSignControls documentId={documentId} saveNow={saveNow} insertBoth={() => insertHtml(signatureBlockHtml("both"))} />
+                <PressSignControls documentId={documentId} saveNow={flush} insertBoth={() => insertHtml(signatureBlockHtml("both"))} />
               ) : null}
             </span>
             {toolbarExtra}

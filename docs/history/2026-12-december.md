@@ -9439,3 +9439,22 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Money**: a paused client's deals and invoices had no name, and lists that stop at eight say how many
   more there are.
 - Posting an incident update keeps the text when it fails. A new photo shows after an old one failed.
+
+## §460 — Docs and Press, reviewed: edits that could be lost, and the wrong document restored
+
+- **"Restore unsaved changes" could put one document inside another.** The editor keeps one crash snapshot
+  per browser and offered it on whatever opened next. The host now passes `documentKey`, and the snapshot
+  and version history are kept per document. Versions saved before this were filed under "Untitled"
+  whichever document they came from, so they no longer show.
+- **A failed save was never tried again**, though the editor thought it was saved. It's kept, retried every
+  15 seconds and when the connection returns, and closing the tab warns. A refusal says why.
+- **Up to 30 seconds of typing was lost by clicking a link inside Foundry.** Press saves three seconds after
+  typing pauses, and when the page is left.
+- **Sign** could send the stored file without the latest edits when the save had failed. It now says so.
+- **File → New** is gone from Press: it did nothing.
+- **DocuSeal**: declining on DocuSeal's page is recorded and the team told, and the "everyone's done" event
+  no longer rewrites when each person signed.
+- **A discount typed on a quote line ("-50") became a £50 charge**, because the minus was dropped.
+- **Library**: a refused archive, delete, duplicate or restore says why (the bulk route answers 200 with a
+  verdict per document). The Archived shelf offers Restore, and a restored document keeps the client's
+  answer (`restoredStatus`). A copy keeps its client. Press and Decks are in the type filters.

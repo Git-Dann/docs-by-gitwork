@@ -35,6 +35,7 @@ import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { Button } from "@/components/ui/button";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { buttonStyles } from "@/components/ui/button-styles";
+import { useToast } from "@/components/ui/toast";
 import { cn, formatDate, statusLabel } from "@/lib/format";
 import {
   useArchiveProposal,
@@ -273,6 +274,7 @@ export function ProposalList() {
     // surfaces the lightweight docs (handover/report/…), which the old PROPOSAL-only default hid.
     documentType: "ALL",
   });
+  const toast = useToast();
   const duplicateMutation = useDuplicateProposal();
   const archiveMutation = useArchiveProposal();
   const deleteMutation = useDeleteProposal();
@@ -368,6 +370,16 @@ export function ProposalList() {
     setOnboardingDismissed(true);
   }
 
+  function reportRefused(json: { results?: Array<{ ok: boolean; error?: string }> }) {
+    const refused = (json.results ?? []).filter((r) => !r.ok);
+    if (!refused.length) return;
+    toast.error(
+      refused.length === 1 ? "One document wasn't changed" : `${refused.length} documents weren't changed`,
+      [...new Set(refused.map((r) => r.error).filter(Boolean))].slice(0, 2).join(" "),
+    );
+  }
+  const failed = (title: string) => ({ onError: (err: Error) => toast.error(title, err.message) });
+
   async function runBulkAction(action: "archive" | "unarchive" | "revoke-share" | "delete") {
     if (selectedIds.length === 0 || bulkBusy) return;
     if (action === "delete" && !confirm(`Permanently delete ${selectedIds.length} documents? This cannot be undone.`)) {
@@ -383,6 +395,8 @@ export function ProposalList() {
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error ?? "Bulk action failed");
+      // It answers 200 with a verdict per document, so a refusal has to be read out of it.
+      reportRefused(json);
       // Clear selection + invalidate the list query so it re-fetches in place — no full-page
       // reload (which dropped scroll position and felt jarring).
       setSelectedIds([]);
@@ -402,10 +416,12 @@ export function ProposalList() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: [id], action: "unarchive" }),
       });
-      if (!res.ok) throw new Error((await res.json())?.error ?? "Restore failed");
+      const json = await res.json();
+      if (!res.ok) throw new Error(json?.error ?? "Restore failed");
+      reportRefused(json);
       await queryClient.invalidateQueries({ queryKey: ["proposals"] });
     } catch (err) {
-      setBulkError((err as Error).message);
+      toast.error("Couldn't restore that document", (err as Error).message);
     }
   }
 
@@ -432,11 +448,11 @@ export function ProposalList() {
 
   const docActions: DocActions = {
     onAccess: setAccessDoc,
-    onDuplicate: (id) => duplicateMutation.mutate(id),
-    onArchive: (id) => archiveMutation.mutate(id),
+    onDuplicate: (id) => duplicateMutation.mutate(id, failed("Couldn't duplicate that document")),
+    onArchive: (id) => archiveMutation.mutate(id, failed("Couldn't archive that document")),
     onRestore: (id) => void restoreOne(id),
     onDelete: (id) => {
-      if (window.confirm("Delete this document permanently?")) deleteMutation.mutate(id);
+      if (window.confirm("Delete this document permanently?")) deleteMutation.mutate(id, failed("Couldn't delete that document"));
     },
   };
 
@@ -484,7 +500,7 @@ export function ProposalList() {
                 num="02"
                 icon={<SparklesIcon className="h-4 w-4" />}
                 title="Talk to the AI"
-                body="Ask for a full draft or rewrite individual sections. Every change shows as a diff &mdash; accept what you want, reject the rest."
+                body="Ask for a full draft or rewrite individual sections. Every change shows as a diff: accept what you want, reject the rest."
               />
               <OnboardingStep
                 num="03"
@@ -859,7 +875,7 @@ export function ProposalList() {
                           {canManageDocs ? (
                             <Button
                               type="button"
-                              onClick={() => duplicateMutation.mutate(proposal.id)}
+                              onClick={() => docActions.onDuplicate(proposal.id)}
                               variant="utility"
                               size="icon-md"
                               aria-label={`Duplicate ${proposal.title}`}
@@ -873,21 +889,17 @@ export function ProposalList() {
                             <>
                               <Button
                                 type="button"
-                                onClick={() => archiveMutation.mutate(proposal.id)}
+                                onClick={() => (proposal.status === "ARCHIVED" ? docActions.onRestore : docActions.onArchive)(proposal.id)}
                                 variant="utility"
                                 size="icon-md"
-                                aria-label={`Archive ${proposal.title}`}
-                                title="Archive"
+                                aria-label={`${proposal.status === "ARCHIVED" ? "Restore" : "Archive"} ${proposal.title}`}
+                                title={proposal.status === "ARCHIVED" ? "Restore" : "Archive"}
                               >
-                                <ArchiveBoxIcon className="h-4 w-4" />
+                                {proposal.status === "ARCHIVED" ? <ArrowUturnLeftIcon className="h-4 w-4" /> : <ArchiveBoxIcon className="h-4 w-4" />}
                               </Button>
                               <Button
                                 type="button"
-                                onClick={() => {
-                                  if (window.confirm("Delete this proposal permanently?")) {
-                                    deleteMutation.mutate(proposal.id);
-                                  }
-                                }}
+                                onClick={() => docActions.onDelete(proposal.id)}
                                 variant="utility"
                                 size="icon-md"
                                 className="text-rose-600 hover:text-rose-700"
@@ -1052,11 +1064,11 @@ export function ProposalList() {
             <span className="text-sm text-[var(--text-3)]">·</span>
             <button
               type="button"
-              onClick={() => runBulkAction("archive")}
+              onClick={() => runBulkAction(scope === "archived" ? "unarchive" : "archive")}
               disabled={bulkBusy !== null}
               className="text-sm font-medium text-[var(--text-2)] hover:text-[var(--text-1)] disabled:opacity-40"
             >
-              {bulkBusy === "archive" ? "Archiving…" : "Archive"}
+              {bulkBusy === "archive" ? "Archiving…" : bulkBusy === "unarchive" ? "Restoring…" : scope === "archived" ? "Restore" : "Archive"}
             </button>
             <span className="text-[var(--border-1)]">|</span>
             <button
@@ -1194,7 +1206,7 @@ function GroupedList({
                       <VisibilityTag doc={doc} />
                     </button>
                     <span className="hidden text-xs text-[var(--text-4)] sm:inline">
-                      {new Date(doc.updatedAt).toLocaleDateString()}
+                      {new Date(doc.updatedAt).toLocaleDateString("en-GB")}
                     </span>
                   </li>
                 );
@@ -1246,6 +1258,8 @@ function OnboardingStep({
 
 // Doc types listed in the rail's TYPE section, in display order. Role-gated per viewer.
 const RAIL_TYPE_ORDER: DocumentType[] = [
+  "PRESS",
+  "DECK",
   "PROPOSAL",
   "HANDOVER",
   "REPORT",

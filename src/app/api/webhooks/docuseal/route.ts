@@ -6,6 +6,7 @@
  *   - form.completed        → Marks one individual signer SIGNED; flips request to COMPLETED only
  *                             when no unsigned signers remain (the primary completion signal)
  *   - form.signed           → Alias for form.completed (same handling)
+ *   - form.declined         → Marks the signer and the request DECLINED, and tells the team
  *   - form.viewed           → Marks a PENDING signer as VIEWED (idempotent, no-op if already signed)
  *
  * Idempotency: duplicate webhook deliveries for an already-SIGNED signer are detected and skipped.
@@ -19,7 +20,8 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { syncSignerPayloadToDocumentSection } from "@/server/signatures";
+import { declineSignature, syncSignerPayloadToDocumentSection } from "@/server/signatures";
+import { notifyDocumentEvent } from "@/server/slack-notify";
 import { sendCompletionEmailsToAllSigners } from "@/server/send-completion-email";
 import type { SignatureRequestStatus } from "@prisma/client";
 
@@ -169,7 +171,7 @@ export async function POST(request: NextRequest) {
                 data: { status: "COMPLETED", completedAt: now },
               }),
               prisma.signatureSigner.updateMany({
-                where: { requestId: activeRequest.id },
+                where: { requestId: activeRequest.id, status: { not: "SIGNED" } }, // keep when each really signed
                 data: { status: "SIGNED", signedAt: now },
               }),
             ]);
@@ -274,6 +276,37 @@ export async function POST(request: NextRequest) {
         }
       });
 
+      return apiOk({ received: true, signerProcessed: true });
+    }
+
+    // ── Declined on DocuSeal's own page ────────────────────────────────────────────────────
+    if (eventType === "form.declined") {
+      const text = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+      const signer =
+        (await findSignerByDocuSealIds(String(data.id ?? ""), String(data.slug ?? ""))) ??
+        (submissionId
+          ? await findSignerBySubmissionContext(submissionId, text(data.role).toLowerCase(), text(data.email).toLowerCase())
+          : null);
+      if (!signer || signer.request.status !== "SENT" || signer.status === "SIGNED" || signer.status === "DECLINED") {
+        console.warn(`[DocuSeal Webhook] form.declined: nothing to decline (submissionId="${submissionId}").`);
+        return apiOk({ received: true, signerProcessed: false });
+      }
+      const reason = text(data.decline_reason) || undefined;
+      await declineSignature(signer.id, reason);
+      const doc = await prisma.document.findUnique({
+        where: { id: signer.request.documentId },
+        select: { id: true, workspaceId: true, title: true, documentType: true },
+      });
+      if (doc) {
+        void notifyDocumentEvent({
+          workspaceId: doc.workspaceId,
+          documentId: doc.id,
+          documentTitle: doc.title,
+          documentType: doc.documentType,
+          kind: "DOC_DECLINED",
+          detail: `${signer.name} declined${reason ? `: ${reason.slice(0, 200)}` : ""}`,
+        });
+      }
       return apiOk({ received: true, signerProcessed: true });
     }
 

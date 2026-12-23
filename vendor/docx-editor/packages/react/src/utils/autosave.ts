@@ -24,6 +24,8 @@ import { openDocsDb, STORE_AUTOSAVE as STORE } from './idb';
 const KEY = 'current';
 
 export interface AutosaveRecord {
+  /** Which document this is, when the host says (`documentKey`). There is one slot per browser. */
+  key?: string;
   /** Document name at the time of save — used in the restore prompt. */
   name: string;
   /** The full `.docx` buffer the editor can `loadBuffer` straight from. */

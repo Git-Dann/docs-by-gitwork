@@ -169,6 +169,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
           title: cloneTitle,
           productName: existing.productName,
           clientName: effectiveClientName,
+          // Same client, so it stays theirs; renamed for another, the old link would be wrong.
+          clientId: renameClient ? null : existing.clientId,
           summary: existing.summary,
           version: existing.version,
           expiresAt: existing.expiresAt,

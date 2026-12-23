@@ -24,6 +24,8 @@ import { Skeleton } from "@/components/ui/motion/skeleton";
 
 const TYPE_OPTIONS = [
   "ALL",
+  "PRESS",
+  "DECK",
   "PROPOSAL",
   "HANDOVER",
   "REPORT",
@@ -197,7 +199,7 @@ export function DocsAnalyticsDashboard() {
                         </td>
                         <td className="px-3 py-2 text-right tabular-nums text-[var(--text-2)]">{d.views}</td>
                         <td className="hidden px-3 py-2 text-right text-[11px] text-[var(--text-3)] sm:table-cell">
-                          {d.lastViewedAt ? new Date(d.lastViewedAt).toLocaleDateString() : "—"}
+                          {d.lastViewedAt ? new Date(d.lastViewedAt).toLocaleDateString("en-GB") : "—"}
                         </td>
                       </tr>
                     ))}
