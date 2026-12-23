@@ -9163,3 +9163,11 @@ is [`docs/integrations.md`](../integrations.md).
 
 Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
 Jira.
+
+## §449 — Client cards show people's account photos
+
+A client card's row of faces read only the Staff record's picture (`Candidate.avatarUrl`), so a
+developer whose photo is on their account showed as initials on the card and as a face on the
+client's page. `computeClientDevTeams` (`src/server/client-metrics.ts`) now picks the photo the way
+the page does: the account's, then the record's (`placementAvatarUrl`). Portal and the iOS app both
+read it.
