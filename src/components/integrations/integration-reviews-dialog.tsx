@@ -11,6 +11,7 @@ import { Pager } from "@/components/ui/pager";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { IntegrationDialog } from "@/components/integrations/integration-dialog";
+import { formatDate } from "@/lib/format";
 import { useDecideReviews, useIntegrationReviews } from "@/hooks/use-integrations";
 import type { IntegrationReviewDTO, ReviewDecision, ReviewOutcome } from "@/types/integrations";
 
@@ -41,7 +42,7 @@ function ReviewRow({ r, choice, onChoice }: { r: IntegrationReviewDTO; choice: s
         <p className="mt-0.5 text-[12px] text-[var(--text-3)] [overflow-wrap:anywhere]">
           {r.reason}
           {r.externalKey ? ` · ${r.externalKey}` : ""}
-          {r.dueDate ? ` · due ${r.dueDate}` : ""}
+          {r.dueDate ? ` · due ${formatDate(r.dueDate)}` : ""}
           {r.url ? (
             <>
               {" · "}
@@ -100,7 +101,11 @@ export function IntegrationReviewsDialog({ slug, connectionId, name, onClose }: 
   }
 
   return (
-    <IntegrationDialog title={`REVIEW · ${name.toUpperCase()}`} onClose={onClose} panelClassName="app-dialog-fixed w-full max-w-[720px]">
+    <IntegrationDialog title="REVIEW" onClose={onClose} panelClassName="app-dialog-fixed w-full max-w-[720px]">
+      {/* The name sits here, not in the title bar: that doesn't wrap, and a long one pushed a phone's dialog sideways. */}
+      <p className="shrink-0 truncate border-b border-[var(--border-1)] px-5 py-2.5 text-[13px] text-[var(--text-3)]" title={name}>
+        From {name}
+      </p>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {q.isPending ? (
           <div className="space-y-3 p-5">

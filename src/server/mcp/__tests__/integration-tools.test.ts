@@ -7,6 +7,7 @@ const h = vi.hoisted(() => ({
   calls: [] as [string, unknown][],
   sync: async (): Promise<unknown> => ({ status: "synced", stats: {} }),
 }));
+vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/server/client-assignments", () => ({
   assertClientAccess: async (_u: unknown, id: string) => {
     if (id !== "c1") throw new Error("Not your client");

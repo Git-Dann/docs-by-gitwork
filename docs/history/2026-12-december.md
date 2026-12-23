@@ -9023,3 +9023,46 @@ which is the ordinary app. The path limit is about where a link can land, not wh
 The app clears the Safari view's cookies when someone signs out of it.
 
 New table, additive only. Spent codes are swept with the reset links (`privacy-retention`).
+
+## §443 — Integrations: any tool, matched to the board, and an AI that reads links
+
+The Integrations card had one button, "Connect Jira". It now says **Add**, names no tool, and
+opens a picker. Everything behind it became one sync engine with an adapter per tool, so the next
+tool is one file. The operator's guide is [`docs/integrations.md`](../integrations.md).
+
+- **Tools**: Jira (sign-in), Linear, GitHub Issues, Trello, Asana and ClickUp (the client pastes a
+  key on their own connect page), a **data feed** (any address returning JSON or CSV, a published
+  Google Sheet included), and the **AI collector**. The list is `src/lib/integrations/providers.ts`;
+  adapters are `src/server/integrations/adapters/`, and `ADAPTERS` is typed so a provider without
+  one doesn't compile.
+- **The engine** (`src/server/integrations/engine.ts`) replaced `jira/sync.ts`. It keeps §193's
+  rules: the client's tool wins a clash, and a comment says what Foundry had.
+- **Matching** (`src/lib/integrations/board-match.ts`): a new item whose title is exactly one
+  card's is linked to it; two cards with that title, or only a close one, goes to **Review**;
+  anything else becomes a card. Never matched: sub-tasks, archived cards, cards another
+  integration holds. Linking never changes the card: the tool's values are the baseline, so only
+  what changes there afterwards comes across.
+- **Review** (`IntegrationReview`, `reviews.ts`): link, add or skip, ten a page. A skip is
+  remembered. Each decision is its own transaction under the client's board lock, so two people
+  can't both make the card.
+- **The AI collector** reads up to five public links and pasted text and returns the pieces of work
+  in them. **Everything it finds waits for a person**, an exact title match included. Every item
+  must quote its source, and one whose quote isn't in the text is dropped and counted. A source is
+  fenced and can't close its own fence; the model has no tools and follows no links. Light tier,
+  behind the AI budget, cached by content. It runs only when asked, never on the schedule.
+- **Dispatch and MCP**: seven Admin-only tools (`src/server/mcp/integration-tools.ts`), so "go
+  through this page and bring back the work for Acme" becomes a Confirm card. None takes or returns
+  a key.
+- **Keys**: tried before they're kept, encrypted (`ENCRYPTION_KEY`), never in an address, an error,
+  the card or the audit log. A feed goes through the public-address guard, and its header isn't
+  sent on to another host by a redirect. A tool's own 401 is reported as 422, never 401, which our
+  app reads as "you've been signed out".
+
+⚠️ **Jira could not be connected in production from §193 until this.** The connect routes built
+their redirects from `req.url`, which behind the proxy is the container's own address
+(`https://0.0.0.0:3000/connect/…`), so the client was sent nowhere. Every address now comes from
+`src/server/integrations/urls.ts`. **Never build a redirect a browser follows from `req.url`.**
+Tests in `connections.test.ts` send the routes the container's address and check where they lead.
+
+Not built: writing back to any tool. Changes made in Foundry stay in Foundry and are counted as
+waiting. Each tool's adapter is tested against replies shaped like its API's, not a live account.

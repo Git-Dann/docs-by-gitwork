@@ -236,7 +236,7 @@ export function ConnectFlow({ token, view, approveUrl, error }: { token: string;
   );
   const promise = (
     <p>
-      {company}&apos;s board takes in the {items} from that one {info.scope} and stays in step with it. Nothing in your {info.label} is changed. If you and {company} change the same thing, your version
+      {company}&apos;s board takes in the {items} from the one {info.scope} you pick and stays in step with it. Nothing in your {info.label} is changed. If you and {company} change the same thing, your version
       wins on their board.
     </p>
   );
@@ -259,7 +259,7 @@ export function ConnectFlow({ token, view, approveUrl, error }: { token: string;
           </p>
         ) : null}
         <KeyForm token={token} info={info} onSaved={() => setSignedIn(true)} />
-        <p className="text-[13px] text-[var(--text-3)]">Your key is encrypted, used only to read that {info.scope}, and never shown to anyone at {company}.</p>
+        <p className="text-[13px] text-[var(--text-3)]">Your key is encrypted, used only to read the {info.scope} you pick, and never shown to anyone at {company}.</p>
       </Shell>
     );
   }

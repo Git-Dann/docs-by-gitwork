@@ -4,7 +4,7 @@
  * The Integrations card, on the Portal client page and in Edit client (CLAUDE.md §193, §394,
  * §443): the client's tools feeding this board. Admin+ only; the API enforces it. Beside Projects
  * it FILLS the row height Projects sets and scrolls inside, so it can never grow the row (§129.1,
- * §193.1). A tool shows by its own logo and what it is connected to; nothing here is written
+ * §193.1); on its own or on a phone it stops at 420px and scrolls too. A tool shows by its own logo and what it is connected to; nothing here is written
  * for one tool.
  */
 
@@ -47,7 +47,8 @@ function syncLine(c: IntegrationConnectionDTO): string {
   const reads = !runsOnSchedule(c.provider);
   if (c.syncing) return reads ? "Reading now…" : "Syncing now…";
   if (!c.lastSyncedAt) return c.status === "CONNECTED" && !c.lastSyncError && !reads ? "First sync starting" : reads ? "Not read yet" : "Not synced yet";
-  return [`${reads ? "Read" : "Synced"} ${formatRelative(c.lastSyncedAt)}`, runSummary(c.lastSyncStats), c.lastSyncStats?.partial && "more to come"].filter(Boolean).join(" · ");
+  // Not "to review": that was true when it ran, and the Review button has the count now.
+  return [`${reads ? "Read" : "Synced"} ${formatRelative(c.lastSyncedAt)}`, runSummary({ ...c.lastSyncStats, toReview: 0 }), c.lastSyncStats?.partial && "more to come"].filter(Boolean).join(" · ");
 }
 
 function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: string; c: IntegrationConnectionDTO; onRelink: () => void; relinking: boolean; onReview: () => void }) {
@@ -211,7 +212,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           </button>
         </p>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-pair-body>
+        <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-pair-body>
           {connections.length ? (
             <>
               <ul className="divide-y divide-[var(--border-1)]">

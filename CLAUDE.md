@@ -1223,4 +1223,5 @@ be resolved by reading. Do not renumber either one.
 - **§438** — The content security policy reports what it would block, and scripts are narrowed to what the app loads
 - **§439** — A task on the wiki Timeline's Gantt opens its card too
 - **§442** — The iOS app opens a client's wiki on the web already signed in
+- **§443** — Integrations: any tool, matched to the board, and an AI that reads links
 - **§440** — The public timeline share and RoundUp open a task's card too
