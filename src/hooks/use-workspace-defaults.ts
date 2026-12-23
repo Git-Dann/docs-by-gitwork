@@ -53,7 +53,7 @@ export function useUpdateWorkspaceDefaults() {
       );
       return res.defaults;
     },
-    // Sent again once (§447): it stores whole values, so a repeat changes nothing, and the save
+    // Sent again once (§448): it stores whole values, so a repeat changes nothing, and the save
     // sent on leaving Settings has nowhere to show an error. The scope sends saves in
     // order, so a repeat can't land on top of a newer one.
     retry: 1,

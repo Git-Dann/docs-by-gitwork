@@ -9,7 +9,7 @@ import { useUpsertWikiPage } from "@/hooks/use-wiki";
 import { useUpdateWorkspaceBranding } from "@/hooks/use-workspace-branding";
 import { useUpdateWorkspaceDefaults } from "@/hooks/use-workspace-defaults";
 
-/** The app's own QueryClient sends a failed write once (§447), and still retries a read. */
+/** The app's own QueryClient sends a failed write once (§448), and still retries a read. */
 
 vi.mock("@tanstack/react-query-devtools", () => ({ ReactQueryDevtools: () => null }));
 
@@ -46,7 +46,7 @@ async function mount<T>(useHook: () => T): Promise<() => T> {
 /** Long past React Query's first retry delay (1s). */
 const settle = () => act(async () => void (await vi.advanceTimersByTimeAsync(30_000)));
 
-describe("the app's QueryClient (§447)", () => {
+describe("the app's QueryClient (§448)", () => {
   it("sends a failing mutation once", async () => {
     const send = vi.fn(async () => {
       throw new Error("Bad gateway");
@@ -68,7 +68,7 @@ describe("the app's QueryClient (§447)", () => {
   });
 });
 
-describe("saves that are harmless to repeat are sent again once (§447)", () => {
+describe("saves that are harmless to repeat are sent again once (§448)", () => {
   const saves: [string, () => () => void][] = [
     ["a wiki page", () => { const m = useUpsertWikiPage("acme"); return () => m.mutate({ type: "RUNBOOK", title: "Runbook" }); }],
     ["document defaults", () => { const m = useUpdateWorkspaceDefaults(); return () => m.mutate({ team: "Delivery" }); }],

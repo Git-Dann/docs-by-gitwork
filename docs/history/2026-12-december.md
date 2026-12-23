@@ -9131,7 +9131,7 @@ that aren't there. One found means one rewrite that lists the words to drop; one
 a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
 caught: people still read a post before posting it.
 
-## §447 — A failed write is sent once, not twice
+## §448 — A failed write is sent once, not twice
 
 The app's QueryClient (`src/components/providers/query-provider.tsx`) had `mutations: { retry: 1 }`,
 so any write that failed was sent again a second later. A lost response looks the same as a
