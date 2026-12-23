@@ -1,10 +1,12 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/format";
 import { safeReleaseDocUrl } from "@/lib/tasks/releases";
 import { GANTT_SCALE_LABELS, TASK_STATUS_LABELS, type GanttScale, type TaskStatus } from "@/types/tasks";
+import { TimelineCardPeek, type TimelinePeek } from "@/components/clients/wiki/wiki-board-timeline-peek";
+import type { WikiBoardCard, WikiTimelineRelease } from "@/types/wiki-board";
 
 export type GanttBlock = {
   id: string;
@@ -29,7 +31,8 @@ export type GanttBlock = {
   estimated?: boolean;
   color?: string | null;
   progress: number;
-  tasks: { title: string; done: boolean }[];
+  /** `id` lets a row open the task's card, when the caller gives `taskCard` (§439). */
+  tasks: { id?: string; title: string; done: boolean }[];
   /** Per-status task counts for this block. When present, the bar fill is coloured
    *  by status composition (Done → In Review → Doing) instead of a single progress
    *  fill. Every caller (internal Tasks Gantt, wiki Timeline, public /timeline share)
@@ -176,6 +179,7 @@ export function GanttChart({
   slippage = true,
   railLabel = "Categories",
   controls,
+  taskCard,
 }: {
   blocks: GanttBlock[];
   milestones?: GanttMilestone[];
@@ -190,6 +194,11 @@ export function GanttChart({
   railLabel?: string;
   /** Extra controls at the start of the controls bar, e.g. the Categories | Releases switch. */
   controls?: ReactNode;
+  /**
+   * A task's card (§439), from a task id. Given, a task in the rail is a button: pointing at it
+   * shows the card, clicking keeps it open. Null for a task with no card, which stays plain text.
+   */
+  taskCard?: (taskId: string) => { card: WikiBoardCard; release: WikiTimelineRelease | null } | null;
 }) {
   const [scale, setScale] = useState<GanttScale>(initialScale);
   // Section ids whose task list is expanded. Default: all collapsed (compact rows).
@@ -199,6 +208,9 @@ export function GanttChart({
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   // Slip overlay on by default (internal). Toggled from the controls bar.
   const [showSlip, setShowSlip] = useState(true);
+  // The task card open over the chart (§439): pointed at, or clicked and kept.
+  const [peek, setPeek] = useState<TimelinePeek | null>(null);
+  const closePeek = useCallback(() => setPeek(null), []);
   const today = useMemo(() => new Date(), []);
 
   // Measure the scroll viewport so "Fit" can scale the timeline to the width
@@ -682,20 +694,50 @@ export function GanttChart({
                         </div>
                         {isOpen && shown.length > 0 ? (
                           <ul className="mt-1.5 space-y-0.5 pl-[18px]">
-                            {shown.map((task, i) => (
-                              <li key={i} className="flex items-center gap-1.5 text-[11px] text-[var(--text-3)]">
+                            {shown.map((task, i) => {
+                              const found = task.id && taskCard ? taskCard(task.id) : null;
+                              const dot = (
                                 <span
                                   className="inline-block h-1.5 w-1.5 shrink-0 rounded-full"
                                   style={{ background: task.done ? "#16A34A" : "#CBD5E1" }}
                                 />
-                                <span
-                                  title={task.title}
-                                  className={cn("truncate", task.done && "line-through opacity-60")}
-                                >
-                                  {task.title}
-                                </span>
-                              </li>
-                            ))}
+                              );
+                              if (!found) {
+                                return (
+                                  <li key={task.id ?? i} className="flex items-center gap-1.5 text-[11px] text-[var(--text-3)]">
+                                    {dot}
+                                    <span title={task.title} className={cn("truncate", task.done && "line-through opacity-60")}>
+                                      {task.title}
+                                    </span>
+                                  </li>
+                                );
+                              }
+                              // Overdue only where this chart shows slippage: the client's copy doesn't (§439).
+                              const behind =
+                                slippage && showSlip && !task.done && Boolean(found.card.dueDate) && new Date(found.card.dueDate!).getTime() < today.getTime() - DAY;
+                              const show = (e: MouseEvent<HTMLButtonElement>, pinned: boolean) => {
+                                const r = e.currentTarget.getBoundingClientRect();
+                                const anchor = { x: pinned ? r.left + Math.min(r.width, 220) / 2 : e.clientX, top: r.top, bottom: r.bottom };
+                                setPeek((cur) => (cur?.pinned && !pinned ? cur : { card: found.card, release: found.release, behind, anchor, pinned }));
+                              };
+                              return (
+                                <li key={task.id} className="text-[11px] text-[var(--text-3)]">
+                                  <button
+                                    type="button"
+                                    data-gantt-task={task.id}
+                                    aria-haspopup="dialog"
+                                    aria-label={task.title}
+                                    className="-mx-1 flex w-[calc(100%+8px)] min-w-0 items-center gap-1.5 rounded-[4px] px-1 text-left hover:bg-[var(--surface-1)] hover:text-[var(--text-1)] focus-visible:bg-[var(--surface-1)]"
+                                    onMouseEnter={(e) => show(e, false)}
+                                    onMouseLeave={() => setPeek((cur) => (cur?.pinned ? cur : null))}
+                                    onClick={(e) => show(e, true)}
+                                  >
+                                    {dot}
+                                    <span className={cn("truncate", task.done && "line-through opacity-60")}>{task.title}</span>
+                                  </button>
+                                </li>
+                              );
+                            })}
                             {b.tasks.length > shown.length ? (
                               <li>
                                 <button
@@ -858,6 +900,7 @@ export function GanttChart({
           </div>
         </div>
       )}
+      {peek ? <TimelineCardPeek peek={peek} onClose={closePeek} /> : null}
     </div>
   );
 }

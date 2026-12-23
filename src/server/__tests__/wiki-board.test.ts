@@ -87,6 +87,7 @@ vi.mock("@/lib/prisma", () => {
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async () => null),
     },
+    taskAttachment: { findMany: vi.fn(async () => []) },
     $executeRaw: vi.fn(async () => 1),
   };
   prisma.$transaction = vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma));
@@ -117,11 +118,13 @@ import {
   createBoardCard,
   forPublicBoard,
   listBoardFeedback,
+  loadTimelineCards,
   moveBoardCard,
   scopeBoardToSection,
   type BoardWriter,
 } from "../wiki-board";
 import type { WikiBoardCard, WikiBoardSection } from "@/types/wiki-board";
+import { prisma } from "@/lib/prisma";
 import { buildSchedule } from "@/lib/wiki-board-schedule";
 import { dayOf } from "@/lib/wiki-board-timeline";
 
@@ -636,5 +639,61 @@ describe("an upload's size is checked before its body is read", () => {
     const { req, formData } = upload(String(5 * 1024 * 1024));
     await expect(readBoardImageForm(req)).rejects.toMatchObject({ status: 400 }); // empty form: no file
     expect(formData).toHaveBeenCalled();
+  });
+});
+
+describe("the cards on the wiki Timeline's Gantt (§439)", () => {
+  const row = (over: Record<string, unknown>) => ({
+    parentId: null,
+    status: "DOING",
+    boardColumnId: null,
+    orderKey: 1,
+    priority: "MEDIUM",
+    estimateHours: null,
+    dueDate: null,
+    updatedAt: new Date("2026-12-01"),
+    completedAt: null,
+    acceptanceCriteria: null,
+    tier: null,
+    area: null,
+    boardList: null,
+    releaseId: null,
+    metadata: null,
+    assignee: null,
+    assignees: [{ name: "Hassaan Bashir", email: "hassaan@example.com" }],
+    subtasks: [],
+    ...over,
+  });
+
+  it("gives the client's copy: a card keeps its description, a dev task gets its criteria but never its notes, and no emails", async () => {
+    const findMany = vi.mocked(prisma.task.findMany);
+    findMany.mockImplementation((async (args: { select?: Record<string, unknown> }) => {
+      if (args.select?.description) {
+        return [
+          { id: "f", description: "Spec ".repeat(400) },
+          { id: "d", description: "INTERNAL notes" },
+        ];
+      }
+      return [
+        row({ id: "f", title: "Scorecard", itemType: "feature", acceptanceCriteria: "- Saves every hole" }),
+        row({ id: "d", title: "Backend: rounds endpoint", itemType: null, acceptanceCriteria: "- Returns 200" }),
+      ];
+    }) as never);
+    try {
+      const { cards } = await loadTimelineCards("c1", ["f", "d", "f"]);
+      expect(Object.keys(cards).sort()).toEqual(["d", "f"]);
+      expect(cards.f).toMatchObject({ title: "Scorecard", people: ["Hassaan B."], acceptanceCriteria: "- Saves every hole", images: [], stageHistory: [] });
+      // A long description is cut down: the card shows its first lines only.
+      expect(cards.f.description!.length).toBeLessThanOrEqual(1001);
+      expect(cards.d).toMatchObject({ title: "Backend: rounds endpoint", acceptanceCriteria: "- Returns 200", description: null });
+      expect(JSON.stringify(cards)).not.toContain("INTERNAL");
+      expect(JSON.stringify(cards)).not.toContain("@");
+    } finally {
+      findMany.mockReset().mockImplementation((async () => []) as never);
+    }
+  });
+
+  it("asks for nothing when there are no tasks", async () => {
+    expect(await loadTimelineCards("c1", [])).toEqual({ cards: {}, releases: [] });
   });
 });

@@ -136,6 +136,9 @@ export interface WikiBoardRelease {
   done: number;
 }
 
+/** What a task's card on a timeline says about its release (§433, §439): its name and dates. */
+export type WikiTimelineRelease = Pick<WikiBoardRelease, "id" | "label" | "version" | "name" | "startDate" | "endDate">;
+
 /**
  * A request planned into a release (§239), for the Timeline: it shows under that release before
  * it's on the board. Both copies carry it: the client raised it and sees it on Requests anyway.

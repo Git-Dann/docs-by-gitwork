@@ -8961,3 +8961,26 @@ connections stay broad: clients' logos, embeds and brand fonts come from hosts t
 list, so those wait for the reports. **To enforce it:** after a week or two of normal use, read
 the log, narrow each directive to the hosts it shows, then rename the header to
 `Content-Security-Policy`.
+
+## §439 — A task on the wiki Timeline's Gantt opens its card too
+
+§433 gave the Plan's Timeline a card per task, but the wiki's Timeline page (and the Plan's
+Phases view) draw a different chart, `GanttChart`, whose rail lists each phase's or release's
+tasks as plain text. A client opening "S02: Simplification week 2" saw seven task names and could
+do nothing with them.
+
+Those names are now buttons when the task has a card: pointing at one shows the same card as
+§433 (`TimelineCardPeek`): who's on it, status, sign-off, release and dates, due, estimate,
+checklist, what it waits on, acceptance criteria, the start of the description. Clicking keeps
+it open until Esc, a click elsewhere or a scroll. There is no "Open card" here: the Gantt has no
+card dialog to open. Overdue is only flagged where the chart shows slippage, which the client's
+copy doesn't.
+
+The cards come with the timeline: `loadWikiTimeline` collects the ids of every task it lists and
+`loadTimelineCards` (`src/server/wiki-board.ts`) returns the client's copy of each, the same copy
+`loadBoardCard(…, forClient)` gives: a dev task as `titleOnlyCard`, so its description never
+goes, whether or not the Board is on. Cut down for the page: no images or stage history, a
+description over 1,000 characters shortened. A failure loses the cards, not the timeline: the
+rows stay, as text. `WikiTimelineTask.id` is optional, so the linked clients' charts and older
+payloads keep plain rows. Not yet on the public `/timeline/[token]` share or RoundUp's chart,
+which build their tasks separately (`client-timeline.ts`).

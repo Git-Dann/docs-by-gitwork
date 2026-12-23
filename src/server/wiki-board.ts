@@ -65,6 +65,7 @@ import type {
   WikiBoardKeyDate,
   WikiBoardRequest,
   WikiBoardSection,
+  WikiTimelineRelease,
 } from "@/types/wiki-board";
 import { deriveRequestStage } from "@/lib/wiki-request-stage";
 
@@ -899,6 +900,64 @@ export async function loadBoardCard(clientId: string, taskId: string, forClient 
     deps.filter((d) => clientMayActOn({ isCard: isProductCard(d), addedByClient: addedByClient(d.metadata) })).map((d) => d.id),
   );
   return publicCard(card, visible);
+}
+
+/** The longest description a Timeline card carries: the card shows its first few lines only. */
+const TIMELINE_DESCRIPTION_MAX = 1000;
+
+/**
+ * The client's copy of the given tasks, for the cards on the wiki Timeline's Gantt (§439): the
+ * same copy `loadBoardCard(…, true)` gives, so a dev task goes as `titleOnlyCard` (no
+ * description, ever). Cut down for the page: no images or stage history (the card doesn't show
+ * them), a long description shortened. The releases come too, so a card can say when its
+ * release runs. Works whether or not the Board is on: the Timeline lists these tasks either way.
+ */
+export async function loadTimelineCards(
+  clientId: string,
+  taskIds: readonly string[],
+): Promise<{ cards: Record<string, WikiBoardCard>; releases: WikiTimelineRelease[] }> {
+  const ids = [...new Set(taskIds)];
+  if (!ids.length) return { cards: {}, releases: [] };
+  const client = await prisma.workspaceClient.findUnique({
+    where: { id: clientId },
+    select: { workspaceId: true, taskBoardColumns: true },
+  });
+  if (!client) return { cards: {}, releases: [] };
+  const rows = await prisma.task.findMany({
+    where: { id: { in: ids }, clientId, parentId: null, archivedAt: null },
+    select: TASK_SELECT,
+  });
+  const ctx = await cardContext(client.workspaceId, clientId, parseBoardColumns(client.taskBoardColumns), rows);
+  const all = rows.map((r) => toCard(r, ctx));
+  // "Waits on" names only cards the client can see themselves, as on their Board.
+  const depIds = [...new Set(all.flatMap((c) => c.dependsOn.map((d) => d.id)))];
+  const deps = depIds.length
+    ? await prisma.task.findMany({
+        where: { id: { in: depIds }, clientId, parentId: null, archivedAt: null },
+        select: { id: true, itemType: true, metadata: true },
+      })
+    : [];
+  const visible = new Set(
+    deps.filter((d) => clientMayActOn({ isCard: isProductCard(d), addedByClient: addedByClient(d.metadata) })).map((d) => d.id),
+  );
+  const cards: Record<string, WikiBoardCard> = {};
+  for (const c of all) {
+    const copy = clientMayActOn(c) ? publicCard(c, visible) : titleOnlyCard(c);
+    const description =
+      copy.description && copy.description.length > TIMELINE_DESCRIPTION_MAX
+        ? `${copy.description.slice(0, TIMELINE_DESCRIPTION_MAX).trimEnd()}…`
+        : copy.description;
+    cards[c.id] = { ...copy, description, images: [], removedImages: [], stageHistory: [] };
+  }
+  const releases: WikiTimelineRelease[] = ctx.releases.map((r) => ({
+    id: r.id,
+    label: r.label,
+    version: r.version,
+    name: r.name,
+    startDate: r.startDate?.toISOString() ?? null,
+    endDate: r.endDate?.toISOString() ?? null,
+  }));
+  return { cards, releases };
 }
 
 /** The card after a write, in the copy the writer is allowed to see. */
