@@ -122,6 +122,11 @@ prints the same without shell access.
 - **`crm-sync`** (hourly, working hours) covers leads nobody opens (§59.8).
 - **`integrations-sync`** (every 5 minutes) pulls what changed in each connected client tool onto
   its board (§193). Each connection holds its own claim, so a slow run is skipped, not doubled.
+- **`wedge-hub-sync`** (05:37) sends Wedge's wiki, Pages, meetings, releases, changelog, platforms
+  and course-request totals to the Wedge data hub (§452). It answers `{ skipped }` until
+  `WEDGE_COURSE_API_URL` and `WEDGE_HUB_SEND_KEY` are set. If the hub refuses anything it answers
+  502 with the counts and raises an ops alert. Everything is sent every night and the hub ignores
+  what hasn't changed, so a missed run needs no catch-up.
 - **`db-backup`** (daily 03:45) and **`db-restore-test`** (monthly, the 2nd at 05:15) are off
   until the `BACKUP_S3_*` and `BACKUP_ENCRYPTION_KEY` secrets are set (§144, §148). The restore
   test answers `{ started: true }` at once and works after the answer, because a restore can take

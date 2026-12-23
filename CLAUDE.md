@@ -1235,3 +1235,4 @@ be resolved by reading. Do not renumber either one.
 
 - **§449** — Recordings: your phone's voice notes on the web, and filing one under a client
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
+- **§452** — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly

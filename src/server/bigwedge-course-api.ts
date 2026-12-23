@@ -9,10 +9,13 @@
  *
  * Auth — the course backend issues short-lived (12h) JWTs, so a stored static
  * token would expire:
- *   1. env `WEDGE_COURSE_API_USER` + `WEDGE_COURSE_API_PASSWORD` → Foundry mints a
- *      FRESH access token per pull via `POST /api/v1/auth/token/` (never expires out).
+ *   1. env `WEDGE_COURSE_API_PASSWORD` (+ optional `WEDGE_COURSE_API_USER`, else "foundry")
+ *      → Foundry mints a FRESH access token per pull via `POST /api/v1/auth/token/`
+ *      (never expires out).
  *   2. otherwise no token (works only if the backend runs with `REQUIRE_AUTH=false`).
- * Base URL: env `WEDGE_COURSE_API_URL`, else the deployed course backend.
+ * Base URL: env `WEDGE_COURSE_API_URL`, else the deployed course backend. The Wedge data hub
+ * answers the same routes under `/foundry` (§452): there the URL is the hub's address with
+ * `/foundry` on the end, and the password is a hub key for reading.
  *
  * ⚠️ Never the Care → Connectors "Analytics API" connector. That connector is the Big Wedge
  * APP API (apiv1.bigwedgegolf.com), a different service. Its base URL used to win here, so
@@ -57,10 +60,11 @@ export function courseApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 /** Resolve { baseUrl, token } for the course backend per the rules above. */
 export async function resolveCourseApi(): Promise<{ baseUrl: string; token?: string } | { error: string }> {
   const baseUrl = courseApiBaseUrl();
-  const envUser = process.env.WEDGE_COURSE_API_USER?.trim();
+  // The hub only looks at the password (its key), so the name is optional (§452).
+  const envUser = process.env.WEDGE_COURSE_API_USER?.trim() || "foundry";
   const envPass = process.env.WEDGE_COURSE_API_PASSWORD?.trim();
 
-  if (envUser && envPass) {
+  if (envPass) {
     const minted = await mintCourseToken(baseUrl, envUser, envPass);
     if ("token" in minted) return { baseUrl, token: minted.token };
     return { error: `Login to ${baseUrl}/api/v1/auth/token/ failed (${minted.failure}; check WEDGE_COURSE_API_USER/PASSWORD).` };

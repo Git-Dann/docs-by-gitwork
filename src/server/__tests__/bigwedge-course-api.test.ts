@@ -51,8 +51,17 @@ describe("resolveCourseApi", () => {
     expect(r).toEqual({ error: expect.stringContaining("HTTP 401") });
   });
 
-  it("without credentials sends no token — and never the app connector's admin JWT", async () => {
+  it("signs in as foundry when only the password is set, at the hub's own path (§452)", async () => {
     delete process.env.WEDGE_COURSE_API_USER;
+    process.env.WEDGE_COURSE_API_URL = "https://hub.example.test/foundry";
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ access: "T" }), { status: 200 }));
+    expect(await resolveCourseApi()).toEqual({ baseUrl: "https://hub.example.test/foundry", token: "T" });
+    expect(fetchMock.mock.calls[0][0]).toBe("https://hub.example.test/foundry/api/v1/auth/token/");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ username: "foundry", password: "pw" });
+  });
+
+  it("without a password sends no token — and never the app connector's admin JWT", async () => {
+    delete process.env.WEDGE_COURSE_API_PASSWORD;
     expect(await resolveCourseApi()).toEqual({ baseUrl: "https://wedge-course-backend.vercel.app" });
     expect(fetchMock).not.toHaveBeenCalled();
   });

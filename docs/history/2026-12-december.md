@@ -9270,3 +9270,35 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
   then, and an AI change is dropped if you edited the post while it was being written.
 - **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
   "Turn notes into a post".
+
+## §452 — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly
+
+Wedge has a data hub of its own that answers the routes the Golf Data console already calls.
+
+- **Reading.** No new code: set `WEDGE_COURSE_API_URL` to the hub's address with `/foundry` on the
+  end (the console adds `/api/v1/…`) and `WEDGE_COURSE_API_PASSWORD` to a hub key for reading.
+  `WEDGE_COURSE_API_USER` is optional now, "foundry" when unset. The console's "not connected"
+  copy pointed at Care's Analytics API connector, which is the Big Wedge app and never fed it.
+- **Sending** (`wedge-hub-sync`, 05:37, `src/server/wedge-hub-sync.ts`). Wiki pages, Pages, meetings,
+  releases, changelog and platforms as notes, and course requests as running totals (name, country,
+  count). Off until `WEDGE_COURSE_API_URL` and `WEDGE_HUB_SEND_KEY` are both set. The send key is a
+  second key: one reads, the other can only send.
+- ⚠️ **The note ids are `foundry:<kind>:<database id>`** and a first copy is already there under them.
+  Change the shape and the hub holds everything twice.
+- ⚠️ **It is a list of what goes, not of what is held back.** Only rows filed to the Wedge client.
+  Meetings: Google Meet only (§430), the summary, decisions and actions, whether or not the meeting
+  is shared on the wiki; never the transcript, attendees or an email address. Pages: never
+  `teamOnly` or archived. Platforms: name, purpose and link, with any sign-in stripped from the
+  address. Documents, estimates, costs, invoices, staff and tasks are never read. Credentials and
+  amounts of money are hidden with Dispatch's own redaction. Tests run a fake database that applies
+  the real `where`, so a dropped filter fails as a leaked row.
+- **A country that is an id** (an old intake bug) can't be turned into a name anywhere in Foundry, so
+  those requests are left out and counted (`countryIsId`).
+- **Everything is sent every night**: the hub ignores what hasn't changed, so nothing is stored here.
+  It doesn't remove anything either: a note deleted or made team-only in Foundry stays on the hub
+  until someone removes it there.
+- **Failure is loud.** A refused batch answers 502 with the counts and raises an ops alert. A 401 or
+  403 stops the run. Only counts, HTTP statuses and the hub's short error code are ever logged.
+
+Not tried against the live hub. Sent twice to the hub's own code running locally: every kind was
+taken, and the second run changed nothing.
