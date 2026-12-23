@@ -60,6 +60,9 @@ function out(c: IntegrationConnectionDTO) {
     problem: c.lastSyncError,
     linkedCards: c.linkedCount,
     waitingForReview: c.reviewCount,
+    sendsFoundryChanges: c.sendChanges,
+    changesNotTaken: c.stuckCount,
+    notTaken: c.stuck,
     lastRun: c.lastSyncStats,
   };
 }
@@ -85,7 +88,7 @@ export function buildIntegrationTools({ resolveClient, textResult }: Integration
 
   /** Run a sync, but don't hold the call open for a big one: it carries on by itself. */
   async function syncAndWait(id: string): Promise<"done" | "running"> {
-    const run = runConnectionSync(id);
+    const run = runConnectionSync(id, { retry: true });
     let timer: NodeJS.Timeout | undefined;
     const waited = new Promise<"running">((r) => {
       timer = setTimeout(() => r("running"), WAIT_MS);
@@ -140,7 +143,7 @@ export function buildIntegrationTools({ resolveClient, textResult }: Integration
     {
       name: "sync_integration",
       description:
-        "Sync one of a client's integrations now instead of waiting for the five-minute schedule: new items become cards (or link to a card with the same title), and changes in the client's tool come across. For an AI collector, reads its sources again. Admins only.",
+        "Sync one of a client's integrations now instead of waiting for the five-minute schedule: new items become cards (or link to a card with the same title), and changes in the client's tool come across. If the connection sends Foundry's changes (Jira), edits made here go to the client's tool too. For an AI collector, reads its sources again. Admins only.",
       inputSchema: { type: "object", properties: { client: CLIENT, connection: CONNECTION }, required: ["client", "connection"], additionalProperties: false },
       handler: async (user, args) => {
         assertAtLeastAdmin(user);

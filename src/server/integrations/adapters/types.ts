@@ -1,10 +1,11 @@
 /**
- * What a provider has to do to feed a client's board (CLAUDE.md §445). An adapter only reads its
- * tool and hands back plain items; matching, merging, writing and pacing are the engine's
+ * What a provider has to do to feed a client's board (CLAUDE.md §445). An adapter reads its
+ * tool and hands back plain items, and may have a `writer` (§447); matching, merging, writing and pacing are the engine's
  * (src/server/integrations/engine.ts), so every tool behaves the same.
  */
 
 import type { ExternalItem } from "@/lib/integrations/item";
+import type { FieldMap } from "@/lib/integrations/three-way";
 import type { IntegrationProviderId } from "@/lib/integrations/providers";
 
 /** Something the client can choose to sync: a project, team, repository, board or list. */
@@ -38,6 +39,31 @@ export interface FetchContext extends ProviderSource {
   note: (message: string) => void;
 }
 
+export interface WriteContext extends ProviderSource {
+  siteId: string | null;
+  scopeKey: string;
+  config: unknown;
+}
+
+export interface SendResult {
+  /** What the tool now says for each field it took, in Foundry's terms. */
+  sent: FieldMap;
+  /** Fields it wouldn't take, and why, in words for the team. Asking again won't help. */
+  refused: Record<string, string>;
+}
+
+/**
+ * The other direction (§447). Anything worth trying again later (a timeout, a rate limit) is
+ * thrown; anything that isn't is `refused`.
+ */
+export interface ProviderWriter {
+  /** The item as it is this moment; null when it's gone, or is no longer in the connected scope. */
+  read(ctx: WriteContext, id: string): Promise<ExternalItem | null>;
+  send(ctx: WriteContext, id: string, changes: FieldMap): Promise<SendResult>;
+  /** A new item. Only what it takes to exist: the engine sends the rest with `send`. */
+  create(ctx: WriteContext, fields: FieldMap): Promise<string>;
+}
+
 export interface ProviderAdapter {
   provider: IntegrationProviderId;
   /** Items arrive oldest change first, so a run cut short can carry on from where it got to. */
@@ -46,6 +72,7 @@ export interface ProviderAdapter {
   account(source: ProviderSource, siteId?: string): Promise<string | null>;
   listScopes(source: ProviderSource): Promise<ProviderScope[]>;
   items(ctx: FetchContext): AsyncGenerator<ExternalItem>;
+  writer?: ProviderWriter;
 }
 
 export class ProviderError extends Error {

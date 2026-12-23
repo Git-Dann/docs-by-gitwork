@@ -2972,6 +2972,9 @@ const connectionRef = z.string().trim().min(1).max(100);
 const integrationLinkSchema = z
   .object({ provider: z.enum(["JIRA", "LINEAR", "GITHUB", "TRELLO", "ASANA", "CLICKUP", "FEED"]), connectionId: connectionRef.optional() })
   .strict();
+/** Two-way sync on or off, and adding one card to a tool (§447). */
+export const integrationSettingsSchema = z.object({ sendChanges: z.boolean() }).strict();
+export const integrationCardSchema = z.object({ connectionId: connectionRef }).strict();
 /** Set up the AI collector (§445). */
 export const integrationCollectorSchema = z
   .object({

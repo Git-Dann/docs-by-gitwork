@@ -6126,6 +6126,18 @@ export async function removeClientIntegration(slug: string, id: string): Promise
   return apiFetch(`${integrationsPath(slug, id)}?remove=1`, { method: "DELETE" });
 }
 
+export async function setIntegrationSending(slug: string, id: string, sendChanges: boolean): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {
+  return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sendChanges }) });
+}
+
+export async function getCardIntegration(taskId: string): Promise<import("@/types/integrations").CardIntegration> {
+  return apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/integration`);
+}
+
+export async function addCardToTool(taskId: string, connectionId: string): Promise<import("@/types/integrations").CardIntegration> {
+  return apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/integration`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ connectionId }) });
+}
+
 export async function getIntegrationReviews(slug: string, id: string, page: number): Promise<import("@/types/integrations").IntegrationReviewPage> {
   return apiFetch(`${integrationsPath(slug, id)}/reviews?page=${page}`);
 }

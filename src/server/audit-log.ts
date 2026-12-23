@@ -189,7 +189,9 @@ export type AuditAction =
   | "integrations.connection.connected"
   | "integrations.connection.disconnected"
   | "integrations.connection.removed"
-  | "integrations.reviews.decided";
+  | "integrations.reviews.decided"
+  | "integrations.sending.changed"
+  | "integrations.card.added";
 
 export interface RecordAuditEntryInput {
   workspaceId: string;

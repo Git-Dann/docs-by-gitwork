@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExternalItem } from "@/lib/integrations/item";
 
-const h = vi.hoisted(() => ({ items: [] as unknown[] }));
+const h = vi.hoisted(() => ({ items: [] as unknown[], sent: [] as unknown[] }));
 vi.mock("@/auth", () => ({ auth: async () => null }));
 vi.mock("@/server/integrations/adapters", () => {
   const adapter = {
@@ -15,7 +15,15 @@ vi.mock("@/server/integrations/adapters", () => {
       yield* h.items;
     },
   };
-  return { ADAPTERS: { LINEAR: adapter, AI: adapter } };
+  const writer = {
+    read: async (_ctx: unknown, id: string) => (h.items as { id: string }[]).find((i) => i.id === id) ?? null,
+    send: async (_ctx: unknown, id: string, changes: Record<string, unknown>) => {
+      h.sent.push({ id, changes });
+      return changes.title === "Refused" ? { sent: {}, refused: { title: "No." } } : { sent: changes, refused: {} };
+    },
+    create: async () => "",
+  };
+  return { ADAPTERS: { LINEAR: adapter, AI: adapter, JIRA: { ...adapter, writer } } };
 });
 
 import { prisma } from "@/lib/prisma";
@@ -39,8 +47,8 @@ const item = (n: number, title: string): ExternalItem => ({
   meta: {},
   fields: { title, description: null, status: "TODO", priority: "MEDIUM", dueDate: null },
 });
-const connection = (id: string, provider: "LINEAR" | "AI") =>
-  prisma.integrationConnection.create({ data: { id, workspaceId: WS[0], clientId: `${WS[0]}-c`, provider, status: "CONNECTED", scopeKey: id, createdById: USER } });
+const connection = (id: string, provider: "LINEAR" | "AI" | "JIRA", sendChanges = false) =>
+  prisma.integrationConnection.create({ data: { id, workspaceId: WS[0], clientId: `${WS[0]}-c`, provider, status: "CONNECTED", scopeKey: id, sendChanges, createdById: USER } });
 const titles = async (ws: string) => (await prisma.task.findMany({ where: { workspaceId: ws }, orderBy: { orderKey: "asc" } })).map((t) => t.title);
 
 beforeAll(async () => {
@@ -92,6 +100,24 @@ describe("integrations on Postgres", () => {
     const results = await Promise.all(reviews.map((r) => decideReviews(scope, [{ id: r.id, action: "link", taskId: "iso-int-target" }], USER)));
     expect(results.reduce((n, r) => n + r.linked, 0)).toBe(1);
     expect(await prisma.integrationLink.count({ where: { localId: "iso-int-target" } })).toBe(1);
+  });
+
+  it("finds the cards edited since they were last compared, however they were edited (§447)", async () => {
+    await connection("iso-int-4", "JIRA", true);
+    h.items = [item(6, "Sent card"), item(7, "Untouched card")];
+    await runConnectionSync("iso-int-4");
+    await runConnectionSync("iso-int-4");
+    expect(h.sent).toEqual([]);
+    const where = { title: "Sent card", workspaceId: WS[0] };
+    await prisma.task.updateMany({ where, data: { priority: "HIGH" } });
+    expect(await runConnectionSync("iso-int-4")).toMatchObject({ stats: { sent: 1 } });
+    expect(h.sent).toEqual([{ id: "e6", changes: { priority: "HIGH" } }]);
+    // A refusal waits for Sync now; it isn't asked again every five minutes.
+    await prisma.task.updateMany({ where, data: { title: "Refused" } });
+    for (const retry of [false, false, true]) await runConnectionSync("iso-int-4", { retry });
+    expect(h.sent.slice(1)).toEqual([{ id: "e6", changes: { title: "Refused" } }, { id: "e6", changes: { title: "Refused" } }]);
+    expect(await prisma.integrationLink.count({ where: { connectionId: "iso-int-4", stuck: true } })).toBe(1);
+    expect(await prisma.taskComment.count({ where: { task: { title: "Refused" } } })).toBe(1);
   });
 
   it("removing a connection takes its links and reviews, and leaves the cards", async () => {

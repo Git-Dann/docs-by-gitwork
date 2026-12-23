@@ -13,7 +13,7 @@
  * can't attach someone else's account to the connection.
  */
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { publicLinkUrl } from "@/lib/public-links";
 import { loadPublicHost } from "@/server/public-links";
 import { prisma } from "@/lib/prisma";
@@ -24,6 +24,7 @@ import { assertWithinRateLimit } from "@/server/rate-limit";
 import { hashToken, looksLikeToken, newToken } from "@/server/integrations/tokens";
 import { openSecrets, sealSecrets, sealTokens } from "@/server/integrations/credentials";
 import { ADAPTERS } from "@/server/integrations/adapters";
+import { whyStuck } from "@/server/integrations/engine";
 import type { ProviderScope, ProviderSource } from "@/server/integrations/adapters/types";
 import { appBase } from "@/server/integrations/urls";
 import { exchangeJiraCode, jiraAccessibleSites, jiraAuthorizeUrl, jiraOAuthConfigured, type JiraSite } from "@/server/integrations/jira/oauth";
@@ -57,7 +58,12 @@ function parseSites(raw: unknown): JiraSite[] {
 
 type ConnectionRow = Awaited<ReturnType<typeof prisma.integrationConnection.findFirstOrThrow>>;
 
-export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCount: number): IntegrationConnectionDTO {
+/** How many stuck cards the Portal card names. The rest are counted. */
+const STUCK_SHOWN = 5;
+type Stuck = Pick<IntegrationConnectionDTO, "stuckCount" | "stuck">;
+const NOTHING_STUCK: Stuck = { stuckCount: 0, stuck: [] };
+
+export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCount: number, stuck: Stuck = NOTHING_STUCK): IntegrationConnectionDTO {
   return {
     id: c.id,
     provider: c.provider,
@@ -75,16 +81,33 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCou
     syncing: Boolean(c.syncLockedUntil && c.syncLockedUntil > new Date()),
     linkedCount,
     reviewCount,
+    sendChanges: providerInfo(c.provider).writes ? c.sendChanges : null,
+    ...stuck,
     createdAt: c.createdAt.toISOString(),
   };
 }
 
+/** Cards whose change the tool wouldn't take (§447). Only while changes are being sent. */
+async function stuckCards(row: ConnectionRow): Promise<Stuck> {
+  if (!row.sendChanges) return NOTHING_STUCK;
+  const where = { connectionId: row.id, entityType: "TASK", stuck: true };
+  const [stuckCount, links] = await Promise.all([
+    prisma.integrationLink.count({ where }),
+    prisma.integrationLink.findMany({ where, select: { localId: true, externalKey: true, holds: true }, orderBy: { updatedAt: "desc" }, take: STUCK_SHOWN }),
+  ]);
+  if (!links.length) return { stuckCount, stuck: [] };
+  const cards = await prisma.task.findMany({ where: { id: { in: links.map((l) => l.localId) }, workspaceId: row.workspaceId, clientId: row.clientId }, select: { id: true, title: true } });
+  const titles = new Map(cards.map((t) => [t.id, t.title]));
+  return { stuckCount, stuck: links.flatMap((l) => (titles.has(l.localId) ? [{ taskId: l.localId, key: l.externalKey, title: titles.get(l.localId)!, reasons: whyStuck(l.holds) }] : [])) };
+}
+
 async function toDTO(row: ConnectionRow): Promise<IntegrationConnectionDTO> {
-  const [linked, waiting] = await Promise.all([
+  const [linked, waiting, stuck] = await Promise.all([
     prisma.integrationLink.count({ where: { connectionId: row.id } }),
     prisma.integrationReview.count({ where: { connectionId: row.id, status: "PENDING" } }),
+    stuckCards(row),
   ]);
-  return toConnectionDTO(row, linked, waiting);
+  return toConnectionDTO(row, linked, waiting, stuck);
 }
 
 export async function listClientConnections(workspaceId: string, clientId: string): Promise<IntegrationConnectionDTO[]> {
@@ -97,7 +120,8 @@ export async function listClientConnections(workspaceId: string, clientId: strin
   ]);
   const linked = new Map(links.map((c) => [c.connectionId, c._count._all]));
   const waiting = new Map(reviews.map((c) => [c.connectionId, c._count._all]));
-  return rows.map((r) => toConnectionDTO(r, linked.get(r.id) ?? 0, waiting.get(r.id) ?? 0));
+  const stuck = await Promise.all(rows.map(stuckCards));
+  return rows.map((r, i) => toConnectionDTO(r, linked.get(r.id) ?? 0, waiting.get(r.id) ?? 0, stuck[i]));
 }
 
 function unavailable(id: IntegrationProviderId): string | null {
@@ -154,9 +178,11 @@ export async function createConnectLink(input: {
           pendingSites: [],
           // A live connection keeps syncing until the client completes the new link.
           ...(existing.status === "DISCONNECTED" ? { status: "PENDING" as const } : {}),
+          // Never connected, so nobody has been told otherwise: the page they'll open says so.
+          ...(existing.scopeKey ? {} : { sendChanges: providerInfo(provider).writes }),
         },
       })
-    : await prisma.integrationConnection.create({ data: { workspaceId, clientId, provider, status: "PENDING", ...link, createdById: input.actorId } });
+    : await prisma.integrationConnection.create({ data: { workspaceId, clientId, provider, status: "PENDING", ...link, sendChanges: providerInfo(provider).writes, createdById: input.actorId } });
   await recordAuditEntry({ workspaceId, actorId: input.actorId, action: "integrations.connect_link.created", target: clientId, metadata: { provider, connectionId: row.id } });
   return { connection: await toDTO(row), connectUrl: connectUrl(token, await loadPublicHost(workspaceId)) };
 }
@@ -226,6 +252,24 @@ export async function removeConnection(input: { workspaceId: string; clientId: s
   await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.connection.removed", target: input.clientId, metadata: { connectionId: input.connectionId } });
 }
 
+/**
+ * Switch two-way sync on or off (§447). On again starts from today: what already differs is left
+ * as it is, rather than sending a backlog the client isn't expecting.
+ */
+export async function setSendChanges(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string; sendChanges: boolean }): Promise<IntegrationConnectionDTO> {
+  const where = { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId };
+  const c = await prisma.integrationConnection.findFirst({ where });
+  if (!c) throw new IntegrationError("Connection not found.", 404);
+  if (!providerInfo(c.provider).writes) throw new IntegrationError(`Foundry can't make changes in ${providerInfo(c.provider).label} yet.`, 409);
+  if (c.sendChanges === input.sendChanges) return toDTO(c);
+  const row = await prisma.$transaction(async (tx) => {
+    if (input.sendChanges) await tx.integrationLink.updateMany({ where: { connectionId: c.id }, data: { holds: Prisma.DbNull, localSeenAt: null, stuck: false } });
+    return tx.integrationConnection.update({ where: { id: c.id }, data: { sendChanges: input.sendChanges } });
+  });
+  await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.sending.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider, sendChanges: input.sendChanges } });
+  return toDTO(row);
+}
+
 // ── The client's side: the connect link ─────────────────────────────────────────────────────────
 
 async function connectionForToken(token: string) {
@@ -245,7 +289,7 @@ export async function connectLinkWorkspaceId(token: string): Promise<string | nu
 export async function connectLinkView(token: string): Promise<ConnectLinkView | null> {
   const c = await connectionForToken(token);
   if (!c) return null;
-  const base = { provider: c.provider, clientName: c.client.name };
+  const base = { provider: c.provider, clientName: c.client.name, sends: c.sendChanges };
   const live = Boolean(c.connectExpiresAt && c.connectExpiresAt > new Date()) && c.status !== "DISCONNECTED";
   // A used link (or one superseded by a reconnect that finished) only ever shows "done".
   if (!live) return c.status === "CONNECTED" ? { ...base, step: "done", scopeName: c.scopeName } : { ...base, step: "expired" };
@@ -370,9 +414,12 @@ export async function chooseScopeForLink(token: string, input: { groupId: string
   await prisma.$transaction(async (tx) => {
     // The same thing, connected here before and switched off: take over its links, or every card
     // it made would come in a second time.
-    const old = comparable ? await tx.integrationConnection.findMany({ where: { id: { not: c.id }, ...same, clientId: c.clientId, status: "DISCONNECTED" }, select: { id: true } }) : [];
+    const old = comparable ? await tx.integrationConnection.findMany({ where: { id: { not: c.id }, ...same, clientId: c.clientId, status: "DISCONNECTED" }, select: { id: true, sendChanges: true } }) : [];
     const oldIds = old.map((o) => o.id);
     if (oldIds.length) {
+      // Cards that only ever followed the tool: two-way starts from today for them (§447).
+      const oneWay = old.filter((o) => !o.sendChanges).map((o) => o.id);
+      if (oneWay.length) await tx.integrationLink.updateMany({ where: { connectionId: { in: oneWay } }, data: { holds: Prisma.DbNull, localSeenAt: null } });
       await tx.integrationLink.updateMany({ where: { connectionId: { in: oldIds } }, data: { connectionId: c.id } });
       await tx.integrationReview.updateMany({ where: { connectionId: { in: oldIds } }, data: { connectionId: c.id } });
       await tx.integrationConnection.deleteMany({ where: { id: { in: oldIds } } });

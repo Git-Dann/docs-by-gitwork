@@ -1,7 +1,13 @@
 # Jira two-way sync: design plan
 
 > **Status (Dec 2026, §445).** Phase 1 is live, on the shared engine every tool now uses: see
-> [`integrations.md`](integrations.md). Writing back to Jira (phase 2) is not built.
+> [`integrations.md`](integrations.md). Phase 2 (writing back) is built (§447),
+> with three changes from the plan below. **No outbox** (§3.4): a card's `updatedAt` moves on every
+> write, so comparing it with a stamp on the link finds every edit whichever path made it, and no
+> path can forget to report one (risk 1 in §4 goes away). **Comments don't sync**: Foundry has no
+> way to mark a card's note as fit for the client, so sending them would publish internal ones.
+> **New Foundry cards aren't sent** unless an Admin adds one by hand, for the same reason. Assignees
+> need a people map and wait. Timelines (phase 3) are not built.
 
 > Status: **phase 1 built** (2 Dec 2026, CLAUDE.md §193): the Atlassian app, connect link and live
 > Jira → Foundry mirror. Write-back (phase 2) and timelines (phase 3) are next. Workstream: `Integrations {{Feat}}` (CLAUDE.md §32).
