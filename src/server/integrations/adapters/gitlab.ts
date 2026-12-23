@@ -1,10 +1,11 @@
-/** GitLab.com: a project's issues and milestones, with a read-only token (CLAUDE.md §448). */
+/** GitLab.com: a project's issues and milestones, with an access token (CLAUDE.md §448, §452). */
 
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
-import { githubPriority, githubStatus } from "@/server/integrations/adapters/github";
-import { apiJson } from "@/server/integrations/adapters/http";
+import { githubPriority, githubStatus, labelChanges } from "@/server/integrations/adapters/github";
+import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://gitlab.com/api/v4";
 const PAGE = 100;
@@ -36,8 +37,61 @@ export function gitlabItem(issue: unknown): ExternalItem | null {
   };
 }
 
+const project = (scopeKey: string) => `/projects/${encodeURIComponent(scopeKey)}`;
+const iidOf = (key: string | null) => /^#(\d+)$/.exec(key ?? "")?.[1] ?? null;
+const send = (key: string, method: string, path: string, body: unknown) => apiJson<unknown>("GitLab", `${API}${path}`, { headers: { "PRIVATE-TOKEN": key }, write: true, once: method === "POST", method, body });
+/** ⚠️ GitLab RUNS a line like "/close" or "/assign @someone" in a description, and takes it out. */
+const COMMANDS = "GitLab would run the lines that start with / as commands. Take them out here, or change it in GitLab.";
+const hasCommands = (s: string) => /^\s*\/[a-z]/im.test(s);
+
+const gitlabWriter = makeWriter<unknown>({
+  label: "GitLab",
+  titleMax: 255,
+  async fetch({ secrets, scopeKey }, ref) {
+    const iid = iidOf(ref.key);
+    const issue = iid && (await orGone(get(secrets.apiKey, `${project(scopeKey)}/issues/${iid}`)));
+    return issue && text(prop(issue, "id"), 100) === ref.id ? issue : null;
+  },
+  item: gitlabItem,
+  description: (issue) => prop(issue, "description"),
+  unsafe: (_issue, ours) => (hasCommands(ours) ? COMMANDS : null),
+  async change(job) {
+    const { ctx, changes, wants, raw } = job;
+    const body: Record<string, unknown> = {};
+    if (wants("title")) body.title = changes.title;
+    if (wants("description")) body.description = changes.description ?? "";
+    if (wants("dueDate")) body.due_date = changes.dueDate ?? "";
+    // Nought takes it out of its milestone.
+    if (wants("release")) body.milestone_id = changes.release === null ? 0 : Number(changes.release);
+    // Only ones the project has: GitLab makes any other it's sent.
+    const labels = await labelChanges(job, async () => {
+      const out: string[] = [];
+      for (let page = 1; page <= MAX_PAGES; page++) {
+        const list = asArray(await get(ctx.secrets.apiKey, `${project(ctx.scopeKey)}/labels?per_page=${PAGE}&page=${page}`));
+        out.push(...list.flatMap((l) => text(prop(l, "name"), 255) ?? []));
+        if (list.length < PAGE) break;
+      }
+      return out;
+    });
+    if (labels.add.length) body.add_labels = labels.add.join(",");
+    if (labels.remove.length) body.remove_labels = labels.remove.join(",");
+    if (wants("status")) {
+      const closed = prop(raw, "state") === "closed";
+      if ((changes.status === "DONE") !== closed) body.state_event = closed ? "reopen" : "close";
+    }
+    if (!Object.keys(body).length) return raw;
+    return await job.attempt(Object.keys(changes).filter(wants), () => send(ctx.secrets.apiKey, "PUT", `${project(ctx.scopeKey)}/issues/${iidOf(job.ref.key)}`, body));
+  },
+  async create({ secrets, scopeKey }, title, description) {
+    const safe = description && !hasCommands(description) ? { description } : {};
+    const item = gitlabItem(await send(secrets.apiKey, "POST", `${project(scopeKey)}/issues`, { title, ...safe }));
+    return item && { id: item.id, key: item.key };
+  },
+});
+
 export const gitlabAdapter: ProviderAdapter = {
   provider: "GITLAB",
+  writer: gitlabWriter,
   oldestFirst: true,
   async account({ secrets }) {
     return text(prop(await get(secrets.apiKey, "/user"), "name"), 200);

@@ -430,8 +430,8 @@ describe("where it starts", () => {
     await sync();
     expect(issue()).toMatchObject({ summary: "Issue 1", priority: PRIORITIES[0] });
     await expect(setSendChanges({ ...input, clientId: "c2", sendChanges: false })).rejects.toThrow("not found");
-    conn().provider = "LINEAR";
-    await expect(setSendChanges({ ...input, sendChanges: false })).rejects.toThrow("can't make changes in Linear");
+    conn().provider = "FEED";
+    await expect(setSendChanges({ ...input, sendChanges: false })).rejects.toThrow("can't make changes in Data feed");
   });
 
   it("a card nobody has asked to send never is", async () => {
