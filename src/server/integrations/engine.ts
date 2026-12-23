@@ -30,14 +30,14 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { BoardMatcher, type BoardMatch } from "@/lib/integrations/board-match";
-import type { ExternalItem } from "@/lib/integrations/item";
-import { currentHolds, holdDifferences, isStuck, parseHolds, toSend, type Holds } from "@/lib/integrations/holds";
+import type { ExternalItem, FoundryTaskStatus } from "@/lib/integrations/item";
+import { currentHolds, holdDifferences, isHeld, isStuck, parseHolds, toSend, type Holds } from "@/lib/integrations/holds";
 import { mapStatus, noteStatus, parseSeen, parseStatusMap, statusKey, type SeenStatus } from "@/lib/integrations/status-map";
 import { mergeFields, type FieldMap, type FieldValue } from "@/lib/integrations/three-way";
 import { taskFields } from "@/lib/integrations/jira-map";
 import { providerInfo, type IntegrationProviderId } from "@/lib/integrations/providers";
 import { ADAPTERS } from "@/server/integrations/adapters";
-import { ProviderError, type FetchContext, type ProviderWriter, type WriteContext } from "@/server/integrations/adapters/types";
+import { ProviderError, ReadOnlyKeyError, type FetchContext, type ItemRef, type ProviderWriter, type WriteContext } from "@/server/integrations/adapters/types";
 import { markNeedsReconnect, openSecrets } from "@/server/integrations/credentials";
 import { emptyReleaseRun, externalReleaseId, localReleaseId, onlyInFoundry, releaseWords, syncReleases, withRelease, type ReleaseRun } from "@/server/integrations/releases";
 import type { IntegrationSyncStats } from "@/types/integrations";
@@ -227,7 +227,11 @@ interface SyncContext extends BoardTarget {
   /** The tool's releases couldn't be read this time, so an unknown one may only be missing for now. */
   releasesFailed: boolean;
   /** Where the team has said this tool's statuses go, by name. */
-  placedStatuses: ReadonlyMap<string, unknown>;
+  placedStatuses: ReadonlyMap<string, FoundryTaskStatus>;
+  /** Why changes can't be sent at all, whatever the card (§452). */
+  sendBlocked: string | null;
+  /** We have asked, and the key can see what's connected. */
+  scopeSeen: boolean;
   /** The item just synced is in one of those: come back for it. */
   unplaced: boolean;
   now: Date;
@@ -381,8 +385,10 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
   const name = item.meta.status;
   if (agreed.base && name && !item.finished && name === before.status && ctx.placedStatuses.has(statusKey(name)) && local.status !== agreed.base.status) agreed.base = { ...agreed.base, status: external.status ?? agreed.base.status };
   const merged = mergeFields({ base: agreed.base, local, external });
-  const take = merged.decisions.filter((d) => d.action === "take-external");
   const holds = parseHolds(link.holds);
+  // Something the tool has no place of its own for (a due date on a GitHub issue, which only has its
+  // milestone's): once somebody has set it here, it's ours until they change it.
+  const take = merged.decisions.filter((d) => d.action === "take-external" && !(Object.hasOwn(holds, d.field) && holds[d.field].own && isHeld(holds, d.field, local)));
   // Something already sent, that the tool words differently, isn't lost when the tool changes it.
   const lost = take.filter((d) => d.overwrittenLocal !== undefined && !(Object.hasOwn(holds, d.field) && holds[d.field].sent && holds[d.field].value === d.overwrittenLocal));
   if (!ctx.write) ctx.stats.waitingToPush += merged.decisions.filter((d) => d.action === "push-local").length;
@@ -449,12 +455,29 @@ async function heldNow(connectionId: string, raw: unknown): Promise<Holds> {
 
 const FIELD_NAMES: Record<string, string> = { title: "Title", description: "Description", status: "Status", priority: "Priority", dueDate: "Due date", release: "Release" };
 
+/**
+ * One item, or null when it's gone. A tool answers "not allowed" both for an item made private and
+ * for a key that's no good, so before blaming the key we ask to see what's connected: that throws
+ * if it's the key.
+ */
+async function readItem(ctx: SyncContext, ref: ItemRef): Promise<ExternalItem | null> {
+  const { writer, ctx: at } = ctx.write!;
+  try {
+    return await writer.read(at, ref);
+  } catch (err) {
+    if (!(err instanceof ProviderError) || !err.needsReconnect || (err.http !== 401 && err.http !== 403)) throw err;
+    if (!ctx.scopeSeen) for await (const item of ADAPTERS[ctx.provider].items({ ...at, since: ctx.now, startedAt: ctx.now, note: () => undefined })) if (item) break;
+    ctx.scopeSeen = true;
+    return null;
+  }
+}
+
 /** Send what Foundry has changed on one linked card. Throws when it's worth trying again later. */
-async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boolean } = {}): Promise<void> {
+async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boolean; denied?: string } = {}): Promise<void> {
   if (!ctx.write) return;
   const { writer, ctx: at } = ctx.write;
   const load = async () => {
-    const link = await prisma.integrationLink.findFirst({ where: { id: linkId, connectionId: ctx.connectionId }, select: { id: true, localId: true, externalId: true, externalUpdatedAt: true, base: true, holds: true } });
+    const link = await prisma.integrationLink.findFirst({ where: { id: linkId, connectionId: ctx.connectionId }, select: { id: true, localId: true, externalId: true, externalKey: true, externalUpdatedAt: true, base: true, holds: true } });
     const task = link ? await prisma.task.findFirst({ where: { id: link.localId, workspaceId: ctx.workspaceId, clientId: ctx.clientId }, select: TASK_FIELDS }) : null;
     if (!link || !task) return null;
     const local = await localFields(prisma, ctx.connectionId, task);
@@ -477,8 +500,8 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
     return;
   }
 
-  const { externalId } = now.link;
-  const item = await writer.read(at, externalId);
+  const ref = { id: now.link.externalId, key: now.link.externalKey };
+  const item = await readItem(ctx, ref);
   // The client may have changed it since the last sync: theirs first, then whatever of ours is left.
   if (item) {
     await syncItem(ctx, item);
@@ -506,11 +529,14 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
   if (changes.release !== undefined && item?.releaseId && !Object.hasOwn((await placed(ctx, item)).fields, "release")) ours.release = `In ${ctx.label} this is now in a release Foundry doesn't have. Change it in ${ctx.label}.`;
   else if (homeless && changes.release !== undefined) ours.release = `That release isn't in ${ctx.label}, where this is still in ${(await releaseWords(ctx, base.release)) ?? "another"}.`;
   const asked = Object.fromEntries(Object.entries(changes).filter(([f]) => !Object.hasOwn(ours, f)));
+  const { denied } = opts;
   const answer = item
-    ? Object.keys(asked).length
-      ? await writer.send(at, externalId, asked)
-      : { sent: {} as FieldMap, refused: {} as Record<string, string> }
-    : { sent: {} as FieldMap, refused: Object.fromEntries(fields.map((f) => [f, `It isn't in ${ctx.label} any more, or has moved out of what's connected.`])) };
+    ? denied
+      ? { sent: {} as FieldMap, refused: Object.fromEntries(Object.keys(asked).map((f) => [f, denied])), keeps: [] as string[] }
+      : Object.keys(asked).length
+      ? await writer.send(at, ref, asked)
+      : { sent: {} as FieldMap, refused: {} as Record<string, string>, keeps: [] as string[] }
+    : { sent: {} as FieldMap, refused: Object.fromEntries(fields.map((f) => [f, `It isn't in ${ctx.label} any more, or has moved out of what's connected.`])), keeps: [] as string[] };
   const result = { sent: answer.sent, refused: { ...answer.refused, ...ours } };
 
   const nextBase = { ...base };
@@ -520,11 +546,12 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
     if (Object.hasOwn(result.sent, f)) {
       nextBase[f] = result.sent[f];
       if (result.sent[f] !== local[f]) holds[f] = { value: local[f], sent: true };
-    } else holds[f] = { value: local[f], why: result.refused[f] ?? `${ctx.label} wouldn't take it.` };
+    } else if (answer.keeps?.includes(f)) holds[f] = { value: local[f], own: true };
+    else holds[f] = { value: local[f], why: result.refused[f] ?? `${ctx.label} wouldn't take it.` };
   }
   const sent = fields.filter((f) => Object.hasOwn(result.sent, f));
   // The tool's own time for our change, so an older answer from its search is known to be old.
-  const after = sent.length ? await writer.read(at, externalId).catch(() => null) : null;
+  const after = sent.length ? await writer.read(at, ref).catch(() => null) : null;
   const externalUpdatedAt = after?.updatedAt ?? (sent.length && item?.updatedAt ? new Date(item.updatedAt.getTime() + 1) : now.link.externalUpdatedAt);
   await save(holds, task.updatedAt, { base: nextBase as Prisma.InputJsonObject, externalUpdatedAt });
 
@@ -552,25 +579,43 @@ async function touchedLinks(connectionId: string, retry: boolean): Promise<strin
 
 /** Half of a run at most, so a burst of edits never keeps the client's own changes out. */
 const SEND_BUDGET_MS = SYNC_BUDGET_MS / 2;
+const MAX_DENIED = 5;
 
 async function sendAll(ctx: SyncContext, retry: boolean, outOfTime: () => boolean): Promise<void> {
+  const denied: string[] = [];
+  let says = "";
+  const already = ctx.stats.sent;
   for (const id of await touchedLinks(ctx.connectionId, retry)) {
     if (outOfTime()) {
       ctx.stats.partial = true;
-      return;
+      break;
     }
     try {
       await sendChanges(ctx, id, { retry });
     } catch (err) {
       const e = err as Error & { needsReconnect?: boolean; status?: number };
       if (e.needsReconnect) throw err;
+      if (err instanceof ReadOnlyKeyError) {
+        denied.push(id);
+        says = e.message;
+        // Enough to say it's the key and not the card. Each one's change is still waiting.
+        if (denied.length >= MAX_DENIED && ctx.stats.sent === already) break;
+        continue;
+      }
       ctx.stats.failed++;
       if (ctx.stats.failures.length < 5) ctx.stats.failures.push(`Sending a change to ${ctx.label}: ${e.message.slice(0, 200)}`);
       // Told to slow down: the rest can wait for the next run.
-      if (e.status === 429) return;
+      if (e.status === 429 || e.status === 503) break;
     }
     await yieldToEventLoop();
   }
+  if (!denied.length) return;
+  if (ctx.stats.sent === already) {
+    ctx.sendBlocked = says;
+    return;
+  }
+  // The key can change other cards, so it's these ones: say so on each, and don't keep asking.
+  for (const id of denied) await sendChanges(ctx, id, { denied: `The account that connected isn't allowed to change this one in ${ctx.label}.` }).catch(() => void ctx.stats.failed++);
 }
 
 /** Sub-tasks hang under their parent's card, once both exist. Only fills an empty parent. */
@@ -642,7 +687,9 @@ function syncContext(conn: Connection, source: WriteContext, stats: RunStats, no
     stats,
     write: conn.sendChanges && writer ? { writer, ctx: source } : null,
     releasesFailed: false,
-    placedStatuses: new Map(),
+    placedStatuses: parseStatusMap(providerInfo(conn.provider).namedStatuses ? conn.config : null),
+    sendBlocked: null,
+    scopeSeen: false,
     unplaced: false,
     now,
   };
@@ -677,8 +724,9 @@ export async function createFromCard(conn: Connection, taskId: string): Promise<
     const task = await prisma.task.findFirstOrThrow({ where: { id: taskId, workspaceId: conn.workspaceId, clientId: conn.clientId }, select: TASK_FIELDS });
     const local = await localFields(prisma, conn.id, task);
     if (onlyInFoundry(local.release)) delete local.release;
-    const id = await writer.create(source, local);
-    const read = await writer.read(source, id);
+    const made = await writer.create(source, local);
+    // Whatever goes wrong now, it exists there.
+    const read = await writer.read(source, made).catch(() => null);
     const item = read && (await placed(ctx, read));
     if (!item) throw new ProviderError(`${label} made it, but wouldn't show it to us. The next sync will link it by its title.`);
     const linkId = await prisma.$transaction(async (tx) => {
@@ -754,8 +802,6 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
 
     // The names its statuses have (§448). Going over everything starts the list again.
     const named = providerInfo(conn.provider).namedStatuses === true;
-    const chosen = parseStatusMap(named ? conn.config : null);
-    ctx.placedStatuses = chosen;
     const seen = new Map<string, SeenStatus>(from.since || opts.items ? parseSeen(conn.lastSyncStats).map((s) => [statusKey(s.name), s]) : []);
     const epics: EpicChange[] = [];
     const parents: { child: string; parent: string }[] = [];
@@ -774,7 +820,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
       }
       stats.issues++;
       if (named) noteStatus(seen, given);
-      const item = named ? mapStatus(given, chosen) : given;
+      const item = named ? mapStatus(given, ctx.placedStatuses) : given;
       try {
         ctx.unplaced = false;
         const epic = await syncItem(ctx, item);
@@ -805,7 +851,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
       data: {
         lastSyncedAt: resumeFrom,
         lastSyncStats: stats as unknown as Prisma.InputJsonObject,
-        lastSyncError: stats.failed ? `${stats.failed} ${stats.failed === 1 ? "item" : "items"} couldn't be synced: ${stats.failures[0] ?? ""}` : null,
+        lastSyncError: ctx.sendBlocked ?? (stats.failed ? `${stats.failed} ${stats.failed === 1 ? "item" : "items"} couldn't be synced: ${stats.failures[0] ?? ""}` : null),
       },
     });
     return { status: "synced", stats };
