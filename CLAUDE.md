@@ -1240,3 +1240,4 @@ be resolved by reading. Do not renumber either one.
 - **§453** — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly
 - **§454** — What leaves for a client is only what they were given: documents, wiki links and Monday's Slack plan
 - **§455** — Portal and onboarding, reviewed: bank details that were wiped, defaults that never saved, and clients that vanished
+- **§457** — The client wiki, reviewed: forms that dropped typing, and edits that deleted notes

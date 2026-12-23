@@ -47,12 +47,16 @@ export function CourseRequestForm({ initial, onSave, onClose, isSaving }: Props)
       return;
     }
     setError(null);
-    await onSave({
-      courseName: courseName.trim(),
-      country: country.trim() || null,
-      notes: notes.trim() || null,
-      status,
-    });
+    try {
+      await onSave({
+        courseName: courseName.trim(),
+        country: country.trim() || null,
+        notes: notes.trim() || null,
+        status,
+      });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save. Please try again.");
+    }
   }
 
   return (

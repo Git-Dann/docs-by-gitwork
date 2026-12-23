@@ -9377,3 +9377,25 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - The client timeline named private documents the list beside it leaves out.
 - Edit and delete on platforms, designs and links can be reached on a phone, and deletes ask first.
   Failed saves and deletes across Portal say so.
+
+## §457 — The client wiki, reviewed: forms that dropped typing, and edits that deleted notes
+
+- **Launchpad's "Your details"** saved on every keystroke and locked every box while it did, so letters
+  went missing and an email address was refused at its first letter. A typed answer now saves once, on
+  leaving the box; saves go one at a time; a refused or failed one keeps the words and says so.
+- **Editing a changelog version** deleted the notes of any platform without a tab in the form (one since
+  switched off, "All platforms"), any entry with no notes, and any text under a heading the form has no
+  box for. All are kept, and notes nobody touched go back exactly as they were.
+- **A comparison table** closed as if saved when the save failed. It stays open with the changes, and an
+  edit waiting to autosave is sent when you leave the page.
+- **Pages**: going to another section mid-edit lost the writing. Coming back opens on it.
+- **On the client's own link**, a request or page they'd just sent vanished from the list after a look at
+  another section.
+- **Requests**: when only the screenshot failed, the form said the request had, and trying again was
+  refused with "Invalid wiki token". The request is kept, the screenshot problem is said, and a true
+  duplicate title says that. The client's device and OS version are saved now; both were dropped.
+- **Charts**: editing one erased notes written over the MCP, and a failure part way left it empty. It's one
+  transaction now.
+- A finished task no longer asks the client to unblock it. Course requests keep the day they were first
+  sent. An unassigned document can only be added to a wiki in its own business. A link shared for one
+  section can't write to the Launchpad. Failed saves in the wiki's settings, code and monitors say so.

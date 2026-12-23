@@ -45,9 +45,10 @@ export interface BoardDraft {
   }[];
 }
 
-interface SeriesRow { key: string; label: string; value: string; color: string }
-interface VennRow { key: string; label: string; region: string }
-interface NodeRow { key: string; kind: "branch" | "leaf"; label: string; color: string; link: string }
+// `note` has no input here (the MCP writes it): it rides along so an edit doesn't erase it.
+interface SeriesRow { key: string; label: string; value: string; color: string; note?: string | null }
+interface VennRow { key: string; label: string; region: string; note?: string | null }
+interface NodeRow { key: string; kind: "branch" | "leaf"; label: string; color: string; link: string; note?: string | null }
 
 let seq = 0;
 const newKey = () => `r${++seq}`;
@@ -84,17 +85,17 @@ function fromBoard(board: WikiInsightBoardRecord | null) {
     core: board.kind === "node" ? board.core : "",
     series:
       board.kind === "bar" || board.kind === "pie"
-        ? board.points.map((p) => ({ key: newKey(), label: p.label, value: String(p.value), color: p.color }))
+        ? board.points.map((p) => ({ key: newKey(), label: p.label, value: String(p.value), color: p.color, note: p.note }))
         : [{ key: newKey(), label: "", value: "", color: "" }],
     venn:
       board.kind === "venn"
-        ? board.items.map((i) => ({ key: newKey(), label: i.label, region: i.region as string }))
+        ? board.items.map((i) => ({ key: newKey(), label: i.label, region: i.region as string, note: i.note }))
         : [{ key: newKey(), label: "", region: "A" }],
     nodes:
       board.kind === "node"
         ? board.branches.flatMap((b) => [
-            { key: newKey(), kind: "branch" as const, label: b.label, color: b.color, link: b.link ?? "" },
-            ...b.leaves.map((l) => ({ key: newKey(), kind: "leaf" as const, label: l.label, color: "", link: l.link ?? "" })),
+            { key: newKey(), kind: "branch" as const, label: b.label, color: b.color, link: b.link ?? "", note: b.note },
+            ...b.leaves.map((l) => ({ key: newKey(), kind: "leaf" as const, label: l.label, color: "", link: l.link ?? "", note: l.note })),
           ])
         : [{ key: newKey(), kind: "branch" as const, label: "", color: "", link: "" }],
   };
@@ -168,7 +169,7 @@ export function BoardEditorModal({
           label: r.label.trim(),
           value: Number(r.value),
           color: r.color || null,
-          note: null,
+          note: r.note ?? null,
         }));
       if (points.length === 0) return "Add at least one data point.";
       const bad = points.find((p) => !p.label || !Number.isFinite(p.value));
@@ -183,7 +184,7 @@ export function BoardEditorModal({
       if (!sets[0].trim() || !sets[1].trim()) return "Name at least two groups.";
       const items = venn
         .filter((r) => r.label.trim() !== "")
-        .map((r) => ({ label: r.label.trim(), region: r.region, note: null }));
+        .map((r) => ({ label: r.label.trim(), region: r.region, note: r.note ?? null }));
       const stray = items.find((i) => !regions.includes(i.region));
       if (stray) {
         return `"${stray.label}" sits in a region that needs a third group — name one, or move it.`;
@@ -207,14 +208,14 @@ export function BoardEditorModal({
         branches.push({
           label: row.label.trim(),
           color: row.color || null,
-          note: null,
+          note: row.note ?? null,
           link: row.link.trim() || null,
           leaves: [],
         });
       } else {
         branches[branches.length - 1].leaves.push({
           label: row.label.trim(),
-          note: null,
+          note: row.note ?? null,
           link: row.link.trim() || null,
         });
       }
@@ -233,7 +234,11 @@ export function BoardEditorModal({
       return;
     }
     setError(null);
-    await onSave(built);
+    try {
+      await onSave(built);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save the chart. Please try again.");
+    }
   }
 
   const rowBtn =

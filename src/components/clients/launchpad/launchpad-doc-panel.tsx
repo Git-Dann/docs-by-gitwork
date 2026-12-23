@@ -224,7 +224,7 @@ export function LaunchpadDocPanel({
                     def={def}
                     value={doc.answers[def.id]}
                     onChange={(next) => onPatch({ answers: { [def.id]: next } })}
-                    readOnly={readOnly || busy}
+                    readOnly={readOnly}
                   />
                 </div>
               ))}

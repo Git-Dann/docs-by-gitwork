@@ -110,7 +110,7 @@ function ReplyActions({
   return (
     // Revealed on hover, but always present for keyboard users (focus-within) — the
     // reveal is a visual default, never a gate.
-    <span className="ml-auto flex items-center gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100">
+    <span className="ml-auto flex items-center gap-1 opacity-0 transition group-hover:opacity-100 group-focus-within:opacity-100 [@media(hover:none)]:opacity-100">
       {comment.canEdit ? (
         <button
           type="button"

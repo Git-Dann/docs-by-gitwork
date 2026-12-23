@@ -898,7 +898,8 @@ async function loadWikiHeaderLinks(clientId: string): Promise<WikiHeaderLinks | 
 
 async function loadWikiBlockers(clientId: string): Promise<WikiBlockerRecord[]> {
   const rows = await prisma.task.findMany({
-    where: { clientId, blockedReason: { not: null }, archivedAt: null },
+    // A finished task keeps its reason, but the client has nothing left to answer.
+    where: { clientId, blockedReason: { not: null }, archivedAt: null, status: { not: "DONE" } },
     orderBy: { blockedAt: "asc" },
     select: {
       id: true,
@@ -1990,6 +1991,10 @@ export async function updateCourseRequest(
     status?: CourseRequestStatus;
   },
 ): Promise<CourseRequestRecord> {
+  // Saving a request that's already sent keeps the day it was sent.
+  const newlySent =
+    input.status === "SENT" &&
+    (await prisma.clientCourseRequest.findUnique({ where: { id: requestId }, select: { status: true } }))?.status !== "SENT";
   const req = await prisma.clientCourseRequest.update({
     where: { id: requestId },
     data: {
@@ -1998,7 +2003,7 @@ export async function updateCourseRequest(
       ...(input.notes !== undefined ? { notes: input.notes } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
       // Record when a request is first marked as sent to the course provider.
-      ...(input.status === "SENT" ? { sentAt: new Date() } : {}),
+      ...(newlySent ? { sentAt: new Date() } : {}),
     },
   });
   return serializeCourseRequest(req);
@@ -2006,12 +2011,13 @@ export async function updateCourseRequest(
 
 /**
  * Set many requests' status in one write ("Copy & mark sent" on a whole batch). Scoped to the
- * client's own wiki: ids from another client are ignored. Returns how many changed.
+ * client's own wiki: ids from another client are ignored. Returns how many changed. One already
+ * sent keeps the day it was sent.
  */
 export async function setCourseRequestsStatus(clientId: string, ids: string[], status: CourseRequestStatus): Promise<number> {
   if (!ids.length) return 0;
   const res = await prisma.clientCourseRequest.updateMany({
-    where: { id: { in: ids }, wiki: { clientId } },
+    where: { id: { in: ids }, wiki: { clientId }, ...(status === "SENT" ? { status: { not: "SENT" as const } } : {}) },
     data: { status, ...(status === "SENT" ? { sentAt: new Date() } : {}) },
   });
   return res.count;

@@ -57,6 +57,8 @@ export async function resolveLaunchpadWriter(
   // The token's wiki without building it: same rules as resolvePublicWiki (§430).
   const target = await resolvePublicWikiTarget(token);
   if (!target) return { ok: false, reason: "not_found" };
+  // A link shared for another section can't read the Launchpad, so it can't write to it either.
+  if (target.onlySection && target.onlySection !== "launchpad") return { ok: false, reason: "not_found" };
   const wiki = { id: target.wikiId, clientSlug: target.clientSlug };
 
   const cookieValue = req.cookies.get(wikiAccessCookieName(wiki.id))?.value;

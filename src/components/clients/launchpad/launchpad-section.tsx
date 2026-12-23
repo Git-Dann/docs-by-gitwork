@@ -10,7 +10,7 @@
  * Care's two UIs disagreed.
  */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRightIcon, PlusIcon, RocketLaunchIcon } from "@heroicons/react/24/outline";
 import { useToast } from "@/components/ui/toast";
 import {
@@ -121,6 +121,15 @@ function ProgressPanel({ launchpad }: { launchpad: LaunchpadDTO }) {
 
 // ─── Detail fields (collapsed) ────────────────────────────────────────────────
 
+/** The same answer, give or take spaces at the ends (the server trims) and blank versus unset. */
+function sameAnswer(a: OnboardingAnswerValue | undefined, b: OnboardingAnswerValue | undefined): boolean {
+  const norm = (v: OnboardingAnswerValue | undefined) => JSON.stringify((typeof v === "string" ? v.trim() : v) || null);
+  return norm(a) === norm(b);
+}
+
+/** Fields people type into, as opposed to pick from: these save on leaving, not on each change. */
+const TYPED_FIELDS: ReadonlySet<string> = new Set(["short_text", "long_text", "email", "phone", "url", "number"]);
+
 /**
  * The plain inputs of a module — company details, contacts, a credential channel —
  * behind a disclosure.
@@ -136,16 +145,35 @@ function DetailFields({
   answers,
   setAnswer,
   patchItem,
-  busy,
   audience,
 }: {
   fields: LaunchpadFieldDef[];
   answers: LaunchpadDTO["answers"];
   setAnswer: (id: string, value: OnboardingAnswerValue) => void;
   patchItem: (itemId: string, patch: LaunchpadItemPatch) => void;
-  busy: boolean;
   audience: "client" | "team";
 }) {
+  // What's being typed, saved on leaving the field: a save per keystroke lost letters, and an
+  // email address was refused at its first one. It stays until the saved answer matches it, so a
+  // failed save keeps the words on screen.
+  const [draft, setDraft] = useState<LaunchpadDTO["answers"]>({});
+  const shown = useMemo(() => ({ ...answers, ...draft }), [answers, draft]);
+  useEffect(() => {
+    setDraft((d) => {
+      const left = Object.entries(d).filter(([id, v]) => !sameAnswer(answers[id], v));
+      return left.length === Object.keys(d).length ? d : Object.fromEntries(left);
+    });
+  }, [answers]);
+  const edit = (field: LaunchpadFieldDef, id: string, value: OnboardingAnswerValue) => {
+    if (field.type === "link") return setAnswer(id, value); // has its own draft
+    setDraft((d) => ({ ...d, [id]: value }));
+    if (!TYPED_FIELDS.has(field.type)) setAnswer(id, value);
+  };
+  const commit = (field: LaunchpadFieldDef) => {
+    if (!TYPED_FIELDS.has(field.type) || !(field.id in draft)) return;
+    if (!sameAnswer(answers[field.id], draft[field.id])) setAnswer(field.id, draft[field.id] ?? null);
+  };
+
   const answerable = fields.filter((f) => f.type !== "static");
   const filled = answerable.filter((f) => {
     const v = answers[f.id];
@@ -187,14 +215,15 @@ function DetailFields({
             <div
               key={field.id}
               className={field.config?.width === "half" ? "" : "sm:col-span-2"}
+              onBlur={() => commit(field)}
             >
               <LaunchpadFieldRenderer
                 field={field}
-                answers={answers}
+                answers={shown}
                 itemState={undefined}
-                setAnswer={setAnswer}
+                setAnswer={(id, value) => edit(field, id, value)}
                 patchItem={patchItem}
-                readOnly={busy}
+                readOnly={false}
                 audience={audience}
               />
             </div>
@@ -414,34 +443,62 @@ export function LaunchpadSection({
     [isInternal],
   );
 
+  const savedAnswers = useRef(launchpad.answers);
+  savedAnswers.current = launchpad.answers;
+
+  /** One write at a time, in order: each save rewrites the answers it read, so two at once could
+   *  put back what the other had just changed. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const enqueue = useCallback(<T,>(write: () => Promise<T>): Promise<T> => {
+    const run = queue.current.then(write);
+    queue.current = run.catch(() => undefined);
+    return run;
+  }, []);
+
   const patchItem = useCallback(
     (itemId: string, patch: LaunchpadItemPatch) => {
-      const run = isInternal
-        ? updateItemInternal.mutateAsync({ itemId, patch })
-        : updateItemPublic.mutateAsync({ itemId, patch });
-      run.then(applyResult).catch(report);
+      enqueue(() =>
+        isInternal
+          ? updateItemInternal.mutateAsync({ itemId, patch })
+          : updateItemPublic.mutateAsync({ itemId, patch }),
+      )
+        .then(applyResult)
+        .catch(report);
     },
-    [isInternal, updateItemInternal, updateItemPublic, applyResult, report],
+    [enqueue, isInternal, updateItemInternal, updateItemPublic, applyResult, report],
   );
 
   const setAnswer = useCallback(
     (id: string, value: OnboardingAnswerValue) => {
-      const run = isInternal
-        ? answersInternal.mutateAsync({ [id]: value })
-        : answersPublic.mutateAsync({ [id]: value });
-      run.then(applyResult).catch(report);
+      const before = savedAnswers.current[id];
+      enqueue(() =>
+        isInternal
+          ? answersInternal.mutateAsync({ [id]: value })
+          : answersPublic.mutateAsync({ [id]: value }),
+      )
+        .then((result) => {
+          applyResult(result);
+          // The server leaves out an answer it can't accept and says nothing: say it here.
+          if (!sameAnswer(value, before) && sameAnswer(result.launchpad.answers[id], before)) {
+            toast.error("That answer wasn't saved", "Check it's complete, then leave the box to save it again.");
+          }
+        })
+        .catch(report);
     },
-    [isInternal, answersInternal, answersPublic, applyResult, report],
+    [enqueue, isInternal, answersInternal, answersPublic, applyResult, report, toast],
   );
 
   const patchDoc = useCallback(
     (docKey: LaunchpadDocKey, patch: LaunchpadDocPatch) => {
-      const run = isInternal
-        ? docInternal.mutateAsync({ docKey, patch })
-        : docPublic.mutateAsync({ docKey, patch });
-      run.then(applyResult).catch(report);
+      enqueue(() =>
+        isInternal
+          ? docInternal.mutateAsync({ docKey, patch })
+          : docPublic.mutateAsync({ docKey, patch }),
+      )
+        .then(applyResult)
+        .catch(report);
     },
-    [isInternal, docInternal, docPublic, applyResult, report],
+    [enqueue, isInternal, docInternal, docPublic, applyResult, report],
   );
 
   const approveDoc = useCallback(
@@ -734,7 +791,6 @@ export function LaunchpadSection({
                   answers={launchpad.answers}
                   setAnswer={setAnswer}
                   patchItem={patchItem}
-                  busy={busy}
                   audience={isInternal ? "team" : "client"}
                 />
               ) : null}

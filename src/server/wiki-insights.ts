@@ -336,12 +336,13 @@ export function safeInsightLink(raw: string | null | undefined): string | null {
   }
 }
 
-async function replaceBoardContent(boardId: string, input: BoardInput): Promise<void> {
+/** Clears and rewrites a board's rows. Always inside a transaction, so a failure part way keeps the old ones. */
+async function replaceBoardContent(tx: Prisma.TransactionClient, boardId: string, input: BoardInput): Promise<void> {
   if (input.type === "VENN") {
-    await prisma.wikiInsightVennItem.deleteMany({ where: { boardId } });
+    await tx.wikiInsightVennItem.deleteMany({ where: { boardId } });
     const items = input.items ?? [];
     if (items.length) {
-      await prisma.wikiInsightVennItem.createMany({
+      await tx.wikiInsightVennItem.createMany({
         data: items.map((item, i) => ({
           boardId,
           label: item.label.trim(),
@@ -355,12 +356,12 @@ async function replaceBoardContent(boardId: string, input: BoardInput): Promise<
   }
 
   if (input.type === "NODE") {
-    await prisma.wikiInsightNode.deleteMany({ where: { boardId } });
+    await tx.wikiInsightNode.deleteMany({ where: { boardId } });
     const branches = input.branches ?? [];
     // Two passes, because a leaf needs its branch's generated id. `createMany` does not
     // return ids, so the branches are created individually and the leaves in one batch.
     for (const [i, branch] of branches.entries()) {
-      const created = await prisma.wikiInsightNode.create({
+      const created = await tx.wikiInsightNode.create({
         data: {
           boardId,
           parentId: null,
@@ -374,7 +375,7 @@ async function replaceBoardContent(boardId: string, input: BoardInput): Promise<
       });
       const leaves = branch.leaves ?? [];
       if (leaves.length) {
-        await prisma.wikiInsightNode.createMany({
+        await tx.wikiInsightNode.createMany({
           data: leaves.map((leaf, j) => ({
             boardId,
             parentId: created.id,
@@ -389,10 +390,10 @@ async function replaceBoardContent(boardId: string, input: BoardInput): Promise<
     return;
   }
 
-  await prisma.wikiInsightSeriesPoint.deleteMany({ where: { boardId } });
+  await tx.wikiInsightSeriesPoint.deleteMany({ where: { boardId } });
   const points = input.points ?? [];
   if (points.length) {
-    await prisma.wikiInsightSeriesPoint.createMany({
+    await tx.wikiInsightSeriesPoint.createMany({
       data: points.map((point, i) => ({
         boardId,
         label: point.label.trim(),
@@ -424,11 +425,14 @@ export async function createInsightBoard(
 ): Promise<WikiInsightBoardRecord> {
   const wikiId = await ensureWikiId(clientId);
   const count = await prisma.wikiInsightBoard.count({ where: { wikiId } });
-  const board = await prisma.wikiInsightBoard.create({
-    data: { wikiId, ...boardMeta(input), orderKey: count },
-    select: { id: true },
+  const board = await prisma.$transaction(async (tx) => {
+    const row = await tx.wikiInsightBoard.create({
+      data: { wikiId, ...boardMeta(input), orderKey: count },
+      select: { id: true },
+    });
+    await replaceBoardContent(tx, row.id, input);
+    return row;
   });
-  await replaceBoardContent(board.id, input);
   const full = await prisma.wikiInsightBoard.findUniqueOrThrow({
     where: { id: board.id },
     include: BOARD_INCLUDE,
@@ -448,12 +452,14 @@ export async function updateInsightBoard(
     select: { id: true },
   });
   if (!existing) return null;
-  await prisma.wikiInsightBoard.update({
-    where: { id: boardId },
-    data: boardMeta(input),
-    select: { id: true },
+  await prisma.$transaction(async (tx) => {
+    await tx.wikiInsightBoard.update({
+      where: { id: boardId },
+      data: boardMeta(input),
+      select: { id: true },
+    });
+    await replaceBoardContent(tx, boardId, input);
   });
-  await replaceBoardContent(boardId, input);
   const full = await prisma.wikiInsightBoard.findUniqueOrThrow({
     where: { id: boardId },
     include: BOARD_INCLUDE,

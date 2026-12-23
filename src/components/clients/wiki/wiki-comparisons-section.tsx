@@ -199,20 +199,23 @@ function ComparisonCard({
   const [notice, setNotice] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const latest = useRef(draft);
-  const inFlight = useRef<Promise<void> | null>(null);
+  const inFlight = useRef<Promise<boolean> | null>(null);
+  const flush = useRef<() => void>(() => {});
 
   useEffect(() => {
     if (shown && table.updatedAt !== shown.since) setShown(null);
   }, [table.updatedAt, shown]);
 
   useEffect(
+    // Leaving with an edit still waiting to save: save it now rather than drop it.
     () => () => {
-      if (timer.current) clearTimeout(timer.current);
+      if (timer.current) flush.current();
     },
     [],
   );
 
-  const persist = async (): Promise<void> => {
+  /** True when it saved. */
+  const persist = async (): Promise<boolean> => {
     if (timer.current) {
       clearTimeout(timer.current);
       timer.current = null;
@@ -221,7 +224,7 @@ function ComparisonCard({
     if (!d.title.trim()) {
       setSave("error");
       setNotice("Give the table a title before it can be saved.");
-      return;
+      return false;
     }
     setSave("saving");
     const run = update
@@ -238,14 +241,19 @@ function ComparisonCard({
         // Only "saved" if nothing changed while the request was out.
         setSave(latest.current === d ? "saved" : "pending");
         setNotice(null);
+        return true;
       })
       .catch((err: unknown) => {
         setSave("error");
         setNotice(err instanceof Error ? err.message : "Could not save the table.");
+        return false;
       });
     inFlight.current = run;
-    await run;
+    return run;
   };
+  useEffect(() => {
+    flush.current = () => void persist();
+  });
 
   const changeDraft = (next: Draft) => {
     latest.current = next;
@@ -265,8 +273,9 @@ function ComparisonCard({
   };
 
   const finish = async () => {
-    if (save === "pending" || timer.current) await persist();
-    else if (inFlight.current) await inFlight.current;
+    // A failed save keeps the editor open with the changes in it; closing would show them as saved.
+    const ok = save === "pending" || save === "error" || timer.current ? await persist() : ((await inFlight.current) ?? true);
+    if (!ok) return;
     setShown({ draft: latest.current, since: table.updatedAt });
     setEditing(false);
   };

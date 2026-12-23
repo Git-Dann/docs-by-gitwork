@@ -275,8 +275,11 @@ export async function addDocumentToWiki(
   clientId: string,
   documentId: string,
 ): Promise<WikiDocumentDTO | null> {
+  // An unassigned document is only this client's to take inside the same business.
+  const client = await prisma.workspaceClient.findUnique({ where: { id: clientId }, select: { workspaceId: true } });
+  if (!client) return null;
   const doc = await prisma.document.findFirst({
-    where: { id: documentId, OR: [{ clientId }, { clientId: null }] },
+    where: { id: documentId, workspaceId: client.workspaceId, OR: [{ clientId }, { clientId: null }] },
     select: { id: true, title: true, clientId: true },
   });
   if (!doc) return null;
@@ -361,7 +364,8 @@ export function wikiDocumentFileHeaders(mime: string, fileName: string): Record<
   const inline = INLINE_SAFE_MIME.test(mime);
   return {
     "Content-Type": inline ? mime : "application/octet-stream",
-    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(fileName)}"`,
+    // The plain name for old clients, the real one (spaces, accents) for the rest.
+    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${fileName.replace(/[^\x20-\x7e]|["\\]/g, "_")}"; filename*=UTF-8''${encodeURIComponent(fileName).replace(/['()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}`,
     "Cache-Control": "private, max-age=60",
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
