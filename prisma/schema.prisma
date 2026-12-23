@@ -252,6 +252,9 @@ model User {
   deskReminders             DeskReminder[]
   myWorkItems               MyWorkItem[]
   myWorkLists               MyWorkList[]
+  socialPosts               SocialPost[]
+  socialProfiles            SocialProfile[]
+  socialPhotos              SocialPhoto[]
   broadcastsCreated         Broadcast[]             @relation("BroadcastCreator")
   handbookArticles          HandbookArticle[]       @relation("HandbookAuthor")
   aiUsageLogs               AiUsageLog[]            @relation("AiUsageUser")
@@ -595,6 +598,9 @@ model Workspace {
   deskReminders               DeskReminder[]
   myWorkItems                 MyWorkItem[]
   myWorkLists                 MyWorkList[]
+  socialPosts                 SocialPost[]
+  socialProfiles              SocialProfile[]
+  socialPhotos                SocialPhoto[]
   devSignalAssessments        DevSignalAssessment[]
   devSignalConfigs            DevSignalPipelineConfig[]
   devSignalOutcomeLinks       DevSignalOutcomeLink[]
@@ -4720,6 +4726,8 @@ enum AiModule {
   DISPATCH
   /// The client fact sheet's extractor (§374).
   FACTS
+  /// The Social planner's post writer (§444).
+  SOCIAL
   OTHER
 }
 
@@ -5853,6 +5861,82 @@ model MyWorkList {
   workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
   items     MyWorkItem[]
+
+  @@index([workspaceId, userId])
+}
+
+/// Social planner (§444): one LinkedIn post in someone's planner. Drafts never reach here: they
+/// stay in the person's browser until they press Save. Images are never stored either, only the few
+/// words each one is drawn from (`slides`, see src/types/social.ts), so a post is about a kilobyte.
+model SocialPost {
+  id          String    @id @default(cuid())
+  workspaceId String
+  /// Whose planner it is in. An admin may have written it for them.
+  userId      String
+  /// The day it's planned for, "YYYY-MM-DD". Null = no day yet.
+  date        String?
+  about       String    @default("")
+  strength    String    @default("")
+  text        String    @db.Text
+  /// The first comment, where LinkedIn links belong.
+  comment     String    @default("") @db.Text
+  /// Something to check before posting ("This names a client…"). Empty once checked.
+  check       String    @default("") @db.Text
+  /// Post all of `slides` as a carousel, or only the first as one image.
+  carousel    Boolean   @default(false)
+  /// SocialArt[]: the first is the image (or the carousel's cover).
+  slides      Json
+  postedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId, postedAt])
+}
+
+/// What the Social planner's writer knows about someone, and may say (§444). One per person per
+/// business, kept so by src/server/social.ts (a new @unique would block the deploy, CLAUDE.md §2).
+model SocialProfile {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        String   @default("")
+  voice       String   @default("") @db.Text
+  topics      String[] @default([])
+  /// One fact per line. The writer may use nothing else.
+  facts       String   @default("") @db.Text
+  /// Where the first comment points.
+  link        String   @default("")
+  /// Client slugs whose design system this person's images may use.
+  brands      String[] @default([])
+  /// Picture packs switched on (src/lib/social/scenes.ts).
+  packs       String[] @default([])
+  /// Days they post, 0 = Sunday.
+  days        Int[]    @default([])
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, userId])
+}
+
+/// A photo someone added to their Social planner, shrunk in the browser before upload (§444).
+/// Served by /api/social/photos/[id]; never inlined in a list.
+model SocialPhoto {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String   @default("")
+  mime        String
+  data        Bytes
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, userId])
 }

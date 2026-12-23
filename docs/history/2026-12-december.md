@@ -9023,3 +9023,36 @@ which is the ordinary app. The path limit is about where a link can land, not wh
 The app clears the Safari view's cookies when someone signs out of it.
 
 New table, additive only. Spent codes are swept with the reset links (`privacy-retention`).
+
+## §444 — Social: a LinkedIn planner for each person, with images and carousels
+
+`/app/social`, a card in HQ's header and in ⌘K. Everyone inside the business has their own planner;
+Admins can open a colleague's and write for them. **Foundry never posts anything**: it hands over
+the words and the images, and the person posts.
+
+- **Write**: pick a topic, how many, and one image or a carousel. Each post is its own light call
+  (`writePost`, `src/server/social-writer.ts`), so the first shows while the rest are being written
+  and one failure doesn't lose the others. Needs `ai.generate`, and counts towards the AI budget
+  under the new `SOCIAL` module.
+- **What the writer may say** is only what is on the person's profile ("Voice and facts"), plus the
+  business's own topics. It never reads My work, meetings or client facts, because a post is public.
+  `cleanPost` (`src/lib/social/clean.ts`) then checks the reply: a price is always "from", dashes go,
+  and an unknown picture or brand falls back to a safe one.
+- **Drafts** stay in the browser (`src/lib/social/drafts.ts`, 30 at most) until "Save to planner".
+- **Images are never stored.** A post keeps a few words per page (about 1KB), and the browser draws
+  1200×1500 PNGs from them (`src/components/social/draw.ts`), in Gitwork's or a client's own brand
+  colours, typeface and logo. Only photos someone uploads are kept (`SocialPhoto`, shrunk first).
+- **One image or a carousel**: the switch keeps the first page and builds the rest from the post's
+  own points (`carouselFrom`). LinkedIn takes a carousel as a PDF, so that is what "Carousel"
+  downloads; the pages also come as separate PNGs.
+- **Getting it out**: Copy post, Copy image, and Open in LinkedIn, which copies or downloads the
+  image and opens LinkedIn with the post already typed in. On a phone it uses the share sheet.
+  Safari only allows a copy inside the click, so the image is drawn before anyone asks for it.
+
+⚠️ This repo is public. The built-in facts and photos are only what gitwork.co.uk already shows;
+people's own facts and unposted drafts belong in the database.
+
+⚠️ LinkedIn's `?shareActive=true&text=` address is not documented. It worked when checked on
+23 December 2026. If it stops, the post is still on the clipboard.
+
+New tables, additive only: `SocialPost`, `SocialProfile`, `SocialPhoto`, and `AiModule.SOCIAL`.

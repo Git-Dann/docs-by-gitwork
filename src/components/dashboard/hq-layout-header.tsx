@@ -2,11 +2,11 @@
 
 /**
  * HQ's header as the (hq) layout draws it (§286): the date, the greeting and the cards, once,
- * for all five places, so it doesn't redraw as you move between them. Which card is outlined
+ * for all six places, so it doesn't redraw as you move between them. Which card is outlined
  * follows the URL. On the Dashboard it also says who's off today, for anyone with Backstage.
  *
  * Nothing for a guest: a guest's /app is GuestOverview, which has its own header, and the other
- * four places are internal. Nothing until the account has loaded (AppShell loads the same query),
+ * places are internal. Nothing until the account has loaded (AppShell loads the same query),
  * so a guest never sees the cards flash.
  */
 
@@ -20,6 +20,7 @@ import { localToday } from "@/lib/my-work/views";
 export function hqPlaceForPath(pathname: string | null): HqPlace {
   if (!pathname) return "dashboard";
   if (pathname.startsWith("/app/my-work")) return "my-work";
+  if (pathname.startsWith("/app/social")) return "social";
   if (pathname.startsWith("/app/money")) return "money";
   if (pathname.startsWith("/app/analytics")) return "analytics";
   if (pathname.startsWith("/app/starters")) return "starters";

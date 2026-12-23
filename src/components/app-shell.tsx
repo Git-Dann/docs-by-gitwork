@@ -537,6 +537,7 @@ export function AppShell({
         canSeeClients={primaryNav.some((item) => item.href === "/app/portal")}
         canSeeDocs={primaryNav.some((item) => item.href === "/app/docs")}
         canUseMyWork={Boolean(account.data) && !isExternalRole(account.data?.role ?? "")}
+        canUseSocial={Boolean(account.data) && !isExternalRole(account.data?.role ?? "") && workspaceHasModule("labs", account.data?.workspaceModules ?? undefined)}
         canManageDispatch={isSuperAdmin(account.data?.role ?? "") && workspaceHasModule("clients", workspaceModules)}
       />
     </div>
@@ -1193,7 +1194,7 @@ function isActivePath(pathname: string | null, href: string) {
     // HQ's places share its header (§286), so they keep HQ lit too.
     return (
       pathname === "/app" ||
-      Boolean(pathname && /^\/app\/(projects|my-work|money|analytics|starters)(\/|$)/.test(pathname))
+      Boolean(pathname && /^\/app\/(projects|my-work|social|money|analytics|starters)(\/|$)/.test(pathname))
     );
   }
   // Staff owns /app/staff/** (Developers and Hiring included). /app/code and /app/codeclear

@@ -281,6 +281,21 @@ const CASES: Case[] = [
     probe: (t) => prisma.myWorkList.findUnique({ where: { id: t.myWorkList } }),
   },
   {
+    name: "edit the other business's Social post",
+    method: "PATCH",
+    route: "/api/social/posts/[id]",
+    params: (_c, t) => ({ id: t.socialPost }),
+    body: () => json({ text: TITLE }),
+    probe: (t) => prisma.socialPost.findUnique({ where: { id: t.socialPost } }),
+  },
+  {
+    name: "put a Social post in the other business's planner",
+    method: "POST",
+    route: "/api/social/posts",
+    body: (_c, t) => json({ for: t.user, date: null, about: "", strength: "", text: TITLE, comment: "", check: "", carousel: false, slides: [{ kind: "say", brand: "house", tone: 0, head: TITLE, items: [] }] }),
+    probe: (t) => prisma.socialPost.findMany({ where: { userId: t.user }, select: { id: true }, orderBy: { id: "asc" } }),
+  },
+  {
     name: "accept the other business's commitment into My work",
     method: "POST",
     route: "/api/my-work/items/from-commitment",

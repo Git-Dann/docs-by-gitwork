@@ -1,3 +1,4 @@
+import { MAX_HEAD, MAX_ITEMS, MAX_SLIDES, PACK_IDS, SCENE_KINDS, type PackId, type SceneKind } from "@/lib/social/scenes";
 import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
 import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
 import { SuiteItemsSchema } from "@/lib/press-billing";
@@ -1879,6 +1880,56 @@ export const myWorkListCreateSchema = z.object({
 
 export const myWorkListUpdateSchema = z.object({
   name: z.string().trim().min(1, "Name the list").max(60),
+});
+
+// ── Social planner (§444) ───────────────────────────────────────────────────
+
+const socialArtSchema = z.object({
+  kind: z.enum(SCENE_KINDS as [SceneKind, ...SceneKind[]]),
+  brand: z.string().min(1).max(120),
+  tone: z.number().int().min(0).max(2),
+  head: z.string().max(MAX_HEAD),
+  items: z.array(z.string().max(200)).max(MAX_ITEMS),
+  photo: z.string().max(64).nullable().optional(),
+});
+
+const socialPostFields = z.object({
+  date: myWorkDate.nullable(),
+  about: z.string().trim().max(60),
+  strength: z.string().trim().max(60),
+  text: z.string().trim().min(1, "Write something first").max(3000, "LinkedIn allows 3,000 characters"),
+  comment: z.string().max(1250),
+  check: z.string().max(500),
+  carousel: z.boolean(),
+  slides: z.array(socialArtSchema).min(1).max(MAX_SLIDES),
+});
+const socialFor = z.string().min(1).max(64).nullable().optional();
+
+export const socialPostCreateSchema = socialPostFields.extend({ for: socialFor });
+export const socialPostUpdateSchema = socialPostFields
+  .partial()
+  .extend({ posted: z.boolean().optional() })
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
+
+export const socialProfileSchema = z.object({
+  for: socialFor,
+  role: z.string().trim().max(160),
+  voice: z.string().trim().max(1000),
+  topics: z.array(z.string().trim().min(1).max(60)).max(20),
+  facts: z.string().trim().max(12_000),
+  link: z.union([z.literal(""), z.string().trim().max(300).regex(/^https:\/\/\S+$/i, "Start the link with https://")]),
+  brands: z.array(z.string().min(1).max(120)).max(12),
+  packs: z.array(z.enum(PACK_IDS as [PackId, ...PackId[]])).max(PACK_IDS.length),
+  days: z.array(z.number().int().min(0).max(6)).max(7),
+});
+
+export const socialWriteSchema = z.object({
+  for: socialFor,
+  topic: z.string().max(60),
+  brief: z.string().max(1500),
+  carousel: z.boolean(),
+  slot: z.number().int().min(0).max(9),
+  used: z.array(z.string().max(200)).max(60),
 });
 
 export const broadcastCreateSchema = z.object({

@@ -7,6 +7,7 @@ import {
   BuildingOffice2Icon,
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
+  MegaphoneIcon,
   Cog6ToothIcon,
   DocumentTextIcon,
   InboxArrowDownIcon,
@@ -107,6 +108,7 @@ export function CommandMenu({
   mapHref = (href) => href,
   searchRecords = true,
   canUseMyWork = false,
+  canUseSocial = false,
   canManageDispatch = false,
 }: {
   pages: CommandPage[];
@@ -118,6 +120,8 @@ export function CommandMenu({
   searchRecords?: boolean;
   /** Offer "Open My work" and "Add to my work" (§282). Internal people only; not the demo. */
   canUseMyWork?: boolean;
+  /** The Social planner (§444): everyone inside a business that has Labs. */
+  canUseSocial?: boolean;
   /** Offer Dispatch's page (§371): its settings, knowledge base, library and tuning. Super Admins. */
   canManageDispatch?: boolean;
 }) {
@@ -225,6 +229,9 @@ export function CommandMenu({
         action: "add-my-work",
       });
     }
+    if (canUseSocial) {
+      out.push({ id: "page:/app/social", group: "Go to", label: "Social", hint: "Your LinkedIn posts and images", keywords: "social planner linkedin post carousel image", href: "/app/social" });
+    }
     out.push({
       id: "action:theme",
       group: "Actions",
@@ -233,13 +240,14 @@ export function CommandMenu({
       action: "toggle-theme",
     });
     return out;
-  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork, canManageDispatch]);
+  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork, canUseSocial, canManageDispatch]);
 
   const items = useMemo<EasyCommandItem[]>(() => {
     const iconFor = (item: CommandItem) => {
       if (item.group === "Go to") {
         if (item.href === "/app/settings") return Cog6ToothIcon;
         if (item.href === "/app/my-work") return CheckCircleIcon;
+        if (item.href === "/app/social") return MegaphoneIcon;
         if (item.href === DISPATCH_HOME) return ChatBubbleLeftRightIcon;
         return pages.find((p) => p.href === item.href)?.icon ?? ArrowRightIcon;
       }
