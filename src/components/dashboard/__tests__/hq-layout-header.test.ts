@@ -10,6 +10,7 @@ describe("HQ's shared header outlines the place you're on (§286)", () => {
   it("reads it from the URL", () => {
     expect(hqPlaceForPath("/app")).toBe("dashboard");
     expect(hqPlaceForPath("/app/my-work")).toBe("my-work");
+    expect(hqPlaceForPath("/app/social")).toBe("social");
     expect(hqPlaceForPath("/app/money")).toBe("money");
     expect(hqPlaceForPath("/app/analytics")).toBe("analytics");
     expect(hqPlaceForPath("/app/starters")).toBe("starters");

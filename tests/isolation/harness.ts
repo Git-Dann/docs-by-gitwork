@@ -72,6 +72,8 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
   switch (param) {
     case "slug":
       if (last === "clients") return victim.clientSlug;
+      // A client's brand, to draw social images with (§444).
+      if (parent === "social/brands") return victim.clientSlug;
       // A public profile's photo (/api/u/<slug>/avatar): public by design, so this checks it
       // never serves more than the photo.
       if (last === "u") return victim.profileSlug;
@@ -187,6 +189,8 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   "desk/reminders": (v) => v.reminder,
   "my-work/items": (v) => v.myWorkItem,
   "my-work/lists": (v) => v.myWorkList,
+  "social/posts": (v) => v.socialPost,
+  "social/photos": (v) => v.socialPhoto,
   "clients/onboarding-links": (v) => v.onboarding,
   "clients/*/wiki/intake-items": (v) => v.intakeItem,
   "wiki/*/intake-items": (v) => v.intakeItem,

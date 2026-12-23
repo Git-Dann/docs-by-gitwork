@@ -125,10 +125,10 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
   {
     id: "labs",
     label: "Labs",
-    description: "Experiments: Studio, Deck, Canvas, the Edge board and the brand guidelines",
-    pagePrefixes: ["/app/studio", "/app/settings/labs", "/deck", "/canvas", "/edge", "/guidelines"],
+    description: "Experiments: Studio, the Social planner, Deck, Canvas, the Edge board and the brand guidelines",
+    pagePrefixes: ["/app/studio", "/app/social", "/app/settings/labs", "/deck", "/canvas", "/edge", "/guidelines"],
     // /api/costing serves Studio's Costing tool (/app/studio/costing), not Docs costing (§355).
-    apiPrefixes: ["/api/guidelines", "/api/studio", "/api/costing"],
+    apiPrefixes: ["/api/guidelines", "/api/studio", "/api/social", "/api/costing"],
   },
   {
     id: "mcp",

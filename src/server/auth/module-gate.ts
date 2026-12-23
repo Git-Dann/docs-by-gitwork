@@ -129,6 +129,9 @@ export const INTERNAL_ONLY_PREFIXES = [
   // My work (§282): your own to-dos. No module: /api/my-work only ever returns the caller's
   // own rows, and refuses external roles and "view as" outright.
   "/app/my-work",
+  // Social planner (§444): your own LinkedIn posts. No module: /api/social scopes every query to
+  // the planner's owner, and only an Admin can open someone else's.
+  "/app/social",
   "/app/team",
   "/app/handbook", // deliberately readable by every internal user (§4); writes are Admin+
   "/app/analytics", // Super Admin, enforced by the page itself via a live DB role read (§4)
