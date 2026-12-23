@@ -32,6 +32,8 @@ export interface ExternalItem {
   isEpic?: boolean;
   /** Archived or closed off there: never makes a new card, but a linked card still follows it. */
   archived: boolean;
+  /** Ticked off as done there, whichever list or status it is under. */
+  finished?: boolean;
   /** Shown on the card, never synced back. */
   meta: Record<string, string | null>;
 }
@@ -107,6 +109,11 @@ const BACKLOG_WORDS = /\b(backlog|icebox|ideas?|someday|later|triage|parked)\b/;
  * claims nothing.
  */
 export function statusFromName(name: unknown): FoundryTaskStatus {
+  return statusGuess(name) ?? "TODO";
+}
+
+/** The same, but null when nothing in the name says. */
+export function statusGuess(name: unknown): FoundryTaskStatus | null {
   const s = (text(name, 200) ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
   if (!s || /\b(not started|not done|to ?do|todo|unstarted|incomplete|not complete|open|new|next|ready|planned)\b/.test(s)) {
     return REVIEW_WORDS.test(s) ? "IN_REVIEW" : "TODO";
@@ -115,7 +122,7 @@ export function statusFromName(name: unknown): FoundryTaskStatus {
   if (REVIEW_WORDS.test(s)) return "IN_REVIEW";
   if (DOING_WORDS.test(s)) return "DOING";
   if (BACKLOG_WORDS.test(s)) return "BACKLOG";
-  return "TODO";
+  return null;
 }
 
 export function priorityFromName(name: unknown): FoundryTaskPriority {

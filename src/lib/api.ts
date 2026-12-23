@@ -6125,6 +6125,10 @@ export async function removeClientIntegration(slug: string, id: string): Promise
   return apiFetch(`${integrationsPath(slug, id)}?remove=1`, { method: "DELETE" });
 }
 
+export async function setIntegrationStatuses(slug: string, id: string, statusNames: import("@/lib/integrations/status-map").SeenStatus[]): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {
+  return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ statusNames }) });
+}
+
 export async function setIntegrationSending(slug: string, id: string, sendChanges: boolean): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {
   return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sendChanges }) });
 }

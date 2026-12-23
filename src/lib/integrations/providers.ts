@@ -42,6 +42,8 @@ export interface ProviderInfo {
   helpUrl: string | null;
   /** Changes made in Foundry can go back to it (§447). Its adapter has a `writer`. */
   writes: boolean;
+  /** Its statuses are only names (a list, a section, a column), so the team can say where each goes. */
+  namedStatuses?: boolean;
   /** What the picker calls it, where its own name doesn't say when to choose it. */
   offeredAs?: string;
   /** Its versions, milestones or projects become releases on the client's Plan (§448). */
@@ -121,6 +123,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://trello.com/power-ups/admin",
     writes: false,
+    namedStatuses: true,
     revoke: "revoke the token in your Trello account settings, under Applications",
   },
   {
@@ -135,6 +138,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["Open Asana's developer console.", "Under Personal access tokens, make a new token.", "Copy it here."],
     helpUrl: "https://app.asana.com/0/my-apps",
     writes: false,
+    namedStatuses: true,
     revoke: "delete the token in Asana's developer console",
   },
   {
@@ -149,6 +153,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["Open your ClickUp settings, then Apps.", "Under API Token, choose Generate (or Copy).", "Paste it here."],
     helpUrl: "https://app.clickup.com/settings/apps",
     writes: false,
+    namedStatuses: true,
     revoke: "regenerate the API token in your ClickUp settings, under Apps",
   },
   {
@@ -182,6 +187,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://www.notion.so/profile/integrations",
     writes: false,
+    namedStatuses: true,
     releases: true,
     revoke: "remove the integration from the database in Notion, or delete it",
   },
@@ -201,6 +207,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://airtable.com/create/tokens",
     writes: false,
+    namedStatuses: true,
     releases: true,
     // Free bases stop at 1,000 calls a month, and it can take several to read one table.
     every: 180,
@@ -218,6 +225,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["In monday.com, open your picture, then Developers.", "Open API token and choose Show.", "Copy it here."],
     helpUrl: "https://developer.monday.com/api-reference/docs/authentication",
     writes: false,
+    namedStatuses: true,
     releases: true,
     // The smaller plans stop at 200 calls a day.
     every: 30,
@@ -236,6 +244,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: [],
     helpUrl: null,
     writes: false,
+    namedStatuses: true,
     releases: true,
     revoke: "switch off the automation that sends to it",
   },
@@ -258,6 +267,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: null,
     writes: false,
+    namedStatuses: true,
     releases: true,
     revoke: "take the address down or change its key",
   },

@@ -17,7 +17,7 @@ const post = (key: string, path: string, body: unknown) => apiJson<unknown>("Not
 
 const words = (v: unknown): string | null => text(asArray(v).map((t) => text(prop(t, "plain_text"), 5000) ?? "").join(" "), 50_000);
 
-/** What a cell says, as text, a number, a date or yes and no. */
+/** What a cell says, as text, a number, a date or yes and no. Undefined for a kind we can't read (a relation). */
 export function notionValue(p: unknown): unknown {
   const type = text(prop(p, "type"), 50) ?? "";
   const v = prop(p, type);
@@ -48,7 +48,7 @@ export function notionValue(p: unknown): unknown {
     case "url":
       return v ?? null;
     default:
-      return null;
+      return undefined;
   }
 }
 

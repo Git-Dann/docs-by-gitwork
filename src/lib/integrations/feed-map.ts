@@ -43,6 +43,9 @@ function plain(v: unknown): unknown {
   return null;
 }
 
+/** Whether the row has a column for this at all, blank or not. An adapter gives undefined for one it can't read, which isn't the same as blank. */
+const hasColumn = (row: Record<string, unknown>, field: keyof typeof NAMES): boolean => Object.entries(row).some(([k, v]) => v !== undefined && (NAMES[field] as readonly string[]).includes(squash(k)));
+
 function reader(row: Record<string, unknown>): (field: keyof typeof NAMES) => unknown {
   const byName = new Map<string, unknown>();
   for (const [k, v] of Object.entries(row)) {
@@ -113,6 +116,7 @@ export function rowItem(row: Record<string, unknown>, facts?: RowFacts): Externa
   const key = text(facts ? prop(row, "key") : get("key"), 100);
   const status = text(get("status"), 200) ?? text(facts?.status, 200);
   const done = get("done");
+  const finished = done === true || YES.test(text(done, 20) ?? "");
   const release = text(get("release"), 300);
   return {
     id,
@@ -123,21 +127,22 @@ export function rowItem(row: Record<string, unknown>, facts?: RowFacts): Externa
       title,
       fallbackTitle: id,
       description: get("description"),
-      status: done === true || YES.test(text(done, 20) ?? "") ? "DONE" : statusFromName(status),
+      status: finished ? "DONE" : statusFromName(status),
       priority: priorityFromName(get("priority")),
       dueDate: day(get("due")) ?? facts?.due,
     }),
     parentId: facts ? null : text(get("parent"), 200),
-    // Only when something there has a release column with something in it: see releaseColumn.
-    ...(release ? { releaseId: releaseIdFromName(release), releaseName: release } : {}),
+    // A release column left blank says "in none"; no such column says nothing (withBlankReleases).
+    ...(release ? { releaseId: releaseIdFromName(release), releaseName: release } : hasColumn(row, "release") ? { releaseId: null } : {}),
     archived: facts?.archived ?? false,
+    finished,
     meta: { key, status, assignee: null },
   };
 }
 
 /**
- * Whether these rows say what each ships in at all. If any does, one that's blank is in no
- * release; if none does, the tool has no opinion and a card's release here is left alone.
+ * JSON and Airtable leave a blank out altogether. If any row here says what it ships in, one that
+ * doesn't is in no release; if none does, the tool has no opinion and ours is left alone.
  */
 export function withBlankReleases(items: ExternalItem[]): ExternalItem[] {
   return items.some((i) => i.releaseId) ? items.map((i) => (i.releaseId === undefined ? { ...i, releaseId: null } : i)) : items;
@@ -148,8 +153,7 @@ export function withBlankReleases(items: ExternalItem[]): ExternalItem[] {
  * and leaves the rest of it alone. No title is fine for one that's already here.
  */
 export function pushedItem(row: Record<string, unknown>): ExternalItem | null {
-  const names = new Set(Object.keys(row).map(squash));
-  const sent = (f: keyof typeof NAMES) => NAMES[f].some((n) => names.has(n));
+  const sent = (f: keyof typeof NAMES) => hasColumn(row, f);
   const get = reader(row);
   const title = text(get("title"), 500);
   const id = text(get("id"), 200) ?? (title ? idFromTitle(title) : null);
@@ -161,7 +165,6 @@ export function pushedItem(row: Record<string, unknown>): ExternalItem | null {
     key: text(get("key"), 100) ?? item.id,
     fields: Object.fromEntries(Object.entries(item.fields).filter(([f]) => keep[f])),
     parentId: text(get("parent"), 200),
-    ...(item.releaseId === undefined && sent("release") ? { releaseId: null } : {}),
   };
 }
 

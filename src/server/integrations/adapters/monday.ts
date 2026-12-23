@@ -27,6 +27,9 @@ async function query(key: string, q: string, variables: Record<string, unknown> 
   return prop(res, "data");
 }
 
+/** Links to other boards: their words aren't always given, so an empty one may not be. */
+const LINKED = ["board_relation", "mirror", "dependency"];
+
 /** "2026-12-01 - 2026-12-20" is due on the 20th; "2026-12-20 09:00" on the 20th too. */
 const lastDay = (v: unknown) => text(v, 100)?.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1) ?? null;
 
@@ -38,7 +41,7 @@ export function mondayItem(n: unknown): ExternalItem | null {
     const of = cells.filter((c) => types.includes(c.type));
     return of.length === 1 ? of[0].text : null;
   };
-  const row = Object.fromEntries(cells.map((c) => [c.name, ["date", "timeline"].includes(c.type) ? lastDay(c.text) : c.text]));
+  const row = Object.fromEntries(cells.map((c) => [c.name, ["date", "timeline"].includes(c.type) ? lastDay(c.text) : LINKED.includes(c.type) && !c.text ? undefined : c.text]));
   return rowItem(row, {
     id,
     title: prop(n, "name"),

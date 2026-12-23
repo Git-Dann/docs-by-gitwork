@@ -43,6 +43,17 @@ doesn't wait. The AI collector runs when you press **Read again**.
 3. It can give out a JSON or CSV address (a published sheet, an export link): **Data feed**.
 4. It's a document, a page or an email: **AI collector**.
 
+## Where statuses go (§448)
+
+Jira, Linear, GitHub and GitLab say which of their statuses mean started or finished. Trello lists,
+Asana sections, and the statuses in ClickUp, Notion, Airtable, monday.com, a feed or an automation
+are only names, so each is guessed from its words ("In progress" is Doing, "QA" is In review).
+
+One that isn't recognised goes in To do, and the connection says so. **Say where they go** lists
+every status it has seen; choose a column for each and Save. Everything is read again and the cards
+move, except any that somebody has moved in Foundry since. An address can't be read again, so there
+it applies to what's sent next. Something ticked off as done stays Done whatever list it's in.
+
 ## Releases and timelines (§448)
 
 What the tool plans by becomes the releases on the client's Plan, with its dates, and each card

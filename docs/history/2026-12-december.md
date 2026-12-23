@@ -9188,11 +9188,18 @@ The guide is [`docs/integrations.md`](../integrations.md).
 - **GitLab, Notion, Airtable, monday.com.** The last three share `rowItem` with feeds: columns are
   read by name, then by kind. `every` in `providers.ts` spaces out the two that limit calls.
   ⚠️ Notion's API version is pinned to 2025-09-03: from 2026-12-01 a query returns only titles.
+- **Where statuses go** (`src/lib/integrations/status-map.ts`, `namedStatuses` in `providers.ts`).
+  Trello lists, Notion statuses and the like are only names, guessed from their words. The run's
+  figures keep the names it has seen, the card says when one isn't recognised, and the team's
+  answers live in `config.statusNames`. Saving reads everything again. ⚠️ A new answer isn't the
+  client moving a card, so the engine doesn't let it win over one somebody has moved here.
+- **Blank isn't unreadable.** A row with an empty release column is in no release; one whose column
+  is a linked record or a relation says nothing, and the card's release is left alone.
 - **Every adapter** now goes through one test of nonsense replies and a refused key. It found that
   an unexpected reply crashed Jira's project list; fixed.
 - Schema: four enum values, `IntegrationConnection.pushKeyHash` and its index. Additive.
 
 Not built: a version's name and dates back to Jira (it needs the `manage:jira-project` scope, so
 every client would have to approve again), task start dates (a Foundry task has none), and a screen
-for matching columns. Tested against stand-ins shaped like each API's documentation, not live
+for matching columns (they're found by name). Tested against stand-ins shaped like each API's documentation, not live
 accounts.

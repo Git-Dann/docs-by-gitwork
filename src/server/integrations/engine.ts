@@ -32,6 +32,7 @@ import { prisma } from "@/lib/prisma";
 import { BoardMatcher, type BoardMatch } from "@/lib/integrations/board-match";
 import type { ExternalItem } from "@/lib/integrations/item";
 import { currentHolds, holdDifferences, isStuck, parseHolds, toSend, type Holds } from "@/lib/integrations/holds";
+import { mapStatus, noteStatus, parseSeen, parseStatusMap, statusKey, type SeenStatus } from "@/lib/integrations/status-map";
 import { mergeFields, type FieldMap, type FieldValue } from "@/lib/integrations/three-way";
 import { taskFields } from "@/lib/integrations/jira-map";
 import { providerInfo, type IntegrationProviderId } from "@/lib/integrations/providers";
@@ -58,7 +59,7 @@ export type SyncOutcome = { status: "synced"; stats: IntegrationSyncStats } | { 
 type RunStats = Required<IntegrationSyncStats>;
 
 export function emptyStats(): RunStats {
-  return { issues: 0, created: 0, matched: 0, updated: 0, toReview: 0, overwritten: 0, waitingToPush: 0, sent: 0, refused: 0, releases: 0, partial: false, failed: 0, failures: [], notes: [] };
+  return { issues: 0, created: 0, matched: 0, updated: 0, toReview: 0, overwritten: 0, waitingToPush: 0, sent: 0, refused: 0, releases: 0, partial: false, failed: 0, failures: [], notes: [], statuses: [] };
 }
 
 function yieldToEventLoop(): Promise<void> {
@@ -225,6 +226,8 @@ interface SyncContext extends BoardTarget {
   write: { writer: ProviderWriter; ctx: WriteContext } | null;
   /** The tool's releases couldn't be read this time, so an unknown one may only be missing for now. */
   releasesFailed: boolean;
+  /** Where the team has said this tool's statuses go, by name. */
+  placedStatuses: ReadonlyMap<string, unknown>;
   /** The item just synced is in one of those: come back for it. */
   unplaced: boolean;
   now: Date;
@@ -364,6 +367,13 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
   const external = item.fields;
   const local = await localFields(prisma, ctx.connectionId, task);
   const agreed = await releaseBase(ctx, object(link.base) as FieldMap | null, external, local);
+  const prevMeta = object(task.metadata) ?? {};
+  const key = metaKey(ctx.provider);
+  const before = object(prevMeta[key]) ?? {};
+  // Under the same status there as last time, and the team has since said where that goes: their
+  // answer isn't the client moving it, so it doesn't win over a card somebody has moved here.
+  const name = item.meta.status;
+  if (agreed.base && name && !item.finished && name === before.status && ctx.placedStatuses.has(statusKey(name)) && local.status !== agreed.base.status) agreed.base = { ...agreed.base, status: external.status ?? agreed.base.status };
   const merged = mergeFields({ base: agreed.base, local, external });
   const take = merged.decisions.filter((d) => d.action === "take-external");
   const holds = parseHolds(link.holds);
@@ -371,9 +381,6 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
   const lost = take.filter((d) => d.overwrittenLocal !== undefined && !(Object.hasOwn(holds, d.field) && holds[d.field].sent && holds[d.field].value === d.overwrittenLocal));
   if (!ctx.write) ctx.stats.waitingToPush += merged.decisions.filter((d) => d.action === "push-local").length;
 
-  const prevMeta = object(task.metadata) ?? {};
-  const key = metaKey(ctx.provider);
-  const before = object(prevMeta[key]) ?? {};
   // A pushed item says only what changed (§448); from anywhere else, what's missing is gone.
   const meta = ctx.provider === "PUSH" ? { ...before, ...Object.fromEntries(Object.entries(itemMeta(item)).filter(([, v]) => v !== null)) } : itemMeta(item);
   const metaChanged = Object.keys({ ...before, ...meta }).some((k) => (before[k] ?? null) !== ((meta as Prisma.JsonObject)[k] ?? null));
@@ -613,6 +620,7 @@ function syncContext(conn: Connection, source: WriteContext, stats: RunStats, no
     stats,
     write: conn.sendChanges && writer ? { writer, ctx: source } : null,
     releasesFailed: false,
+    placedStatuses: new Map(),
     unplaced: false,
     now,
   };
@@ -722,6 +730,11 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
     stats.partial = false;
     const items = opts.items ?? adapter.items(from);
 
+    // The names its statuses have (§448). Going over everything starts the list again.
+    const named = providerInfo(conn.provider).namedStatuses === true;
+    const chosen = parseStatusMap(named ? conn.config : null);
+    ctx.placedStatuses = chosen;
+    const seen = new Map<string, SeenStatus>(from.since || opts.items ? parseSeen(conn.lastSyncStats).map((s) => [statusKey(s.name), s]) : []);
     const epics: EpicChange[] = [];
     const parents: { child: string; parent: string }[] = [];
     let reached = null as Date | null;
@@ -732,12 +745,14 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
     const goBackFor = (at: Date | null) => {
       if (failedFrom !== true) failedFrom = !at ? true : !failedFrom || at < failedFrom ? at : failedFrom;
     };
-    for await (const item of items) {
+    for await (const given of items) {
       if (now() - startedAt.getTime() > SYNC_BUDGET_MS) {
         stats.partial = true;
         break;
       }
       stats.issues++;
+      if (named) noteStatus(seen, given);
+      const item = named ? mapStatus(given, chosen) : given;
       try {
         ctx.unplaced = false;
         const epic = await syncItem(ctx, item);
@@ -762,6 +777,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
     if (failedFrom === true) resumeFrom = conn.lastSyncedAt;
     else if (failedFrom && resumeFrom && failedFrom < resumeFrom) resumeFrom = failedFrom;
     if (sendingCutShort) stats.partial = true;
+    if (seen.size) stats.statuses = [...seen.values()];
     await prisma.integrationConnection.update({
       where: { id: connectionId },
       data: {

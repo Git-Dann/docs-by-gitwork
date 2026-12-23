@@ -2978,7 +2978,17 @@ const integrationPushSchema = z
   .object({ provider: z.literal("PUSH"), name: z.string().trim().max(120, "Keep the name under 120 characters.").optional(), connectionId: connectionRef.optional() })
   .strict();
 /** Two-way sync on or off, and adding one card to a tool (§447). */
-export const integrationSettingsSchema = z.object({ sendChanges: z.boolean() }).strict();
+export const integrationSettingsSchema = z.union([
+  z.object({ sendChanges: z.boolean() }).strict(),
+  // Where each of the tool's statuses goes (§448).
+  z
+    .object({
+      statusNames: z
+        .array(z.object({ name: z.string().trim().min(1).max(200), status: z.enum(["BACKLOG", "TODO", "DOING", "IN_REVIEW", "UI_DONE", "DONE"]) }).strict())
+        .max(60, "That's more statuses than a board can have."),
+    })
+    .strict(),
+]);
 export const integrationCardSchema = z.object({ connectionId: connectionRef }).strict();
 /** Set up the AI collector (§445). */
 export const integrationCollectorSchema = z

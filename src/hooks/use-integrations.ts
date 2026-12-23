@@ -13,9 +13,11 @@ import {
   getIntegrationReviews,
   removeClientIntegration,
   setIntegrationSending,
+  setIntegrationStatuses,
   syncClientIntegration,
   type AddIntegrationBody,
 } from "@/lib/api";
+import type { SeenStatus } from "@/lib/integrations/status-map";
 import type { ReviewDecision } from "@/types/integrations";
 
 export const integrationKeys = {
@@ -55,6 +57,10 @@ export function useSyncIntegration(slug: string) {
 
 export function useIntegrationSending(slug: string) {
   return useMutation({ mutationFn: (v: { id: string; sendChanges: boolean }) => setIntegrationSending(slug, v.id, v.sendChanges), onSuccess: useRefresh(slug, false) });
+}
+
+export function useIntegrationStatuses(slug: string) {
+  return useMutation({ mutationFn: (v: { id: string; statusNames: SeenStatus[] }) => setIntegrationStatuses(slug, v.id, v.statusNames), onSuccess: useRefresh(slug, false) });
 }
 
 /** What a card is linked to in the client's own tool (§447). */

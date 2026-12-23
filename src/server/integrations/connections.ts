@@ -17,7 +17,8 @@ import { Prisma } from "@prisma/client";
 import { publicLinkUrl } from "@/lib/public-links";
 import { loadPublicHost } from "@/server/public-links";
 import { prisma } from "@/lib/prisma";
-import { PROVIDERS, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { isPush, PROVIDERS, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { statusPlaces, type SeenStatus } from "@/lib/integrations/status-map";
 import { splitLinks } from "@/lib/integrations/collect";
 import { recordAuditEntry } from "@/server/audit-log";
 import { assertWithinRateLimit } from "@/server/rate-limit";
@@ -83,8 +84,14 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCou
     reviewCount,
     sendChanges: providerInfo(c.provider).writes ? c.sendChanges : null,
     ...stuck,
+    statuses: namedStatuses(c),
     createdAt: c.createdAt.toISOString(),
   };
+}
+
+function namedStatuses(c: ConnectionRow): IntegrationConnectionDTO["statuses"] {
+  const places = providerInfo(c.provider).namedStatuses ? statusPlaces(c.lastSyncStats, c.config) : [];
+  return places.length ? places : null;
 }
 
 /** Cards whose change the tool wouldn't take (§447). Only while changes are being sent. */
@@ -286,6 +293,26 @@ export async function setSendChanges(input: { workspaceId: string; clientId: str
   });
   await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.sending.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider, sendChanges: input.sendChanges } });
   return toDTO(row);
+}
+
+/**
+ * Where the tool's statuses go on the board (§448). Everything is read again with the new answers,
+ * so cards already here move too, unless somebody has moved them since.
+ */
+export async function setStatusNames(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string; statusNames: SeenStatus[] }): Promise<IntegrationConnectionDTO> {
+  const where = { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId };
+  const c = await prisma.integrationConnection.findFirst({ where });
+  if (!c) throw new IntegrationError("Connection not found.", 404);
+  if (!providerInfo(c.provider).namedStatuses) throw new IntegrationError(`${providerInfo(c.provider).label} says what its statuses mean, so there's nothing to choose.`, 409);
+  const config = c.config && typeof c.config === "object" && !Array.isArray(c.config) ? c.config : {};
+  // Not during a run: it has the old answers, and would then say it was up to date.
+  const saved = await prisma.integrationConnection.updateMany({
+    where: { ...where, OR: [{ syncLockedUntil: null }, { syncLockedUntil: { lt: new Date() } }] },
+    data: { config: { ...config, statusNames: input.statusNames.map(({ name, status }) => ({ name, status })) }, ...(isPush(c.provider) ? {} : { lastSyncedAt: null }) },
+  });
+  if (!saved.count) throw new IntegrationError("It's syncing right now. Try again in a minute.", 409);
+  await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.statuses.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider } });
+  return toDTO(await prisma.integrationConnection.findFirstOrThrow({ where }));
 }
 
 // ── The client's side: the connect link ─────────────────────────────────────────────────────────

@@ -31,7 +31,7 @@ import { prisma } from "@/lib/prisma";
 import { runConnectionSync } from "@/server/integrations/engine";
 import { decideReviews, listReviews } from "@/server/integrations/reviews";
 import { connectionForPush, receivePush } from "@/server/integrations/push";
-import { createPushAddress, removeConnection } from "@/server/integrations/connections";
+import { createPushAddress, removeConnection, setStatusNames } from "@/server/integrations/connections";
 
 const WS = ["iso-int-ws-a", "iso-int-ws-b"];
 const USER = "iso-int-user";
@@ -49,7 +49,7 @@ const item = (n: number, title: string): ExternalItem => ({
   meta: {},
   fields: { title, description: null, status: "TODO", priority: "MEDIUM", dueDate: null },
 });
-const connection = (id: string, provider: "LINEAR" | "AI" | "JIRA", sendChanges = false) =>
+const connection = (id: string, provider: "LINEAR" | "AI" | "JIRA" | "TRELLO", sendChanges = false) =>
   prisma.integrationConnection.create({ data: { id, workspaceId: WS[0], clientId: `${WS[0]}-c`, provider, status: "CONNECTED", scopeKey: id, sendChanges, createdById: USER } });
 const titles = async (ws: string) => (await prisma.task.findMany({ where: { workspaceId: ws }, orderBy: { orderKey: "asc" } })).map((t) => t.title);
 
@@ -149,6 +149,18 @@ describe("integrations on Postgres", () => {
     await prisma.workspace.update({ where: { id: WS[0] }, data: { suspendedAt: new Date() } });
     await expect(connectionForPush(key)).rejects.toMatchObject({ status: 403 });
     await prisma.workspace.update({ where: { id: WS[0] }, data: { suspendedAt: null } });
+  });
+
+  it("where statuses go is one client's answer, and waits for a run to finish (§448)", async () => {
+    const id = "iso-int-status";
+    await connection(id, "TRELLO");
+    const at = { clientId: `${WS[0]}-c`, connectionId: id, actorId: USER, statusNames: [{ name: "Cooking", status: "DOING" as const }] };
+    await expect(setStatusNames({ ...at, workspaceId: WS[1] })).rejects.toMatchObject({ status: 404 });
+    await prisma.integrationConnection.update({ where: { id }, data: { syncLockedUntil: new Date(Date.now() + 60_000) } });
+    await expect(setStatusNames({ ...at, workspaceId: WS[0] })).rejects.toMatchObject({ status: 409 });
+    await prisma.integrationConnection.update({ where: { id }, data: { syncLockedUntil: null, config: { kept: 1 }, lastSyncedAt: new Date() } });
+    await setStatusNames({ ...at, workspaceId: WS[0] });
+    expect(await prisma.integrationConnection.findUnique({ where: { id } })).toMatchObject({ lastSyncedAt: null, config: { kept: 1, statusNames: [{ name: "Cooking", status: "DOING" }] } });
   });
 
   it("removing a connection takes its links and reviews, and leaves the cards", async () => {

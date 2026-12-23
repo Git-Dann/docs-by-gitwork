@@ -44,7 +44,7 @@ const tablesOf = async (key: string, base: string) => asArray(prop(await get(key
 
 /** Linked records come as ids and people as objects: neither is a value a card can use. */
 function cell(v: unknown): unknown {
-  if (Array.isArray(v)) return v.filter((x) => typeof x === "string" && !/^rec[A-Za-z0-9]{14}$/.test(x)).join(", ") || null;
+  if (Array.isArray(v)) return v.filter((x) => typeof x === "string" && !/^rec[A-Za-z0-9]{14}$/.test(x)).join(", ") || undefined;
   return v;
 }
 

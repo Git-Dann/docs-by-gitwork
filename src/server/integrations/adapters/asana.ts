@@ -38,6 +38,7 @@ export function asanaItem(task: unknown, projectId: string): ExternalItem | null
     }),
     parentId: text(prop(prop(task, "parent"), "gid"), 100),
     archived: false,
+    finished: prop(task, "completed") === true,
     meta: { key: null, status: section, assignee: text(prop(prop(task, "assignee"), "name"), 200) },
   };
 }

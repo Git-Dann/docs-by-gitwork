@@ -2,6 +2,7 @@
 
 import type { CredentialField, IntegrationProviderId } from "@/lib/integrations/providers";
 import type { MatchCandidate } from "@/lib/integrations/board-match";
+import type { SeenStatus, StatusPlace } from "@/lib/integrations/status-map";
 
 export type { IntegrationProviderId };
 export type IntegrationStatusId = "PENDING" | "CONNECTED" | "NEEDS_RECONNECT" | "DISCONNECTED";
@@ -29,6 +30,8 @@ export interface IntegrationSyncStats {
   refused?: number;
   /** Releases made, matched or moved (§448). */
   releases?: number;
+  /** What the tool calls its statuses, where those are only names (§448). */
+  statuses?: SeenStatus[];
 }
 
 export interface IntegrationConnectionDTO {
@@ -52,6 +55,8 @@ export interface IntegrationConnectionDTO {
   /** Whether Foundry's changes go back to it; null when the tool can't be written to. */
   sendChanges: boolean | null;
   /** Cards with a change the tool wouldn't take: how many, and the first few. */
+  /** Where each of the tool's statuses goes; null when the tool says that itself, or none has been seen. */
+  statuses: StatusPlace[] | null;
   stuckCount: number;
   stuck: { taskId: string; key: string | null; title: string; reasons: string[] }[];
   createdAt: string;

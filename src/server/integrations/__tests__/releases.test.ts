@@ -36,10 +36,10 @@ vi.mock("@/server/integrations/adapters", () => {
       return h.releases;
     },
   };
-  return { ADAPTERS: { LINEAR: tool, AIRTABLE: tool, FEED: { oldestFirst: false, items }, PUSH: { oldestFirst: false, async *items() {} } } };
+  return { ADAPTERS: { LINEAR: tool, AIRTABLE: tool, TRELLO: tool, FEED: { oldestFirst: false, items }, PUSH: { oldestFirst: false, async *items() {} } } };
 });
 
-import { createPushAddress, disconnectConnection, listClientConnections } from "@/server/integrations/connections";
+import { createPushAddress, disconnectConnection, listClientConnections, setStatusNames } from "@/server/integrations/connections";
 import { runConnectionSync } from "@/server/integrations/engine";
 import { connectionForPush, receivePush } from "@/server/integrations/push";
 import { decideReviews, listReviews } from "@/server/integrations/reviews";
@@ -317,4 +317,57 @@ it("a tool that counts calls is asked less often, but not when it has just been 
   at("cut", { lastSyncStats: { partial: true } });
   at("other", { provider: "LINEAR" });
   expect(await runDueSyncs()).toMatchObject({ connections: 4, synced: 4 });
+});
+
+describe("where the tool's statuses go", () => {
+  const cooking = (id: string, over: Partial<ExternalItem> = {}) => item({ id, meta: { status: "Cooking" }, ...over });
+  const place = (status: "DOING" | "DONE") => setStatusNames({ workspaceId: "ws1", clientId: "c1", connectionId: "conn1", actorId: "u1", statusNames: [{ name: "Cooking", status }] });
+  const statuses = async () => (await listClientConnections("ws1", "c1"))[0].statuses;
+  beforeEach(() => void connect({ provider: "TRELLO" }));
+
+  it("asks about a name it doesn't know, then moves the cards and stops asking", async () => {
+    h.items = [cooking("a"), item({ id: "b", meta: { status: "Done" }, fields: { status: "DONE" } })];
+    await run();
+    expect(await statuses()).toEqual([{ name: "Cooking", status: "TODO", unsure: true }, { name: "Done", status: "DONE", unsure: false }]);
+    await place("DOING");
+    expect(T().connections[0].lastSyncedAt).toBeNull();
+    await run();
+    expect(T().tasks.map((t) => t.status)).toEqual(["DOING", "DONE"]);
+    expect((await statuses())?.some((s) => s.unsure)).toBe(false);
+    expect(T().comments).toHaveLength(0);
+  });
+
+  it("leaves a card somebody has moved here, until the client moves it", async () => {
+    h.items = [cooking("a")];
+    await run();
+    await edit(card().id as string, { status: "IN_REVIEW" });
+    await place("DOING");
+    await run();
+    expect(card().status).toBe("IN_REVIEW");
+    expect(T().comments).toHaveLength(0);
+    await run();
+    expect(card().status).toBe("IN_REVIEW");
+    h.items = [item({ id: "a", meta: { status: "Shipped" }, fields: { status: "DONE" } })];
+    await run();
+    expect(card().status).toBe("DONE");
+  });
+
+  it("remembers names between runs that see only some, and can't change mid-sync", async () => {
+    h.items = [cooking("a")];
+    await run();
+    h.items = [];
+    await run();
+    expect(await statuses()).toHaveLength(1);
+    T().connections[0].syncLockedUntil = new Date(Date.now() + 60_000);
+    await expect(place("DONE")).rejects.toMatchObject({ status: 409 });
+  });
+
+  it("isn't asked of a tool that says what its statuses mean, or for somebody else's connection", async () => {
+    T().connections[0].provider = "LINEAR";
+    h.items = [cooking("a")];
+    await run();
+    expect(await statuses()).toBeNull();
+    await expect(place("DONE")).rejects.toMatchObject({ status: 409 });
+    await expect(setStatusNames({ workspaceId: "ws2", clientId: "c1", connectionId: "conn1", actorId: "u1", statusNames: [] })).rejects.toMatchObject({ status: 404 });
+  });
 });
