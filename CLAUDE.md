@@ -1224,3 +1224,4 @@ be resolved by reading. Do not renumber either one.
 - **§439** — A task on the wiki Timeline's Gantt opens its card too
 - **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§440** — The public timeline share and RoundUp open a task's card too
+- **§443** — The Foundry OS phone sends its own transcript, and `GET today` feeds its home screen

@@ -9023,3 +9023,25 @@ which is the ordinary app. The path limit is about where a link can land, not wh
 The app clears the Safari view's cookies when someone signs out of it.
 
 New table, additive only. Spent codes are swept with the reset links (`privacy-retention`).
+
+---
+
+## §443 — The phone sends its own transcript, and gets a home screen's worth of the day
+
+Foundry OS now transcribes on the phone, so a recording no longer has to wait for the server's
+worker (still held for its capacity benchmark). Two additive routes under `/api/os/v1`, no schema
+change.
+
+- **`POST uploads/{id}/transcript`** (`submitPhoneTranscript`, `src/server/os/worker.ts`) takes the
+  same body as the worker's route and shares its write and analysis (`storeTranscript`). It is a
+  compare-and-set from QUEUED or FAILED, so the worker and the phone can't both win: a claimed or
+  finished upload is a 409 and stays as it is. FAILED is allowed on purpose: the phone's copy
+  rescues a recording the worker gave up on, and the old `summaryError` is cleared.
+- **No words is a 422, not NO_TRANSCRIPT.** The phone's model is English only, so silence from it
+  may just be another language. The worker decides.
+- **`GET today`** (`src/server/os/today.ts`): the caller's own events, dated tasks
+  (`listMyDueTasks`, the `getTaskAttention` scope) and open action items from their recordings.
+  A calendar that is connected but couldn't be read says `unavailable`, never an empty day.
+- `getCalendarEventsBetween` came out of `getTeamCalendarEvents`, which now calls it with the
+  month grid. The team calendar is unchanged.
+- Tests: `phone-transcript.test.ts`, `today.test.ts`.
