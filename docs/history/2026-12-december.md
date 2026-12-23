@@ -9332,3 +9332,12 @@ sends changes back: ten with Jira. Same promise, same tests.
 - "Working on it", monday.com's own default status, now reads as Doing. It was read as To do.
 - Notion's text is joined as it is: a word half in bold used to come across with a space in it.
 - Schema: nothing. Not tested on live accounts.
+
+## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
+
+The post already skipped bank holidays itself (§430), but worked out when people were back from
+weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 December "back Fri 1 Jan
+2027", and bank holidays counted as working days left. `formatAvailabilityDigest` now takes a
+day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
+leave of someone archived since is left out too: archiving keeps the leave on file, and the post
+went on naming them.
