@@ -14,6 +14,7 @@ import { analyseOsMeeting } from "@/server/os/analysis";
 import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { nameVoices } from "@/lib/speakers";
 import { flattenTranscript, mergeSpeakers, type SpeakerTurn, type WhisperSegment } from "@/server/os/transcript";
 
 export const OS_MAX_ATTEMPTS = 3;
@@ -151,6 +152,8 @@ export type TranscriptSubmission = {
   language?: string | null;
   segments: WhisperSegment[];
   turns: SpeakerTurn[];
+  /** Voices the person has already named on the phone (§452). */
+  names?: Record<string, string>;
 };
 
 export async function submitTranscript(uploadId: string, body: TranscriptSubmission, claimToken: string | null = null) {
@@ -182,7 +185,7 @@ export async function submitPhoneTranscript(actor: OsActor, uploadId: string, bo
 
 /** Writes the transcript only while the upload still matches `expect`, then runs the analysis. */
 async function storeTranscript(meetingId: string, body: TranscriptSubmission, expect: Prisma.OsUploadWhereInput, taken: string) {
-  const entries = mergeSpeakers(body.segments, body.turns);
+  const entries = nameVoices(mergeSpeakers(body.segments, body.turns), body.names ?? {});
   await prisma.$transaction(async (tx) => {
     // The upload first, as a compare-and-set.
     const done = await tx.osUpload.updateMany({ where: expect, data: { status: "COMPLETED", error: null } });

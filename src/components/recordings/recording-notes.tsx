@@ -3,8 +3,8 @@
 /** One recording's notes (§449): who can see it, summary, actions, decisions and the transcript. */
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowLeftIcon, ArrowPathIcon, ArrowUpRightIcon, ClipboardDocumentIcon, FolderIcon, LockClosedIcon, PencilSquareIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { useRef, useState } from "react";
+import { ArrowLeftIcon, ArrowPathIcon, ArrowUpRightIcon, ClipboardDocumentIcon, FolderIcon, LockClosedIcon, PencilSquareIcon, TrashIcon, UserIcon } from "@heroicons/react/24/outline";
 import { ActionProgress, ActionRow, DateTile, NoteCard, TranscriptView } from "@/components/clients/meetings/meeting-bits";
 import { Button } from "@/components/ui/button";
 import { SkeletonRows } from "@/components/ui/motion/skeleton";
@@ -15,8 +15,10 @@ import { formatDate } from "@/lib/format";
 import type { PersonInfo } from "@/lib/meeting-insights";
 import { clock, recordingState } from "@/lib/recordings";
 import type { FilingClient, RecordingDetail } from "@/types/recordings";
+import { AudioPlayer, type PlayerHandle } from "./audio-player";
 import { FileDialog } from "./file-dialog";
 import { DeleteDialog, RenameDialog } from "./manage-dialogs";
+import { SpeakersDialog } from "./speakers-dialog";
 
 /** The phone labels voices "Speaker 1"; there is no account to match one to. */
 const asSpeaker = (name: string): PersonInfo => ({ name, src: null, role: null, href: null, side: "unknown" });
@@ -51,9 +53,14 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
   const { success, error } = useToast();
   const tick = useRecordingAction(r.id);
   const retry = useRetrySummary(r.id);
-  const [dialog, setDialog] = useState<"file" | "rename" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"file" | "rename" | "delete" | "speakers" | null>(null);
   const state = recordingState(r.status, r.summaryError);
   const turns = (r.transcriptData ?? []).map((t) => ({ speaker: t.speaker, text: t.text, at: clock(t.startTime) }));
+  const player = useRef<PlayerHandle>(null);
+  const [heard, setHeard] = useState<number | null>(null);
+  const hasAudio = Boolean(r.osUpload && !r.osUpload.audioDeletedAt);
+  const lines = r.transcriptData ?? [];
+  const current = heard === null ? -1 : lines.findLastIndex((t) => t.startTime <= heard + 0.05);
   const decisions = r.decisions ?? [];
   const dates = r.analysis?.dates ?? [];
   const people = r.analysis?.people ?? [];
@@ -118,6 +125,8 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
           </span>
           <Button onClick={() => setDialog("file")}>{r.client ? "Change" : "File under a client"}</Button>
         </div>
+        {hasAudio ? <AudioPlayer ref={player} id={r.id} durationMs={r.durationMs} onTime={setHeard} /> : null}
+        {hasAudio && r.osUpload?.audioDeleteAfter ? <p className="mt-1.5 text-[11px] text-[var(--text-4)]">Foundry keeps the audio until {formatDate(r.osUpload.audioDeleteAfter)}. The notes stay.</p> : null}
         {state.detail ? (
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-[var(--text-2)]" role="status">
             <span className="flex min-w-0 flex-1 basis-60 items-start gap-2">
@@ -183,17 +192,24 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
           n={n("transcript")}
           label="Transcript"
           right={
-            <button type="button" onClick={() => void copyTranscript()} className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-3)] hover:text-[var(--accent)]">
-              <ClipboardDocumentIcon className="h-3.5 w-3.5" aria-hidden />
-              Copy
-            </button>
+            <span className="flex items-center gap-3">
+              <button type="button" onClick={() => setDialog("speakers")} className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-3)] hover:text-[var(--accent)]">
+                <UserIcon className="h-3.5 w-3.5" aria-hidden />
+                Name speakers
+              </button>
+              <button type="button" onClick={() => void copyTranscript()} className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-3)] hover:text-[var(--accent)]">
+                <ClipboardDocumentIcon className="h-3.5 w-3.5" aria-hidden />
+                Copy
+              </button>
+            </span>
           }
         >
-          <TranscriptView turns={turns} resolve={asSpeaker} />
+          <TranscriptView turns={turns} resolve={asSpeaker} playing={current} onPlay={hasAudio ? (i) => player.current?.playFrom(lines[i].startTime) : undefined} />
         </NoteCard>
       ) : null}
 
       {dialog === "file" ? <FileDialog recording={r} clients={clients} onClose={() => setDialog(null)} /> : null}
+      {dialog === "speakers" ? <SpeakersDialog recording={r} onClose={() => setDialog(null)} /> : null}
       {dialog === "rename" ? <RenameDialog recording={r} onClose={() => setDialog(null)} /> : null}
       {dialog === "delete" ? <DeleteDialog recording={r} onClose={() => setDialog(null)} onDeleted={onDeleted} /> : null}
     </div>

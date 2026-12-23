@@ -9270,3 +9270,23 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
   then, and an AI change is dropped if you edited the post while it was being written.
 - **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
   "Turn notes into a post".
+
+## §452 — Recordings: hear them on the web, and say who's speaking
+
+- **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces
+  of about a minute; this serves them as one WAV and answers a `Range` by reading only the pieces it
+  covers, so skipping about in an hour doesn't load the hour. Yours only (`ownOsMeetings`), like the
+  rest of §449: filing a recording under a client shares its notes, not its sound. 410 once the
+  30-day retention has taken the audio.
+- **The player** (`audio-player.tsx`) sits under the title. Each turn's time in the transcript plays
+  from there, and the turn being heard is picked out. `TranscriptView` takes `onPlay` for this;
+  Scribe's meetings don't pass it and look as they did.
+- **Names** (`src/lib/speakers.ts`, `src/server/os/speakers.ts`): each transcript line now keeps
+  `voice` (SPEAKER_00) beside the name shown for it, so a name can be changed or cleared, and two
+  voices can share one. Older lines have none and it is read back from "Speaker 1". No migration:
+  it's inside `transcriptData`.
+- ⚠️ Naming also rewrites the notes, but only where they say "Speaker 1". Once a voice has a name, a
+  second change leaves the prose alone: "Sam" in a sentence may be another Sam. No AI is called.
+- The phone can name them first and sends the names with its transcript (`names`), or PATCHes
+  `speakers` on the upload or meeting afterwards. A summary being written meanwhile gets the names too.
+- Naming doesn't touch client facts already taken from a filed recording.
