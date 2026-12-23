@@ -11,7 +11,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import { cleanPost } from "@/lib/social/clean";
+import { cleanPost, saidIn, strangersIn } from "@/lib/social/clean";
 import { fromPrice } from "@/lib/social/house";
 import { scene, writerCovers } from "@/lib/social/scenes";
 import { completeText, parseJsonObject, resolveAiConfig } from "@/server/ai-provider";
@@ -37,7 +37,7 @@ RULES FOR THE POST
 - 120 to 200 words. Short lines with blank lines between them. One idea. End with one easy, specific question, then a line with exactly 3 hashtags.
 - Sound like a person talking: contractions, plain words, no jargon. Address men and women alike.
 - British English. Plain text only: no markdown, no emoji. Arrows (→), ticks (✓) and numbers are fine for lists. Never use em dashes or en dashes.
-- Never say what other companies, agencies, suppliers or competitors do or don't do. Never name a company or person who isn't in the facts.
+- Never say what other companies, agencies, suppliers or competitors do or don't do. Never name a company, manufacturer, brand, product or person that isn't in the facts, even a well-known one: write "a manufacturer" or "a supplier" instead.
 - If a price in the facts says "from", say "from", in the image too. Never say or imply a whole team is in one country unless the facts do.
 - No links in the post. The link goes in "comment", written out in full. Never write a placeholder.
 - Don't sound like AI: no "game-changer", "in today's world", "let's dive in", "it's not just X, it's Y".
@@ -105,22 +105,38 @@ ${
 }
 Return only a JSON object: {"about":string (the subject, 1 to 4 words),"strength":string (1 to 4 words),"text":string,"comment":string,"art":{"kind":string,"brand":string,"tone":0|1|2,"head":string,"items":string[]}${input.carousel ? ',"pages":[{"head":string,"body":string}],"close":string' : ""}}`;
 
-  const raw = await completeText({
-    config: resolveAiConfig(ws),
-    system: SYSTEM,
-    user: prompt,
-    maxTokens: 3000,
-    usageContext: { module: "SOCIAL", workspaceId: user.workspaceId, userId: user.id, operation: "social.write" },
-  });
-  const post = cleanPost(parseJsonObject(raw), {
-    covers,
-    brands: ["house", ...profile.brands],
-    link: profile.link,
-    photo: photo?.id ?? null,
-    carousel: input.carousel,
-    price: home ? fromPrice : undefined,
-    clientNames: clients.map((c) => c.name),
-  });
+  const ask = async (extra: string) => {
+    const raw = await completeText({
+      config: resolveAiConfig(ws),
+      system: SYSTEM,
+      user: prompt + extra,
+      maxTokens: 3000,
+      usageContext: { module: "SOCIAL", workspaceId: user.workspaceId, userId: user.id, operation: "social.write" },
+    });
+    return cleanPost(parseJsonObject(raw), {
+      covers,
+      brands: ["house", ...profile.brands],
+      link: profile.link,
+      photo: photo?.id ?? null,
+      carousel: input.carousel,
+      price: home ? fromPrice : undefined,
+      clientNames: clients.map((c) => c.name),
+    });
+  };
+
+  const vouched = [owner.name, profile.role, profile.voice, ...profile.topics, profile.facts, input.brief, ...profile.brands].join("\n");
+  let post = await ask("");
   if (!post) throw Object.assign(new Error("That one didn't come out right. Try again."), { status: 502 });
+  let strangers = strangersIn(saidIn(post), vouched);
+  if (strangers.length) {
+    // Told the rule, it still named someone. Say which words, once, then leave it to the person.
+    const again = await ask(`\n\nDo not use these words anywhere, they are not in the facts: ${strangers.join(", ")}.`).catch(() => null);
+    const left = again ? strangersIn(saidIn(again), vouched) : strangers;
+    if (again && left.length < strangers.length) [post, strangers] = [again, left];
+  }
+  if (strangers.length) {
+    const note = `This mentions ${strangers.slice(0, 3).join(", ")}, which isn't in the facts. Check it before posting.`;
+    post = { ...post, check: post.check ? `${post.check} ${note}` : note };
+  }
   return post;
 }

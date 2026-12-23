@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { contrastRatio } from "@/lib/contrast";
 import { GITWORK_TONES, tonesFrom } from "../brand";
 import { carouselFrom, partsOfPost } from "../carousel";
-import { cleanPost, fillLink, namesIn, noDashes, type CleanOptions } from "../clean";
+import { cleanPost, fillLink, namesIn, noDashes, strangersIn, type CleanOptions } from "../clean";
 import { nextPostingDates } from "../dates";
 import { parseDrafts } from "../drafts";
 import { fromPrice, GITWORK_PROFILE } from "../house";
@@ -83,6 +83,13 @@ describe("what the writer returns is tidied, not trusted", () => {
     expect(namesIn("Ace went live", names)).toEqual(["Ace"]);
     const p = post({ kind: "say", brand: "house", tone: 0, head: "Beta Homes", items: [] }, {}, { clientNames: names })!;
     expect(p.check).toContain("Beta Homes");
+  });
+
+  it("spots a name nothing vouched for, and leaves ordinary capitals alone (§446)", () => {
+    const facts = "Acme Desk builds a claim from the job card. It works with your DMS.";
+    expect(strangersIn("\"Who's got the update on that Zephyr claim?\"\n\nThey rang Orbit's office.", facts)).toEqual(["Zephyr", "Orbit"]);
+    expect(strangersIn("Ask *Zephyr*, or the *Orbit* team, on day one", facts)).toEqual(["Zephyr", "Orbit"]);
+    expect(strangersIn("With Acme Desk it's done by Monday, and I mean it. Your DMS stays.\n\n#Trade #Zephyr", facts)).toEqual([]);
   });
 
   it("never shows a from price as a flat one", () => {
