@@ -20,6 +20,20 @@ updates:
       # Major versions are planned upgrades, not weekly chores.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Held back on purpose (src/server/system/held-back.ts). A 0.x "minor" is a
+      # breaking change: three 0.187 breaks vanta, web-tree-sitter 0.27 can't load
+      # tree-sitter-wasms 0.1.13's grammars. React stays on 19.2.x until Next 16.
+      - dependency-name: "three"
+      - dependency-name: "web-tree-sitter"
+      - dependency-name: "tree-sitter-wasms"
+      - dependency-name: "react"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: github-actions
     directory: /

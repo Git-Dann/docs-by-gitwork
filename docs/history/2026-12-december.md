@@ -8686,6 +8686,70 @@ when they connect, so a name whose DNS changes in between could still reach a pr
 Closing that means connecting to the checked address itself, which is a larger change to both
 libraries' setup.
 
+## §431 — `/api/me`: the iOS app reads who you are with its own token
+
+**Why.** The iOS app is being rebuilt from the ground up on iOS 27. Its Home tab draws each
+person's dashboard, and it needs what the web's `/api/account` already returns: role and its
+name in this business, live permissions, the products switched on, the dashboard. But
+`/api/account` reads the browser session (`auth()`), so the app's mobile token was refused there.
+
+**What changed.**
+
+- `GET /api/me` resolves the caller with `requireAuthedUser(request)`, so it takes the mobile
+  token (and a browser session), and runs the workspace gate like every other route (§368).
+  It returns the profile below, plus the business's identity for the app's tint and logo
+  (`workspaceIdentity`: name, product name, accent colour, logos), and `home`: the dashboard to
+  draw, already resolved.
+- The profile both routes return is built once, in `src/server/account-profile.ts`
+  (`accountProfile`), so the web's settings and the app can't drift apart. `/api/account`
+  spreads it, and keeps what is only the web's: syncing the Google name, billing, and the
+  one-time member tour.
+- `resolvedHomeLayout` (`src/lib/hq-layout.ts`) is the dashboard the app draws: the role's
+  layout (or Foundry's default for that kind of role), the person's own arrangement over it,
+  then only the blocks their permissions show. Pure, and tested with the same cases as HQ.
+- **No billing in `/api/me`.** The app never shows plans or prices (App Store rule 3.1.1), so
+  the route doesn't send them. `src/__tests__/api-me-route.test.ts` fails if the route or the
+  shared profile mentions billing, a plan, Stripe or checkout, if `/api/me` reads `auth()`
+  instead of the token, or if either route stops using `accountProfile`. Checked: it fails
+  with a billing field put back.
+
+**Not changed.** Nothing the web shows. The existing source tests for the dashboard fields
+(`hq-layout.test.ts`) now look for them in the shared profile.
+
+## §432 — A proposal Dispatch makes can be changed before it's confirmed
+
+The iOS app (rewrite, Dec 2026) shows a task Dispatch proposes as a short card: the task, whether
+the client will see it, Cancel and Create Task. Create Task opens a sheet with the title, owner
+and due date filled in, and the person can change them before the task is made. Until now the
+confirm call carried only `{decision}`, so anything changed in that sheet would have been lost.
+
+`POST /api/dispatch/actions/[id]` now takes an optional `edits` on confirm:
+
+```json
+{ "decision": "confirm",
+  "edits": { "tasks": [{ "title": "…", "dueDate": "2027-01-05", "assignToMe": true }] } }
+{ "decision": "confirm",
+  "edits": { "title": "…", "dueDate": null, "status": "IN_PROGRESS" } }
+```
+
+- **Which actions.** `create_tasks` and `create_subtasks` take `tasks`, one entry per proposed task
+  in the same order (a list of another length is refused). `update_task` takes `title`, `dueDate`
+  (`null` clears it) and `status`. Any other kind with edits is a 400 "This can't be edited".
+- **Nothing the proposal couldn't do.** There is no field for an assignee: `assignToMe` makes a new
+  task the asker's or nobody's, the rule Dispatch's own proposals follow, and the executor checks
+  it again. An edited update still goes through `mayChangeTask` when it runs.
+- **Checked first.** Edits are validated before the proposal is claimed, so a bad edit leaves it
+  pending and the person can try again. Cancelling ignores them.
+- **The record matches.** An edited proposal's stored `payload` is replaced with what was actually
+  done.
+
+The merge is pure, in `src/lib/dispatch/action-edits.ts`, with its tests beside it; the executor's
+tests (`decide-action.test.ts`) cover edits applied, a bad edit leaving the proposal pending,
+cancel ignoring edits, and an edited update still refused on someone else's task. Proved by
+letting `assignToMe` add a second person: three tests failed.
+
+§430 and §431 are used by open PRs #1176 and #1177.
+
 ## §433 — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
 
 Dan asked for a task on the Timeline to open on click, showing the task's title, who's on it and
@@ -8839,6 +8903,31 @@ for small fixes), the Prisma migrate stage, the knowledge-search GIN/HNSW indexe
 Care webhook token (both need SQL applied by hand), the Stripe
 `checkout.session.async_payment_succeeded` webhook event, and the decisions listed in §430.
 
+## §436 — Every MCP tool asserts authority, reaches a gate the test has read, or says why it needs none
+
+§435 made the API route guard read what it trusts. The MCP tools had no guard as a whole: the
+scope tests (`mcp-tools-scope`, `document-tools-scope`, `pulse-tools-scope` and the per-module
+tests) run named handlers on mocks, and `tool-catalog-parity` greps about a dozen writers for
+`assertCan(`. A new tool that handed the caller to a function that only scoped by workspace
+passed all of them.
+
+`src/server/mcp/__tests__/mcp-tool-authorization.test.ts` splits every tool out of
+`src/server/mcp/*.ts` (276) and fails one that neither asserts authority itself nor calls an
+entry on `GATED_CALLEES` (35 functions, keyed `name@file`, with the call resolved to that file:
+defined there, imported, or handed in from `handler.ts`). A second test reads each listed
+function's own source and fails unless it asserts authority or calls another listed gate; a
+third fails on entries nothing reaches. `isExternalRole` only counts as a gate in the form
+`if (isExternalRole(user.role)`, because `actorFor` uses it to label a change, not to refuse one.
+Two tools have verdicts: `list_studio_options` (a fixed catalogue) and
+`delete_dispatch_conversation` (the caller's own chat, as its REST route).
+
+No tool needed fixing. The workspace gate (§368) was confirmed on every way into the tools:
+`/api/mcp`, Dispatch's tool loop and confirmed actions, and the Foundry OS phone.
+
+**For Dan:** the wiki's own `GET .../wiki/costs`, `/comparisons`, `/estimates` and `/insights`
+routes need Manage clients, but the whole-wiki route serves the same sections to anyone who can
+see the client. Whether to tighten the whole-wiki route is a product call.
+
 ## §437 — Production, CI and the engines move to Node 26 together, and the component tests run on it
 
 Dependabot's #1184 moved the Docker image to `node:26-alpine`, but CI ran on Node 22, so the
@@ -8851,3 +8940,24 @@ empty getter shadowing jsdom's, which failed 19 component tests on Node 26 with 
 properties of undefined (reading 'clear')". `vitest.config.ts` passes
 `--no-experimental-webstorage`, which Node 22 also accepts, so jsdom's storage is used again.
 Rollback, if production misbehaves on 26: Actions → VPS ops → `rollback`, then revert this.
+
+## §438 — The content security policy reports what it would block, and scripts are narrowed to what the app loads
+
+§435 added a `Content-Security-Policy-Report-Only` header but gave it nowhere to report, so the
+only way to learn what it would block was to open the browser console on each page. Browsers now
+post violations to `/api/csp-report` (`report-uri`, plus the Reporting API's `report-to csp` and a
+`Reporting-Endpoints` header). The route stores nothing and reads no workspace data: each
+violation becomes one log line, `docker logs foundry | grep csp-violation`, holding only the
+directive, the blocked origin (or `inline` / `eval` / `data`) and the page's path, with any
+segment of 20+ characters collapsed to `:id` so a share token never lands in a log. At most 20
+violations are read from one post, and each address gets 30 posts a minute, counted in memory
+(`src/lib/csp-report.ts`). It is in `PUBLIC_API_PATHS`, since browsers send reports with no
+credentials, and has a verdict in the route guard test.
+
+`script-src` is narrowed to what the app's code loads: itself, Next's inline bootstrap, and
+Cloudflare Turnstile (`challenges.cloudflare.com`, for the public scanner and sign-up). `eval` is
+gone; a report will show if anything still needs it. Pictures, frames, fonts, styles and
+connections stay broad: clients' logos, embeds and brand fonts come from hosts the code can't
+list, so those wait for the reports. **To enforce it:** after a week or two of normal use, read
+the log, narrow each directive to the hosts it shows, then rename the header to
+`Content-Security-Policy`.

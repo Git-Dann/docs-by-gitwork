@@ -7,9 +7,6 @@
  * update. Avatar URL is the one piece of identity the user can override locally.
  */
 
-import { normalizePersonalLayout, normalizeRoleDashboards } from "@/lib/hq-layout";
-import { dashboardForRole } from "@/server/role-dashboards";
-import { memberRoleLabel, normalizeRoleSettings } from "@/lib/roles";
 import { tidyPersonName } from "@/lib/person-name";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -19,11 +16,10 @@ import { prisma } from "@/lib/prisma";
 import { splitAvatarInput } from "@/lib/avatar";
 import { findHomeMembership } from "@/server/auth/home-membership";
 import { isPasswordLoginAllowed, isSuperAdmin } from "@/types/auth";
-import { resolveWorkspaceModules } from "@/lib/workspace-modules";
-import { isPlatformAdminUserId } from "@/server/platform/admin";
 import { billingBannerFor } from "@/server/billing/workspace-billing";
 import { showsBilling } from "@/lib/billing-rules";
 import { showMemberTour } from "@/lib/welcome";
+import { accountProfile } from "@/server/account-profile";
 
 export const dynamic = "force-dynamic";
 
@@ -79,18 +75,6 @@ export async function GET() {
 
     // The workspace this session is signed in to (src/server/auth/home-membership.ts).
     const membership = await findHomeMembership(mutableUser.id, session.user.workspaceId ?? null);
-    const workspace = membership
-      ? await prisma.workspace.findUnique({
-          where: { id: membership.workspaceId },
-          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, disabledModules: true, onboardingRequired: true, roleSettings: true, hrCoversEveryone: true, roleDashboards: true },
-        })
-      : null;
-
-    // Their own HQ dashboard (§382). Read here rather than in findHomeMembership, which every
-    // request runs and which has no use for it.
-    const ownDashboard = membership
-      ? await prisma.workspaceMember.findUnique({ where: { id: membership.id }, select: { dashboardLayout: true } })
-      : null;
 
     // Keep DB name in sync with the live Google profile name. We only update when something
     // changed — most reads are no-ops.
@@ -108,6 +92,14 @@ export async function GET() {
       mutableUser.name = sessionName;
     }
 
+    // Everything the app's /api/me shares (src/server/account-profile.ts).
+    const { profile: profileFields, onboardingRequired } = await accountProfile({
+      userId: mutableUser.id,
+      membership,
+      fallbackRole: session.user.role ?? "STAFF",
+      fallbackPermissions: session.user.permissions ?? [],
+    });
+
     return apiOk({
       account: {
         id: mutableUser.id,
@@ -115,35 +107,7 @@ export async function GET() {
         name: mutableUser.name ?? "",
         avatarUrl: mutableUser.avatarUrl ?? "",
         avatarPosition: mutableUser.avatarPosition ?? "",
-        role: membership?.role ?? (session.user.role ?? "STAFF"),
-        // What this person's role is called in their business (§379): their own role's name,
-        // or a built-in role's, renamed or not.
-        roleLabel: memberRoleLabel(
-          normalizeRoleSettings(workspace?.roleSettings),
-          membership?.role ?? (session.user.role ?? "STAFF"),
-          membership?.customRole ?? null,
-        ),
-        permissions:
-          (membership?.permissions as string[] | null) ?? session.user.permissions ?? [],
-        // Who HR looks after (§380): false = employees and directors, true = everyone.
-        hrCoversEveryone: workspace?.hrCoversEveryone === true,
-        // Their role's HQ dashboard (§381), or null for Foundry's default for their kind of role.
-        dashboard: dashboardForRole(
-          normalizeRoleDashboards(workspace?.roleDashboards),
-          membership?.role ?? (session.user.role ?? "STAFF"),
-          membership?.customRole ?? null,
-        ),
-        // Their own arrangement of it (§382), or null to use the role's as it is.
-        myDashboard: normalizePersonalLayout(ownDashboard?.dashboardLayout),
-        showDevRates: workspace?.showDevRates ?? false,
-        docsBackupEnabled: workspace?.docsBackupEnabled ?? false,
-        // Read live, not from the session, so the sidebar follows a Platform-console
-        // change on the next fetch rather than the next token refresh.
-        workspaceModules: resolveWorkspaceModules(workspace),
-        // Which business this is, so the account page knows whether a password applies here.
-        workspaceSlug: membership?.workspace.slug ?? null,
-        // Gitwork's platform operators see the Platform console (src/server/platform/admin.ts).
-        isPlatformAdmin: await isPlatformAdminUserId(mutableUser.id),
+        ...profileFields,
         // The billing banner (§272), web only: this GET reads the browser session. Null for a
         // complimentary workspace (Gitwork, and every one made before billing) and while
         // billing is off. canManageBilling decides whether it links to Settings → Billing.
@@ -152,7 +116,7 @@ export async function GET() {
         // HQ's one-time "What you can see" panel (§274): people who joined a new business. Never
         // Gitwork, never a workspace that existed before onboarding.
         memberTour: showMemberTour(
-          membership && workspace ? { slug: membership.workspace.slug, onboardingRequired: workspace.onboardingRequired } : null,
+          membership ? { slug: membership.workspace.slug, onboardingRequired } : null,
           membership?.role,
         ),
       },

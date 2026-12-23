@@ -494,6 +494,8 @@ const VERDICTS: Record<string, string> = {
     "Serves a client's brand web-font as same-origin CSS (woff2 inlined) so Studio exports embed the real typeface. It requireAuthedUser()s (Studio is internal) but authorises nothing further — it reads no workspace row, only public Google-font bytes, and is SSRF-guarded: the family name is a letters/digits/space allow-list and it only ever fetches fonts.googleapis.com + fonts.gstatic.com.",
   "GET studio/image-proxy/route.ts":
     "Streams a client's remote brand logo back same-origin so html-to-image can composite it into an export without tainting the canvas. requireAuthedUser()d; authorises nothing further and reads no workspace row. The fetch goes through the shared SSRF guard (fetchScannableUrl) with a size cap; raster bytes are magic-byte sniffed and SVG is sanitised (script/onEvent/foreignObject/javascript: stripped), so only a real public image comes back.",
+  "POST csp-report/route.ts":
+    "Where browsers post Content-Security-Policy violation reports (§438). A browser sends them with no credentials, so nothing could be checked; it reads no workspace data, writes nothing but one trimmed log line, and limits each address in memory.",
   "POST monitor-probe/route.ts":
     "The second check location (§107). Authorised by MONITOR_PROBE_SECRET, not a session — it 404s without the secret and reads no database at all.",
   "GET study/personas/route.ts":
@@ -524,6 +526,10 @@ const VERDICTS: Record<string, string> = {
   // --- The caller travels inside a scope object. ---
   "POST dispatch/chat/route.ts":
     "runTurn is handed the scope openScope built from the signed-in caller after assertAssistantAvailable, and every tool it runs re-checks assertClientInScope against scope.user, so the caller is carried even though the argument isn't named user.",
+
+  // --- The caller's own account, for the iOS app (§431). ---
+  "GET me/route.ts":
+    "The signed-in person's own profile and their own business's public identity (name, colour, logos), every read keyed on user.id, their own membership and user.workspaceId from requireAuthedUser. It takes no id from the request, so the only person it can describe is the one asking.",
 
   // --- Billing (§272): the caller and the authority both live one call down. ---
   "GET billing/route.ts":
