@@ -178,7 +178,7 @@ export async function triggerMonitorScan(monitorId: string): Promise<void> {
     select: { id: true },
   });
   if (!live) return;
-  // Claim the run (§434). GitHub redelivers a webhook it thinks failed, a burst of pushes sends
+  // Claim the run (§435). GitHub redelivers a webhook it thinks failed, a burst of pushes sends
   // one each, and the hourly cron can land at the same moment: each started a full scan, with its
   // AI spend and alert evaluation, on the same commit. A conditional stamp lets one caller in per
   // window, so two at once can't both pass. A later push after the window scans as before.

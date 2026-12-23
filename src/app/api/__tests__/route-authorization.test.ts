@@ -2,7 +2,7 @@
  * Every API handler is accounted for: it asserts authority itself, or it hands the caller to
  * a server function on GATED_CALLEES, or it is listed below with the reason it needs neither.
  *
- * ⚠️ "Hands the caller on" is no longer enough by itself (§434). The rule used to be "resolves
+ * ⚠️ "Hands the caller on" is no longer enough by itself (§435). The rule used to be "resolves
  * the caller and passes it to some server function", which counted the hand-off and never looked
  * at whether the function checked anything: 226 handlers passed that way, and ~20 of them reached
  * a function that only scoped to the workspace. Now the function has to be on GATED_CALLEES, the
@@ -547,7 +547,7 @@ const VERDICTS: Record<string, string> = {
   "GET codeclear/tech-stacks/route.ts":
     "A global technology-name catalogue (React, Swift). No workspaceId on the model, no customer data in it, and the POST beside it is Admin-gated.",
 
-  // --- The caller's own rows, and nobody else's (§434). ---
+  // --- The caller's own rows, and nobody else's (§435). ---
   // ⚠️ These need no permission because every query is keyed on the caller's own id (or their
   // own membership), so the only person they can reach is the one asking. A handler that ever
   // takes another person's id from the request does not belong here.
@@ -673,7 +673,7 @@ const VERDICTS: Record<string, string> = {
     "The caller's own support-view session (§420): the cookie is HMAC-signed for user.id, resolveSupportView checks the grant is live, and the handlers only record or end that one session. A forged or someone else's token resolves to nothing.",
   ),
 
-  // --- Any member may read their own workspace's own settings (§434). ---
+  // --- Any member may read their own workspace's own settings (§435). ---
   "GET guidelines/route.ts":
     "The workspace's brand-guideline overrides, which /guidelines renders for every member. Scoped to user.workspaceId; the PUT beside it is Admin-gated by setGuidelineOverrides.",
   "GET backstage/availability-settings/route.ts":
@@ -705,7 +705,7 @@ describe("every API handler is accounted for", () => {
       if (fam && fam.proof.test(h.body)) continue;
       // ⚠️ Handing the caller on counts only when it is handed to a function that is known to
       // check it. "Some server function got the user" was the old rule, and it waved through
-      // ~20 handlers whose function only scoped to the workspace (§434).
+      // ~20 handlers whose function only scoped to the workspace (§435).
       const bare = unscopedCalls(h.body);
       if (IDENTITY.test(h.body) && bare.length === 0 && gatedCallsOf(h).length > 0) continue;
       const why = IDENTITY.test(h.body)

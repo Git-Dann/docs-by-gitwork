@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    // The role is read from the database, not the session token (§434): a demoted Admin's
+    // The role is read from the database, not the session token (§435): a demoted Admin's
     // token still says ADMIN until it is re-minted, which is §88's defect.
     const user = await requireAuthedUser(request);
     assertAtLeastAdmin(user);

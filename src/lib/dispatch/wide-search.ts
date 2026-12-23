@@ -54,7 +54,7 @@ function b64url(data: string): string {
 /**
  * HTML mail to readable text: drop style/script, keep line breaks, decode the entities. Tags come out
  * with `stripTags` (repeated, so a split tag can't survive) and entities are decoded in ONE pass by
- * `decodeEntities` (§434): decoding `&amp;` first and then `&lt;` turned `&amp;lt;` into `<`.
+ * `decodeEntities` (§435): decoding `&amp;` first and then `&lt;` turned `&amp;lt;` into `<`.
  */
 export function htmlToText(html: string): string {
   const text = stripTags(

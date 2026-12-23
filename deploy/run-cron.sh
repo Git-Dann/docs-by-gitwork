@@ -25,7 +25,7 @@ if [ -n "$query" ] && ! [[ "$query" =~ ^[a-z]+=[a-z0-9-]+$ ]]; then
   exit 2
 fi
 
-# Rotate the shared cron log (§434). Every crontab line appends to it and nothing trimmed it,
+# Rotate the shared cron log (§435). Every crontab line appends to it and nothing trimmed it,
 # so at ~20 jobs a minute it grew without limit on the database's disk. Past 20 MB it moves to
 # .1 (the previous .1 is dropped), so the logs never hold more than ~40 MB. A run already
 # writing keeps its line in .1; the next run starts the new file. Best effort: a failed move

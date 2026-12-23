@@ -43,7 +43,7 @@ async function readCapped(res: Response): Promise<Buffer> {
 }
 
 // Repeated until nothing changes, so a removal can't splice a new `<script>` together, and end
-// tags are matched as browsers read them (`</script >`, `</script foo>`) (§434). Still defence in
+// tags are matched as browsers read them (`</script >`, `</script foo>`) (§435). Still defence in
 // depth only: the CSP above is what stops script.
 function sanitizeSvg(svg: string): string {
   let out = svg;

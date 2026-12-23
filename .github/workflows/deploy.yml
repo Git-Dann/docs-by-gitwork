@@ -1,7 +1,7 @@
 name: Build, Push & Deploy
 
 on:
-  # A deploy waits for the Checks workflow to pass on the commit it ships (§434). It used to run on
+  # A deploy waits for the Checks workflow to pass on the commit it ships (§435). It used to run on
   # every push to main in parallel with Checks, so a commit whose tests failed was already live
   # by the time they did. workflow_run fires once Checks ends; the job `if:` below ships only a
   # successful run from a push to main. workflow_dispatch stays as the way to redeploy by hand

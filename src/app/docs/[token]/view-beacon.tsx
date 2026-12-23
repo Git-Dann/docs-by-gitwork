@@ -40,7 +40,7 @@ function uuid(): string {
   } catch {
     /* fall through */
   }
-  // randomUUID needs a secure context; getRandomValues does not. Never Math.random (§434).
+  // randomUUID needs a secure context; getRandomValues does not. Never Math.random (§435).
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");

@@ -103,7 +103,7 @@ export interface DraftTaskContext {
 }
 
 const clip = (s: string | null | undefined, n: number) => {
-  // White space ending in a line break becomes that line break: `/\s+\n/g`, in one pass (§434).
+  // White space ending in a line break becomes that line break: `/\s+\n/g`, in one pass (§435).
   const t = (s ?? "")
     .replace(/\s+/g, (run) => {
       const nl = run.lastIndexOf("\n");

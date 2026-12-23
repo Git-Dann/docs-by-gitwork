@@ -2966,7 +2966,7 @@ function formatSlackText(text: string): string {
       .replace(/<!channel>/g, "@channel")
       .replace(/<!here>/g, "@here")
       .replace(/<!everyone>/g, "@everyone")
-      // HTML entities, `&amp;` last so `&amp;lt;` stays the text `&lt;` (§434)
+      // HTML entities, `&amp;` last so `&amp;lt;` stays the text `&lt;` (§435)
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, '"')

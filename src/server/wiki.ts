@@ -1279,7 +1279,7 @@ async function buildDTO(
   },
   /**
    * `board: false` is the light copy withLiteParts sends: the Board is loaded as a skeleton that
-   * `liteBoard` summarises exactly as it would the full Board (§434). Only pass it where the DTO
+   * `liteBoard` summarises exactly as it would the full Board (§435). Only pass it where the DTO
    * then goes through withLiteParts with the same option.
    */
   opts?: { includeUsers?: boolean; code?: boolean; board?: boolean },
@@ -3910,7 +3910,7 @@ export async function resolvePublicWiki(
     include,
   });
   // `code` only stops the file contents being read, and `board` only loads the Board as a skeleton,
-  // when withLiteParts would blank or summarise them anyway (§430, §434).
+  // when withLiteParts would blank or summarise them anyway (§430, §435).
   const dtoOpts = { code: opts.code, board: opts.board };
   if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole, dtoOpts)), token)), onlySection: null };
 

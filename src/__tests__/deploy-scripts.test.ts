@@ -204,7 +204,7 @@ describe("run-cron.sh", () => {
     expect(run(RUN_CRON, ["../../etc"], cronEnv(env)).status).toBe(2);
   });
 
-  it("rotates the shared log past 20 MB, and leaves a small one alone (§434)", () => {
+  it("rotates the shared log past 20 MB, and leaves a small one alone (§435)", () => {
     const env = join(dir, ".env");
     writeFileSync(env, "CRON_SECRET=x\n");
     const log = join(dir, "cron.log");

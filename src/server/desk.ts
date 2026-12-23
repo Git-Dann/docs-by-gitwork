@@ -494,7 +494,7 @@ function formatSlackText(text: string, names: Map<string, string>): string {
   t = t.replace(/<!subteam\^[A-Z0-9]+(?:\|([^>]+))?>/g, (_m, label: string) => label || "@group");
   t = t.replace(/<!(here|channel|everyone)>/g, (_m, k: string) => "@" + k);
   t = t.replace(/<((?:https?|mailto):[^>|]+)(?:\|([^>]+))?>/g, (_m, url: string, label: string) => label || url);
-  // `&amp;` last, so a typed `&lt;` (sent as `&amp;lt;`) stays `&lt;` (§434).
+  // `&amp;` last, so a typed `&lt;` (sent as `&amp;lt;`) stays `&lt;` (§435).
   t = t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return t;
 }

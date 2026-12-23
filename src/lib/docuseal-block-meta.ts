@@ -100,7 +100,7 @@ export function getDocusealBlocksMeta(
 
 /**
  * A placeholder signatory address at example.com (or a subdomain of it), which DocuSeal can't
- * send to. Matched on the domain after the `@` (§434): the old `email.includes("example.com")`
+ * send to. Matched on the domain after the `@` (§435): the old `email.includes("example.com")`
  * also caught real people at `myexample.com` or `example.company.co`, swapping their address
  * for the sender's or refusing to send.
  */

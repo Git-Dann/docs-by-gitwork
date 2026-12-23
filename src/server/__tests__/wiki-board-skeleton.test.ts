@@ -1,6 +1,6 @@
 /**
  * The wiki's light load sends only the Board's summary (`board: false` → `liteBoard`), and builds
- * it from `loadWikiBoardSkeleton` instead of the full `loadWikiBoard` (§434). The summary must be
+ * it from `loadWikiBoardSkeleton` instead of the full `loadWikiBoard` (§435). The summary must be
  * exactly what the full Board would have given: the team's copy, the client's copy
  * (`forPublicBoard`), with dev tasks shown or hidden, and a link scoped to another section.
  */
@@ -123,7 +123,7 @@ beforeEach(() => {
   db.touched = new Set();
 });
 
-describe("the Board's summary from the skeleton (§434)", () => {
+describe("the Board's summary from the skeleton (§435)", () => {
   for (const showAll of [false, true]) {
     it(`matches the full Board's, team and client copies, dev tasks ${showAll ? "shown" : "hidden"}`, async () => {
       db.wiki.boardShowAllTasks = showAll;

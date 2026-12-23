@@ -20,7 +20,7 @@ export function accessPassword(): string {
 
 /**
  * Opaque cookie value derived from the password — can't be forged without it. An HMAC keyed by the
- * server's AUTH_SECRET (§434): a bare sha256 of the password let anyone holding the cookie test
+ * server's AUTH_SECRET (§435): a bare sha256 of the password let anyone holding the cookie test
  * password guesses offline at hash speed. Changing it signs earlier cookies out once; the
  * password still lets them straight back in.
  */

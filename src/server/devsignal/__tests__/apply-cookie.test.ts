@@ -1,4 +1,4 @@
-// §434: the /apply access cookie is an HMAC keyed by AUTH_SECRET, not a bare hash of the password.
+// §435: the /apply access cookie is an HMAC keyed by AUTH_SECRET, not a bare hash of the password.
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 

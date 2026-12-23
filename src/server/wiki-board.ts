@@ -395,7 +395,7 @@ export async function loadWikiBoard(clientId: string): Promise<WikiBoardSection>
 
 /**
  * The Board as a SKELETON, for a wiki load that sends only the Board's summary (`board: false`,
- * then `liteBoard`) (§434). Same lanes, same totals, same Done-column cap and the same card
+ * then `liteBoard`) (§435). Same lanes, same totals, same Done-column cap and the same card
  * status and sign-off as `loadWikiBoard`, so `summariseBoard` (directly, or after
  * `forPublicBoard` / `scopeBoardToSection`) gives exactly what it gives on the full board. What
  * the summary never reads is left out: descriptions, images, subtasks, people, releases, progress,

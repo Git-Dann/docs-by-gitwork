@@ -637,7 +637,7 @@ describe("board — the client moves, adds and signs off cards, and how", () => 
     const wiki = read("server/wiki.ts");
     const fn = wiki.slice(wiki.indexOf("function forPublic("), wiki.indexOf("export async function resolvePublicWiki"));
     expect(fn).toContain("board: forPublicBoard(dto.board)");
-    // The light load reads the Board's skeleton instead (§434); both go through settle().
+    // The light load reads the Board's skeleton instead (§435); both go through settle().
     expect(wiki).toContain('settle("board", () => (opts?.board === false ? loadWikiBoardSkeleton(wiki.clientId) : loadWikiBoard(wiki.clientId)), EMPTY_BOARD)');
   });
 });

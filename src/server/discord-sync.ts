@@ -161,7 +161,7 @@ export async function getGuildChannels(
   botToken: string,
 ): Promise<{ channels: DiscordChannel[]; guildName: string }> {
   // A guild id is a Discord snowflake: digits only. Anything else could walk the request path
-  // to another Discord endpoint with the bot token attached (§434).
+  // to another Discord endpoint with the bot token attached (§435).
   if (!/^\d{1,20}$/.test(guildId)) throw new Error("That isn't a Discord server ID. It should be a long number.");
   const [chanRes, guildRes] = await Promise.all([
     fetch(`${DISCORD_API}/guilds/${guildId}/channels`, { headers: authHeaders(botToken) }),

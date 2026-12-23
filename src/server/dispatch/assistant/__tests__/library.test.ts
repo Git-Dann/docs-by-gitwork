@@ -207,7 +207,7 @@ describe("Gmail is the asker's own, for full access only", () => {
     expect(htmlToText("a<br>b")).toBe("a\nb");
   });
 
-  it("decodes entities once, so an escaped entity stays text (§434)", () => {
+  it("decodes entities once, so an escaped entity stays text (§435)", () => {
     expect(htmlToText("<p>Use &amp;lt;b&amp;gt; for bold</p>")).toBe("Use &lt;b&gt; for bold");
     expect(htmlToText("Tom &amp; Jerry &lt;3 &quot;hi&quot; it&#39;s")).toBe("Tom & Jerry <3 \"hi\" it's");
     expect(htmlToText("<scr<b>ipt>x")).toBe("x");

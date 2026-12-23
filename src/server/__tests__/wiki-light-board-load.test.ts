@@ -1,6 +1,6 @@
 /**
  * A wiki load with `board: false` builds the Board's summary from the skeleton and never runs the
- * full Board loader (§434); without it, the full Board is loaded and sent as before.
+ * full Board loader (§435); without it, the full Board is loaded and sent as before.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -51,7 +51,7 @@ beforeEach(() => {
   spies.skeleton.mockReset().mockResolvedValue(board);
 });
 
-describe("the wiki's light Board load (§434)", () => {
+describe("the wiki's light Board load (§435)", () => {
   it("board: false loads the skeleton, never the full Board, and sends only the summary", async () => {
     const dto = await getOrCreateWiki("c1", { board: false });
     expect(spies.skeleton).toHaveBeenCalledWith("c1");

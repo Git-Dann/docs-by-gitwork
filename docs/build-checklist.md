@@ -45,7 +45,7 @@ the split if the advisory is dev-only **and** has no fixed version.
 A **`pre-push` hook** (`.husky/pre-push`) runs it automatically when you push to `main`, and refuses
 the push if it fails. It deliberately does **not** fire on a feature-branch push: there, CI reports
 on the PR *before* you merge, so a local gate would only slow you down. On `main` the deploy waits
-for CI to pass (§434), so a failure never reaches production, but the hook still keeps a broken
+for CI to pass (§435), so a failure never reaches production, but the hook still keeps a broken
 commit off `main`, where everyone else would pull it.
 `git push --no-verify` bypasses it — on `main`, don't, unless you've just run `verify` yourself.
 

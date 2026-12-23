@@ -8726,7 +8726,7 @@ facts, pointing at a bar, clicking, Open card, Esc, the rail, and a task the vie
 `src/server/__tests__/wiki-board.test.ts` covers the criteria in the client's copy, a dev
 task's included, without its notes.
 
-## §434 — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
+## §435 — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
 
 The follow-up to §430: the items from its "Not done" list that could be finished from the repo.
 

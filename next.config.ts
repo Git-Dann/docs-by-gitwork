@@ -236,7 +236,7 @@ const nextConfig: NextConfig = {
       // covers older browsers. The app itself is never meant to be framed.
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
       { key: "Content-Security-Policy", value: "frame-ancestors 'self';" },
-      // A full content policy, in REPORT-ONLY mode (§434): it blocks nothing, and a browser's
+      // A full content policy, in REPORT-ONLY mode (§435): it blocks nothing, and a browser's
       // console names anything that breaks it. Broad on purpose for a first step (inline
       // scripts, https: sources), with the parts that are safe to hold tight already tight:
       // no plugins, no <base> hijack, forms post only to us or https. Watch the console across

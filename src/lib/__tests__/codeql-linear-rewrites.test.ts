@@ -1,4 +1,4 @@
-// §434: the CodeQL alert pass. Each rewrite here must give the same answer as the regex it
+// §435: the CodeQL alert pass. Each rewrite here must give the same answer as the regex it
 // replaced on ordinary input, and must finish quickly on the input that made the old one crawl.
 import { describe, expect, it } from "vitest";
 import { isHostOrSubdomain, isLooseEmail, trimChars, trimCharsEnd } from "@/lib/linear-text";

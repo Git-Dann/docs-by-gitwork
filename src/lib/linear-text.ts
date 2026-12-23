@@ -1,5 +1,5 @@
 /**
- * Small text helpers that run in linear time (§434).
+ * Small text helpers that run in linear time (§435).
  *
  * `s.replace(/^-+|-+$/g, "")` and `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` read naturally but backtrack
  * quadratically on a long run of the repeated character (`"-".repeat(50_000) + "x"`). These do
@@ -39,7 +39,7 @@ export function isLooseEmail(s: string): boolean {
 /**
  * Is `hostname` the domain itself or one of its subdomains? `isHostOrSubdomain("m.youtube.com",
  * "youtube.com")` is true; `"youtube.com.evil.net"` and `"notyoutube.com"` are not, which a
- * substring test (`includes` / `endsWith` without the dot) let through (§434).
+ * substring test (`includes` / `endsWith` without the dot) let through (§435).
  */
 export function isHostOrSubdomain(hostname: string, domain: string): boolean {
   const h = hostname.toLowerCase().replace(/\.$/, "");

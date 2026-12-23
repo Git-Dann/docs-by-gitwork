@@ -80,7 +80,7 @@ export function libpqEnv(databaseUrl: string): Record<string, string> {
 export function parseListedKeys(xml: string): string[] {
   const out: string[] = [];
   for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) {
-    // `&amp;` last, so a key holding the text `&lt;` is not read as `<` (§434).
+    // `&amp;` last, so a key holding the text `&lt;` is not read as `<` (§435).
     out.push(m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&"));
   }
   return out;

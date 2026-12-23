@@ -51,7 +51,7 @@ monitors work across the team, so an untagged chat is effectively invisible. Ful
 
 **`main` is production.** Anything that lands on `main` — merged *or* committed directly —
 deploys to the Fasthosts VPS once CI (**Checks**) passes on it: about 12 minutes of checks, then
-about 6 to deploy. A commit whose checks fail is never deployed (§434). There are **no per-PR preview URLs**
+about 6 to deploy. A commit whose checks fail is never deployed (§435). There are **no per-PR preview URLs**
 (Vercel built some until it was retired in Nov 2026). Check a branch locally: the dev server and
 the `/demo/**` pages. When a change needs real infrastructure, Actions → **Deploy to staging** puts
 any branch on its own staging copy (`docs/staging.md`); it only runs when you ask.
@@ -94,7 +94,7 @@ git commit -m "fix: …" && git push
 feature branch is unaffected and stays instant, because CI reports on the PR before you merge. If
 the gate fails, the push is refused.
 
-Why the hook still matters: since §434 a failing check stops the deploy, but the commit is
+Why the hook still matters: since §435 a failing check stops the deploy, but the commit is
 already on `main`, so everyone pulls it and the next push has to fix it first. The hook catches
 it before it lands. `git push --no-verify` bypasses it; on `main`, don't, unless you've just run
 `verify` yourself. To deploy without waiting for CI (a rotated secret, an emergency), run

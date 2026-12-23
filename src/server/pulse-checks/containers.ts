@@ -208,7 +208,7 @@ export function nonRootVerdict(df: Dockerfile): NonRootVerdict {
 /**
  * Does an image reference end in a tag: `:` then one or more of `[\w.-]` or a build argument
  * (`$VAR`, `${VAR}`)? The same answer as `/:(?:[\w.-]|\$\{?\w+\}?)+$/`, read in one pass: that
- * regex backtracked exponentially on a long `:$a$a$a…!` in a scanned Dockerfile (§434). Only the
+ * regex backtracked exponentially on a long `:$a$a$a…!` in a scanned Dockerfile (§435). Only the
  * last `:` can start a tag, because `:` is not a tag character.
  */
 export function hasImageTag(ref: string): boolean {

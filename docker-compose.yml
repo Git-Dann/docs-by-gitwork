@@ -58,7 +58,7 @@ services:
     # before changing it.
     mem_limit: 6g
     memswap_limit: 6g
-    # Health as Docker sees it (§434): `docker ps` and `docker inspect` show "unhealthy" when the
+    # Health as Docker sees it (§435): `docker ps` and `docker inspect` show "unhealthy" when the
     # app stops answering, instead of "Up" for a process that is wedged. Node's own fetch, so the
     # image needs no curl. /api/health is public and reads no database without ?deep=1.
     healthcheck:

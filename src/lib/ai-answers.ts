@@ -123,7 +123,7 @@ export function normaliseDomain(input: string): string | null {
   let v = input.trim().toLowerCase();
   // A line break can never be part of a domain, and the old `/[/?#].*$/` could not cut past
   // one, so such input was always refused; refusing it first lets the cut below be a plain,
-  // linear indexOf instead of a regex that backtracks on a run of `#` (§434).
+  // linear indexOf instead of a regex that backtracks on a run of `#` (§435).
   if (!v || /[\n\r\u2028\u2029]/.test(v)) return null;
   v = v.replace(/^[a-z]+:\/\//, "");
   const cut = v.search(/[/?#]/);

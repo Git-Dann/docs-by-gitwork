@@ -287,7 +287,7 @@ export function shipsToBrowser(path: string, text: string, pkg: PackageManifest 
   if (/\.(?:py|rb|php|go|java|cs)$/i.test(path)) return false;
   // A block comment is matched up to its first `*/` and no further. The old lazy
   // `\/\*[\s\S]*?\*\/` inside a repeated group could also stretch across several comments,
-  // which backtracked exponentially on a file of `/**//**/…` with no directive after it (§434).
+  // which backtracked exponentially on a file of `/**//**/…` with no directive after it (§435).
   if (/^\s*(?:\/\/[^\n]*\n\s*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*["']use client["']/.test(text)) return true;
   if (/(^|\/)(?:public|static|client|frontend|browser)\//i.test(path)) return true;
   if (/(^|\/)(?:api|server|functions|lambda|backend)\//i.test(path) || /(^|\/)route\.[cm]?[jt]s$/i.test(path)) return false;
