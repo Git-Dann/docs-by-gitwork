@@ -47,7 +47,7 @@ function Change({ points }: { points: { score: number }[] }) {
   const d = points[points.length - 1].score - points[points.length - 2].score;
   if (d === 0) return <span className="text-[11px] text-[var(--text-3)]">no change</span>;
   return (
-    <span className={cn("whitespace-nowrap text-[11px] font-medium", d > 0 ? "text-[var(--success-500)]" : "text-[var(--danger-500)]")} title={`Scores so far: ${points.map((p) => p.score).join(", ")}`}>
+    <span className={cn("whitespace-nowrap text-[11px] font-medium", d > 0 ? "text-[var(--success-text)]" : "text-[var(--danger-500)]")} title={`Scores so far: ${points.map((p) => p.score).join(", ")}`}>
       {d > 0 ? "better" : "worse"} by {Math.abs(d)}
     </span>
   );
@@ -67,7 +67,7 @@ function Stat({ label, value, note, tone }: { label: string; value: string; note
 const PLAN_PREVIEW = 8;
 
 function bandClass(band: PortfolioRepo["band"]) {
-  return band === "good" ? "text-[var(--success-500)]" : band === "fair" ? "text-[var(--text-2)]" : "text-[var(--danger-500)]";
+  return band === "good" ? "text-[var(--success-text)]" : band === "fair" ? "text-[var(--text-2)]" : "text-[var(--danger-500)]";
 }
 
 export function CodePortfolioView() {
@@ -178,7 +178,7 @@ export function CodePortfolioView() {
                         {[r.clientName, r.primaryLanguage].filter(Boolean).join(" · ") || "No client"}
                       </span>
                     </td>
-                    <td className={cn("min-w-[170px] max-w-[220px] text-xs", r.urgency.rank <= 2 ? "font-medium text-[var(--danger-700)]" : r.urgency.rank >= 6 ? "text-[var(--success-500)]" : "text-[var(--text-2)]")}>
+                    <td className={cn("min-w-[170px] max-w-[220px] text-xs", r.urgency.rank <= 2 ? "font-medium text-[var(--danger-700)]" : r.urgency.rank >= 6 ? "text-[var(--success-text)]" : "text-[var(--text-2)]")}>
                       {r.urgency.reason}
                     </td>
                     <td className="text-right">
@@ -191,7 +191,7 @@ export function CodePortfolioView() {
                     <td className="whitespace-nowrap font-mono text-[11px]">
                       {r.vulnerable ? (
                         r.vulnerable.critical + r.vulnerable.high + r.vulnerable.other === 0 ? (
-                          <span className="text-[var(--success-500)]">none known</span>
+                          <span className="text-[var(--success-text)]">none known</span>
                         ) : (
                           <span className="text-[var(--text-2)]">
                             {r.vulnerable.critical > 0 && <span className="text-[var(--danger-500)]">{r.vulnerable.critical} critical </span>}

@@ -48,7 +48,7 @@ export function IntegrationStatusesDialog({ slug, id, tool, arrives, places, onC
                   <span className="block truncate text-[14px] text-[var(--text-1)]" title={r.name}>
                     {r.name}
                   </span>
-                  {r.unsure ? <span className="block text-[12px] text-[var(--warning-500)]">Not recognised</span> : null}
+                  {r.unsure ? <span className="block text-[12px] text-[var(--warning-text)]">Not recognised</span> : null}
                 </span>
                 <select
                   className="app-select !w-[148px] shrink-0"

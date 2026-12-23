@@ -1073,7 +1073,7 @@ function LeavePill({ bar, rowStart, rowEnd }: { bar: CalendarLeaveBar; rowStart:
     >
       {labelled ? (
         <>
-          <span className={cn("inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white", c.dot)}>
+          <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-[var(--surface-0)] text-[9px] font-semibold">
             {initial}
           </span>
           <span className="truncate">{bar.userName.split(" ")[0]}</span>

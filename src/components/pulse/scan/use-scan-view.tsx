@@ -5,10 +5,9 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/toast";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useEffect, useRef, useState } from "react";
-import { useCreateMonitor, useCreatePulseScan, useEmailPulseAudit, useGeneratePulseProposal, usePulseBenchmarks, usePulseFindings, usePulseScanDiff, usePulseScanHistory, useReanalysePulseScan, useRenamePulseScan, useRunFixAgent, useSendPulseFindingToBoard, useSharePulseScan, useUnsharePulseScan } from "@/hooks/use-pulse";
+import { useCreateMonitor, useCreatePulseScan, useEmailPulseAudit, useGeneratePulseProposal, usePulseBenchmarks, usePulseFindings, usePulseScanDiff, usePulseScanHistory, useReanalysePulseScan, useRenamePulseScan, useSendPulseFindingToBoard, useSharePulseScan, useUnsharePulseScan } from "@/hooks/use-pulse";
 import { buildFindings, countByView } from "@/lib/pulse-findings";
 import { computeGrades } from "@/server/pulse-checks/grades";
-import type { FixAgentResult } from "@/lib/api";
 import type { GateEvaluationRecord, PulseScanCheckInput, PulseScanCheckRecord, PulseScanRecord } from "@/types/pulse";
 import { evaluateReleaseGate, resolveGatePolicy } from "@/server/pulse-checks/release-decision";
 import { computeScoreBreakdown } from "@/server/pulse-checks/score-breakdown";
@@ -27,7 +26,7 @@ export function useScanView(scan: PulseScanRecord) {
   const router = useRouter();
   const toast = useToast();
   const publicLink = usePublicLink();
-  const { canRunFixAgent, isExternal, canManagePulse } = usePermissions();
+  const { isExternal, canManagePulse } = usePermissions();
   const [checksView, setChecksView] = useState<"findings" | "all">("findings");
   const { data: findingData } = usePulseFindings(scan.id, scan.status === "COMPLETED");
   // Two actions on this bar act AS Gitwork rather than on the scan, so a guest gets
@@ -56,7 +55,6 @@ export function useScanView(scan: PulseScanRecord) {
   const { mutateAsync: createScan, isPending: rescanning } = useCreatePulseScan();
   const { mutateAsync: shareScan, isPending: sharing } = useSharePulseScan();
   const { mutateAsync: unshareScan, isPending: unsharing } = useUnsharePulseScan();
-  const { mutateAsync: runFix, isPending: fixing } = useRunFixAgent();
   const { mutateAsync: addMonitor, isPending: creatingMonitor } = useCreateMonitor();
   const { mutateAsync: reanalyse, isPending: reanalysing } = useReanalysePulseScan();
   const { mutateAsync: generateProposal, isPending: generatingProposal } = useGeneratePulseProposal();
@@ -79,8 +77,6 @@ export function useScanView(scan: PulseScanRecord) {
   const [copied, setCopied] = useState(false);
   const [shareToken, setShareToken] = useState<string | null>(scan.shareToken);
   const [isShared, setIsShared] = useState(scan.isShared);
-  const [fixResult, setFixResult] = useState<FixAgentResult | null>(null);
-  const [fixError, setFixError] = useState<string | null>(null);
   const [monitorWebhookUrl, setMonitorWebhookUrl] = useState<string | null>(null);
   const [shareError, setShareError] = useState<string | null>(null);
   const [reanalyseContext, setReanalyseContext] = useState("");
@@ -279,16 +275,6 @@ export function useScanView(scan: PulseScanRecord) {
     }
   }
 
-  async function handleAutoFix() {
-    setFixError(null);
-    try {
-      const result = await runFix(scan.id);
-      setFixResult(result);
-    } catch (err) {
-      setFixError(err instanceof Error ? err.message : "Fix agent failed. Check your configuration and try again.");
-    }
-  }
-
   // The same scan again: what it is and where it sells decide which checks apply, so without them
   // the new score isn't comparable with the old one (§468).
   const again = () => ({
@@ -438,7 +424,6 @@ export function useScanView(scan: PulseScanRecord) {
   return {
     scan,
     router,
-    canRunFixAgent,
     isExternal,
     canManagePulse,
     checksView,
@@ -461,8 +446,6 @@ export function useScanView(scan: PulseScanRecord) {
     sharing,
     unshareScan,
     unsharing,
-    runFix,
-    fixing,
     addMonitor,
     creatingMonitor,
     reanalyse,
@@ -496,10 +479,6 @@ export function useScanView(scan: PulseScanRecord) {
     setShareToken,
     isShared,
     setIsShared,
-    fixResult,
-    setFixResult,
-    fixError,
-    setFixError,
     monitorWebhookUrl,
     setMonitorWebhookUrl,
     shareError,
@@ -547,7 +526,6 @@ export function useScanView(scan: PulseScanRecord) {
     handleUnshare,
     handleCopy,
     handleMonitor,
-    handleAutoFix,
     handleRescan,
     benchmarking,
     setBenchmarking,

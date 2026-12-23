@@ -412,7 +412,7 @@ export function WikiCostsSection({
                 sub={
                   readout.annualSaving > 0 ? (
                     <span
-                      className="text-[11px] text-[var(--success-500)]"
+                      className="text-[11px] text-[var(--success-text)]"
                       style={{ fontFamily: MONO }}
                     >
                       {money(readout.annualSaving, cur)} SAVED ANNUALLY
@@ -461,7 +461,7 @@ export function WikiCostsSection({
                 sub={
                   readout.annualSaving > 0 ? (
                     <span
-                      className="text-[11px] text-[var(--success-500)]"
+                      className="text-[11px] text-[var(--success-text)]"
                       style={{ fontFamily: MONO }}
                     >
                       {money(readout.annualSaving, cur)} SAVED ANNUALLY
@@ -495,7 +495,7 @@ export function WikiCostsSection({
           {blindSpots.length > 0 && (
             <div className="mt-5 space-y-2 border-t border-[var(--border-1)] pt-4">
               <p
-                className="text-[11px] tracking-[0.12em] text-[var(--warning-500)] uppercase"
+                className="text-[11px] tracking-[0.12em] text-[var(--warning-text)] uppercase"
                 style={{ fontFamily: MONO }}
               >
                 What this does not cover

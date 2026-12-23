@@ -307,7 +307,7 @@ function ChecklistItem({
           <div className="flex items-center gap-1.5">
             {resolved ? (
               status === "PROVIDED" ? (
-                <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success-500)]" />
+                <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success-text)]" />
               ) : (
                 <MinusCircleIcon className="h-4 w-4 shrink-0 text-[var(--text-4)]" />
               )

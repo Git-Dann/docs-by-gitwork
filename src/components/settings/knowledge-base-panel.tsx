@@ -511,7 +511,7 @@ function LinkCheckDialog({ open, onClose }: { open: boolean; onClose: () => void
     <Modal open={open} onClose={onClose} title="What Dispatch can open" panelClassName="w-full max-w-[640px]">
       <div className="p-5">
       <p className="text-sm text-[var(--text-3)]">Every active client&apos;s Figma designs and GitHub repositories, opened the way Dispatch does.</p>
-      {error ? <p className="mt-3 text-sm text-[var(--warning-500)]">{error}</p> : null}
+      {error ? <p className="mt-3 text-sm text-[var(--warning-text)]">{error}</p> : null}
       {running && !result ? <LoadingState label="Opening every link…" variant="block" /> : null}
       {result ? (
         <div className="mt-4 space-y-3">
@@ -528,7 +528,7 @@ function LinkCheckDialog({ open, onClose }: { open: boolean; onClose: () => void
                     <Link href={`/app/portal/${c.clientSlug}`} className="text-sm font-medium text-[var(--text-1)] hover:text-[var(--brand-700)]">
                       {c.clientName}
                     </Link>
-                    <span className={bad.length ? "ml-auto text-xs text-[var(--warning-500)]" : "ml-auto text-xs text-[var(--text-4)]"}>
+                    <span className={bad.length ? "ml-auto text-xs text-[var(--warning-text)]" : "ml-auto text-xs text-[var(--text-4)]"}>
                       {c.links.length ? `${c.links.length - bad.length} of ${c.links.length} open` : "nothing linked"}
                     </span>
                   </div>

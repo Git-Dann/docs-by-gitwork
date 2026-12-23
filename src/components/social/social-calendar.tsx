@@ -186,10 +186,10 @@ function Tile({ post, today, forId, onOpen }: { post: CalendarPost; today: strin
       </span>
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 text-[11px] leading-[1.3] text-[var(--text-1)] [overflow-wrap:anywhere]">{post.title}</span>
-        {post.state === "planned" && post.date && post.date < today ? <span className="text-[10px] text-[var(--warning-500)]">Missed</span> : null}
+        {post.state === "planned" && post.date && post.date < today ? <span className="text-[10px] text-[var(--warning-text)]">Missed</span> : null}
         {post.state === "draft" ? <span className="text-[10px] text-[var(--text-4)]">Draft</span> : null}
         {post.state === "posted" ? (
-          <span className="flex items-center gap-0.5 text-[10px] text-[var(--success-500)]">
+          <span className="flex items-center gap-0.5 text-[10px] text-[var(--success-text)]">
             <CheckCircleIcon className="size-3" aria-hidden /> Posted
           </span>
         ) : null}

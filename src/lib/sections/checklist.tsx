@@ -40,7 +40,7 @@ export const checklistSection = defineSection<ChecklistSectionData>({
               className={
                 data.polarity === p
                   ? p === "INCLUDE"
-                    ? "whitespace-nowrap rounded-[6px] bg-[var(--success-50)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--success-500)]"
+                    ? "whitespace-nowrap rounded-[6px] bg-[var(--success-50)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--success-text)]"
                     : "whitespace-nowrap rounded-[6px] bg-[var(--danger-50)] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--danger-500)]"
                   : "whitespace-nowrap rounded-[6px] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-4)] hover:text-[var(--text-2)]"
               }

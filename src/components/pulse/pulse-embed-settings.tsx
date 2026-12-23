@@ -208,7 +208,7 @@ export function PulseEmbedSettings() {
             {sampleResult ? (
               <p
                 role="status"
-                className={cn("mt-2 text-xs leading-relaxed", sampleResult.ok ? "text-[var(--success-500)]" : "text-[var(--danger-500)]")}
+                className={cn("mt-2 text-xs leading-relaxed", sampleResult.ok ? "text-[var(--success-text)]" : "text-[var(--danger-500)]")}
               >
                 {sampleResult.message}
               </p>

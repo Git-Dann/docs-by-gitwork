@@ -519,7 +519,7 @@ export function KnowledgeLibrary() {
                             </span>
                             {needsLook(f.status) && f.statusDetail ? (
                               <span
-                                className={cn("mt-0.5 block max-w-[440px] truncate text-xs", f.status === "failed" ? "text-[var(--danger-700)]" : "text-[var(--warning-500)]")}
+                                className={cn("mt-0.5 block max-w-[440px] truncate text-xs", f.status === "failed" ? "text-[var(--danger-700)]" : "text-[var(--warning-text)]")}
                                 title={f.statusDetail}
                               >
                                 {f.statusDetail}
@@ -651,7 +651,7 @@ function Figure({
 }) {
   const body = (
     <>
-      <span className={cn("block text-[22px] font-medium leading-none tabular-nums", tone === "warning" ? "text-[var(--warning-500)]" : tone === "success" ? "text-[var(--success-500)]" : "text-[var(--text-1)]")} style={MONO}>
+      <span className={cn("block text-[22px] font-medium leading-none tabular-nums", tone === "warning" ? "text-[var(--warning-text)]" : tone === "success" ? "text-[var(--success-text)]" : "text-[var(--text-1)]")} style={MONO}>
         {value.toLocaleString("en-GB")}
       </span>
       <span className="mt-1.5 block text-xs text-[var(--text-3)]">{label}</span>
@@ -1100,7 +1100,7 @@ function LinkDialog({ open, onClose, onDone, groups }: { open: boolean; onClose:
                     {r.state === "reading" ? (
                       <ArrowPathIcon aria-hidden className="h-4 w-4 animate-spin text-[var(--brand-700)]" />
                     ) : r.state === "added" ? (
-                      <CheckIcon aria-hidden className="h-4 w-4 text-[var(--success-500)]" />
+                      <CheckIcon aria-hidden className="h-4 w-4 text-[var(--success-text)]" />
                     ) : r.state === "failed" ? (
                       <XMarkIcon aria-hidden className="h-4 w-4 text-[var(--danger-700)]" />
                     ) : (

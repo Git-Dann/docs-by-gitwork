@@ -62,7 +62,7 @@ export function RowMeta({ item, now, showSeverity }: { item: NeedsYouItem; now: 
             item.severity === "critical"
               ? "text-[var(--danger-500)]"
               : item.severity === "warn"
-                ? "text-[var(--warning-500)]"
+                ? "text-[var(--warning-text)]"
                 : "text-[var(--text-4)]",
           )}
           style={MONO}

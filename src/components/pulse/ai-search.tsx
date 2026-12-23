@@ -112,7 +112,7 @@ function LastSync({ report }: { report: AiSearchReport }) {
     <span
       className={cn(
         "font-mono text-[11px] uppercase tracking-[0.05em]",
-        problem ? "text-[var(--warning-500)]" : "text-[var(--text-4)]",
+        problem ? "text-[var(--warning-text)]" : "text-[var(--text-4)]",
       )}
       title={`Last sync ${exact(report.attemptedAt)}`}
     >
@@ -130,7 +130,7 @@ function syncStatus(f: Freshness) {
     return <span title={`Synced ${exact(f.syncedAt)}`}>{through} · synced {formatRelative(f.syncedAt)}</span>;
   }
   return (
-    <span className="text-[var(--warning-500)]" title={`Last good sync ${exact(f.syncedAt)}`}>
+    <span className="text-[var(--warning-text)]" title={`Last good sync ${exact(f.syncedAt)}`}>
       {through} · out of date
     </span>
   );
@@ -145,7 +145,7 @@ function FreshnessNote({ name, f }: { name: string; f: Freshness }) {
       : `${name} was last synced ${exact(f.syncedAt)}. Press Sync now for current figures.`;
   return (
     <p className="flex items-start gap-2 rounded-[6px] border border-[var(--border-2)] bg-[var(--warning-50)] px-3 py-2 text-sm text-[var(--text-2)]">
-      <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-500)]" />
+      <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-text)]" />
       <span>{text}</span>
     </p>
   );
@@ -353,7 +353,7 @@ function VisitsTile({ state }: { state: SourceState<AiVisitsReport> }) {
 }
 
 function SourceMessage({ state }: { state: { status: string; message?: string } }) {
-  const tone = state.status === "not_configured" ? "text-[var(--text-3)]" : "text-[var(--warning-500)]";
+  const tone = state.status === "not_configured" ? "text-[var(--text-3)]" : "text-[var(--warning-text)]";
   return <p className={cn("text-sm", tone)}>{"message" in state ? state.message : null}</p>;
 }
 
@@ -436,7 +436,7 @@ function PositionChange({ row }: { row: QueryComparison }) {
   const moved = row.previousPosition - row.position; // positive = closer to the top
   if (Math.abs(moved) < 0.5) return <span className="text-[var(--text-4)]">—</span>;
   return (
-    <span className={cn("tabular-nums font-mono text-[11px] font-semibold", moved > 0 ? "text-[var(--success-500)]" : "text-[var(--danger-500)]")}>
+    <span className={cn("tabular-nums font-mono text-[11px] font-semibold", moved > 0 ? "text-[var(--success-text)]" : "text-[var(--danger-500)]")}>
       {moved > 0 ? "▲" : "▼"} {Math.abs(moved).toFixed(1)}
     </span>
   );

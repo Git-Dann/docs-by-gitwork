@@ -171,7 +171,7 @@ export function PublicProfileEditor({
                 {/* The client wiki's Team pop-up is one size and doesn't scroll, so a long About is cut there (§388). */}
                 <p className="mt-1 flex items-start justify-between gap-3 text-[12px] text-[var(--text-4)]">
                   <span>Client wikis show about the first {WIKI_ABOUT_FITS} characters, so put what matters most first.</span>
-                  <span className={cn("shrink-0 tabular-nums", draft.summary.trim().length > WIKI_ABOUT_FITS && "text-[var(--warning-500)]")}>
+                  <span className={cn("shrink-0 tabular-nums", draft.summary.trim().length > WIKI_ABOUT_FITS && "text-[var(--warning-text)]")}>
                     {draft.summary.trim().length} / {WIKI_ABOUT_FITS}
                   </span>
                 </p>

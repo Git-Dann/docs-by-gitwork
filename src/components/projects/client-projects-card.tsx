@@ -25,8 +25,8 @@ const PROJECTS_PAGE_SIZE = 5;
 const STATUS_TONE: Record<ProjectStatus, string> = {
   PLANNED: "text-[var(--text-3)]",
   ACTIVE: "text-[var(--brand-700)]",
-  ON_HOLD: "text-[var(--warning-500)]",
-  DONE: "text-[var(--success-500)]",
+  ON_HOLD: "text-[var(--warning-text)]",
+  DONE: "text-[var(--success-text)]",
 };
 
 function Bar({ share, tone = "brand", label }: { share: number | null; tone?: "brand" | "muted" | "danger"; label: string }) {

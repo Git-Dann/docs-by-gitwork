@@ -426,7 +426,7 @@ export function GanttChart({
               type="button"
               onClick={() => setScale(s)}
               className={cn(
-                "px-2.5 py-1 text-xs font-medium transition",
+                "whitespace-nowrap px-2 py-1 text-xs font-medium transition sm:px-2.5",
                 i > 0 && "border-l border-[var(--border-2)]",
                 scale === s
                   ? "bg-[var(--surface-brand)] text-[var(--brand-800)]"

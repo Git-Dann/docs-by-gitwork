@@ -41,7 +41,7 @@ interface SignaturePanelProps {
 const SIGNER_STATUS_STYLE: Record<SignerStatus, { label: string; bg: string; color: string }> = {
   PENDING: { label: "PENDING", bg: "var(--surface-1)", color: "var(--text-4)" },
   VIEWED: { label: "VIEWED", bg: "var(--surface-brand)", color: "var(--brand-700)" },
-  SIGNED: { label: "SIGNED", bg: "var(--success-50)", color: "var(--success-500)" },
+  SIGNED: { label: "SIGNED", bg: "var(--success-50)", color: "var(--success-text)" },
   DECLINED: { label: "DECLINED", bg: "var(--danger-50)", color: "var(--danger-500)" },
 };
 
@@ -259,7 +259,7 @@ export function SignaturePanel({ documentId, isStale }: SignaturePanelProps) {
         {active && active.status === "COMPLETED" ? (
           <div className="space-y-4">
             <div className="rounded-[10px] border border-[var(--success-500)]/30 bg-[var(--success-50)] px-4 py-3">
-              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--success-500)]">
+              <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--success-text)]">
                 ALL SIGNERS SIGNED
               </p>
               <p className="mt-1 text-sm text-[var(--text-2)]">

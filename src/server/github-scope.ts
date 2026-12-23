@@ -1,8 +1,8 @@
 /**
  * Run GitHub work as a business (§353). The server's GITHUB_TOKEN is Gitwork's GitHub account:
- * until Dec 2026 a Pulse repo scan, a code-health clone, a Hiring analysis or a fix-agent PR used
+ * until Dec 2026 a Pulse repo scan, a code-health clone, or a Hiring analysis used
  * it for whichever business asked, so a business with Pulse switched on could read any private
- * repository Gitwork's account can see, and open pull requests as Gitwork.
+ * repository Gitwork's account can see.
  *
  * `withWorkspaceGithub` runs `fn` with the token `githubAccessFor` chooses: the server's for
  * Gitwork, the business's own connected token for anyone else, or none (public repositories

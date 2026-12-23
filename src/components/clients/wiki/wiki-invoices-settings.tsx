@@ -176,7 +176,7 @@ function SettingsBody({
             </p>
             {readerBroken ? (
               <div className="flex items-start gap-2.5 rounded-[8px] border border-[var(--warning-500)] bg-[var(--warning-50)] px-4 py-3 text-[13px] leading-5 text-[var(--text-1)]">
-                <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-500)]" />
+                <ExclamationTriangleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-text)]" />
                 <span>
                   {data.reader
                     ? `${data.reader.name}'s Google sign-in no longer works for Foundry, so nobody can see these invoices.`

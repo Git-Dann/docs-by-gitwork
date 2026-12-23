@@ -6,18 +6,13 @@ import { AgentPanel } from "./agent-panel";
 import type { ScanView } from "./use-scan-view";
 
 export function renderTechnicalPanels(v: ScanView) {
-  const { canRunFixAgent, creatingMonitor, fixError, fixResult, fixing, handleAutoFix, handleMonitor, handleReanalyse, inTechnical, monitorWebhookUrl, reanalyseContext, reanalyseError, reanalysing, scan, setActiveTab, setReanalyseContext, setReanalyseError, setShowReanalyseInput, showReanalyseBanner, showReanalyseInput } = v;
+  const { creatingMonitor, handleMonitor, handleReanalyse, inTechnical, monitorWebhookUrl, reanalyseContext, reanalyseError, reanalysing, scan, setActiveTab, setReanalyseContext, setReanalyseError, setShowReanalyseInput, showReanalyseBanner, showReanalyseInput } = v;
   return (
     <>
       {/* Agent panel */}
       {inTechnical && scan.status === "COMPLETED" && (
         <AgentPanel
           scan={scan}
-          fixResult={fixResult}
-          fixError={fixError}
-          onAutoFix={handleAutoFix}
-          fixing={fixing}
-          canRunFixAgent={canRunFixAgent}
           onMonitor={handleMonitor}
           creatingMonitor={creatingMonitor}
           monitorWebhookUrl={monitorWebhookUrl}

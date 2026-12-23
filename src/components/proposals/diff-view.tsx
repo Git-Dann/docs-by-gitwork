@@ -29,7 +29,7 @@ export function DiffView({ before, after, summary }: DiffViewProps) {
           <p className="text-sm font-medium text-[var(--text-3)]">Proposed change</p>
         )}
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em]">
-          <span className="text-[var(--success-500)]">+{stats.added}</span>
+          <span className="text-[var(--success-text)]">+{stats.added}</span>
           <span className="mx-1 text-[var(--text-4)]">·</span>
           <span className="text-[var(--danger-500)]">−{stats.removed}</span>
         </p>
@@ -61,7 +61,7 @@ function DiffRow({ line }: { line: DiffLine }) {
         : " ";
   const colour =
     line.kind === "added"
-      ? "text-[var(--success-500)]"
+      ? "text-[var(--success-text)]"
       : line.kind === "removed"
         ? "text-[var(--danger-500)]"
         : "text-[var(--text-4)]";

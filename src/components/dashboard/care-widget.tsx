@@ -125,14 +125,14 @@ export default function CareWidget({ index }: { size: WidgetSize; index: number 
                           </span>
                         )}
                         {oldest && (
-                          <span className={cn("widget-data-label", stale && "text-[var(--warning-500)]")}>
+                          <span className={cn("widget-data-label", stale && "text-[var(--warning-text)]")}>
                             {formatAge(oldest)}
                           </span>
                         )}
                         <span
                           className={cn(
                             "w-8 text-right font-mono text-[11px] tabular-nums",
-                            awaiting > 0 ? "font-semibold text-[var(--warning-500)]" : "text-[var(--text-4)]",
+                            awaiting > 0 ? "font-semibold text-[var(--warning-text)]" : "text-[var(--text-4)]",
                           )}
                         >
                           {summariesQ.isLoading ? "·" : awaiting}

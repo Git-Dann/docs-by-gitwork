@@ -45,7 +45,7 @@ export function NextUp({
     <section className="widget-card" aria-label="Up next">
       <div className="widget-header">
         <span className="widget-header-label">01 // UP NEXT</span>
-        <span className={cn("widget-header-right", due.state === "today" && "!text-[var(--brand-700)]", due.state === "late" && "!text-[var(--warning-500)]")}>{due.label}</span>
+        <span className={cn("widget-header-right", due.state === "today" && "!text-[var(--brand-700)]", due.state === "late" && "!text-[var(--warning-text)]")}>{due.label}</span>
       </div>
       <div className="grid gap-4 p-4 sm:p-5 md:gap-5 md:grid-cols-[260px_minmax(0,1fr)] lg:grid-cols-[300px_minmax(0,1fr)] lg:gap-7">
         <div className="relative mx-auto w-full max-w-[200px] self-start md:max-w-none">
@@ -63,7 +63,7 @@ export function NextUp({
           </div>
           {post.check ? (
             <p className="flex gap-2 rounded-[6px] bg-[var(--warning-50)] p-2.5 text-xs leading-relaxed text-[var(--text-1)]">
-              <ExclamationTriangleIcon className="mt-px size-4 shrink-0 text-[var(--warning-500)]" aria-hidden />
+              <ExclamationTriangleIcon className="mt-px size-4 shrink-0 text-[var(--warning-text)]" aria-hidden />
               {post.check}
             </p>
           ) : null}

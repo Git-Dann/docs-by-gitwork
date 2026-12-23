@@ -129,7 +129,7 @@ export function PublicComments({ token }: { token: string }) {
           />
           {error ? <p className="text-sm font-medium text-[var(--danger-500)]">{error}</p> : null}
           {thanks ? (
-            <p className="text-sm font-medium text-[var(--success-500)]">
+            <p className="text-sm font-medium text-[var(--success-text)]">
               Thanks — the team has been notified.
             </p>
           ) : null}

@@ -3,12 +3,10 @@
 import { describeAiError } from "@/lib/ai-error-words";
 import { cn } from "@/lib/format";
 import type { PulseScanRecord } from "@/types/pulse";
-import type { FixAgentResult } from "@/lib/api";
 import { useRunBrowserAgent, useRunDiscoveryKit } from "@/hooks/use-pulse";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useStarterList } from "@/hooks/use-starters";
 import { recommendStartersForScan } from "@/lib/starters-recommend";
-import { fixableCount } from "@/lib/pulse-fixable";
 import { useState } from "react";
 import { detectStoreTarget, STORE_NAME } from "@/lib/pulse-store-url";
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
@@ -71,22 +69,12 @@ export function AgentCard({ slot }: { slot: AgentSlot }) {
 
 export function AgentPanel({
   scan,
-  fixResult,
-  fixError,
-  onAutoFix,
-  fixing,
-  canRunFixAgent,
   onMonitor,
   creatingMonitor,
   monitorWebhookUrl,
   onDiscoverySuccess,
 }: {
   scan: PulseScanRecord;
-  fixResult: FixAgentResult | null;
-  fixError: string | null;
-  onAutoFix: () => void;
-  fixing: boolean;
-  canRunFixAgent: boolean;
   onMonitor: () => void;
   creatingMonitor: boolean;
   monitorWebhookUrl: string | null;
@@ -116,7 +104,6 @@ export function AgentPanel({
         : scan.scoreBreakdown?.relevance?.target === "api" ? "api"
           : "web";
   const webProduct = ["WEB_APP", "SAAS", "MARKETING_SITE", "OTHER"].includes((scan.platform ?? "OTHER").toUpperCase());
-  const fixable = fixableCount(scan.checks);
   const slots: AgentSlot[] = [
     {
       id: "infra",
@@ -238,32 +225,6 @@ export function AgentPanel({
       },
       loading: runningDiscovery,
     },
-    // Auto-fix
-    {
-      id: "fix",
-      label: "Auto-fix",
-      description: "AI reads your repo files and opens a GitHub PR with targeted fixes",
-      status: fixError ? "error" : fixResult ? "completed" : "available",
-      summary: fixError
-        ? fixError
-        : fixResult
-          ? fixResult.summary
-          : scan.inputType === "GITHUB_REPO"
-            ? fixable > 0
-              ? `Open a pull request for the ${fixable} ${fixable === 1 ? "finding" : "findings"} that can be fixed in code`
-              : "Nothing in this scan can be fixed by a pull request"
-            : "Rescan with a GitHub repo URL — AI will read your code and open a PR fixing failing checks",
-      actionLabel: fixError ? "Retry"
-        : fixResult?.prUrl ? "View PR"
-        : scan.inputType === "GITHUB_REPO" ? (fixable > 0 ? "Run fix agent" : undefined)
-        : "Start repo scan",
-      onAction: fixResult?.prUrl
-        ? () => window.open(fixResult.prUrl!, "_blank")
-        : scan.inputType !== "GITHUB_REPO"
-          ? () => { window.location.href = "/app/pulse"; }
-          : onAutoFix,
-      loading: fixing,
-    },
     // Monitor
     {
       id: "monitor",
@@ -312,11 +273,9 @@ export function AgentPanel({
     },
   ];
 
-  // High-risk: the fix-agent opens GitHub PRs — hide that slot unless the role holds pulse.fixAgent.
   // Study + Starters are admin-only tools — hide their slots from everyone else.
   const visibleSlots = slots.filter(
     (slot) =>
-      (slot.id !== "fix" || canRunFixAgent) &&
       (slot.id !== "study" || canManageStudy) &&
       (slot.id !== "starters" || canUseStarters) &&
       // Contextual: only the agents that can run against THIS scan's surface.

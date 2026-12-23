@@ -46,10 +46,10 @@ import {
 } from "@/hooks/use-hr";
 
 const STATE_TONE: Record<RequirementState, string> = {
-  "on-file": "text-[var(--success-500)]",
-  expiring: "text-[var(--warning-500)]",
+  "on-file": "text-[var(--success-text)]",
+  expiring: "text-[var(--warning-text)]",
   expired: "text-[var(--danger-500)]",
-  "to-check": "text-[var(--warning-500)]",
+  "to-check": "text-[var(--warning-text)]",
   requested: "text-[var(--text-3)]",
   rejected: "text-[var(--danger-500)]",
   missing: "text-[var(--danger-500)]",
@@ -164,7 +164,7 @@ function DocumentRow({ doc, recordId, canManage }: { doc: StaffDocumentRecord; r
         <div className="min-w-0">
           <p className="truncate text-[14px] text-[var(--text-1)]" title={doc.title}>
             {doc.title}
-            {status ? <span className={cn(chip, "ml-2 text-[var(--warning-500)]")}>{status}</span> : null}
+            {status ? <span className={cn(chip, "ml-2 text-[var(--warning-text)]")}>{status}</span> : null}
           </p>
           <p className="truncate font-mono text-[11px] text-[var(--text-4)]">
             {[
@@ -185,7 +185,7 @@ function DocumentRow({ doc, recordId, canManage }: { doc: StaffDocumentRecord; r
             <span
               className={cn(
                 "font-mono text-[12px]",
-                att === "passed" ? "text-[var(--danger-500)]" : att === "soon" ? "text-[var(--warning-500)]" : "text-[var(--text-3)]",
+                att === "passed" ? "text-[var(--danger-500)]" : att === "soon" ? "text-[var(--warning-text)]" : "text-[var(--text-3)]",
               )}
             >
               Expires {formatDate(doc.expiresOn)}

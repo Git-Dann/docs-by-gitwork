@@ -117,7 +117,7 @@ export function PressSuiteActions({
           onClick={() => void togglePaid()}
         >
           {payment.paidAt ? (
-            <CheckCircleSolid className="h-4 w-4 text-[var(--success-500)]" aria-hidden />
+            <CheckCircleSolid className="h-4 w-4 text-[var(--success-text)]" aria-hidden />
           ) : (
             <CheckCircleIcon className="h-4 w-4" aria-hidden />
           )}

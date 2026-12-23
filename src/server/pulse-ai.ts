@@ -9,7 +9,7 @@ import { assertAiBudget } from "@/server/ai-budget-gate";
 import { detectStoreTarget, resolveScanPlatform, STORE_NAME, STORE_PLATFORM_LABEL, withArticle } from "@/lib/pulse-store-url";
 
 export type AiConfig = { provider: "ANTHROPIC" | "OPENAI" | "GROQ" | "GEMINI" | "LOCAL"; apiKey: string | null; model: string; baseUrl: string | null };
-export type AiTask = "synthesis" | "discovery" | "competitor" | "fix-agent";
+export type AiTask = "synthesis" | "discovery" | "competitor";
 export { getModelForTask };
 
 // Always use the workspace-configured model — never override with a hardcoded value.

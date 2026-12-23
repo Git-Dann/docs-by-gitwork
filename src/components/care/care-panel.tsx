@@ -75,7 +75,7 @@ export function CareStat({
         className={cn(
           "font-[family-name:var(--font-display)] leading-none",
           size === "lg" ? "text-[32px]" : "text-[28px]",
-          tone === "attention" && "text-[var(--warning-500)]",
+          tone === "attention" && "text-[var(--warning-text)]",
           tone === "critical" && "text-[var(--danger-500)]",
           tone === "muted" && "text-[var(--text-4)]",
           tone === "default" && "text-[var(--text-1)]",

@@ -2,7 +2,6 @@ import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { dispatchNotification } from "@/server/notifications";
 import { createPulseScanRecord, runAnalysis } from "@/server/pulse";
-import { githubHeaders, githubToken } from "@/lib/github";
 import { sendWorkspaceEmail, listAdminEmails, escapeHtml } from "@/server/email";
 import { getSlackBotToken } from "@/server/slack/client";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
@@ -327,7 +326,7 @@ export function evaluateMonitorAlert(args: {
 }
 
 async function sendMonitorAlert(
-  monitor: { workspaceId: string; inputGithubRepo: string | null; projectName: string },
+  monitor: { workspaceId: string; projectName: string },
   alert: { reasons: string[]; newCriticals: string[]; prevScore: number | null; newScore: number; scanId: string },
 ): Promise<void> {
   const appUrl = process.env.NEXTAUTH_URL ?? process.env.VERCEL_URL ?? "";
@@ -386,36 +385,5 @@ async function sendMonitorAlert(
     }
   } catch {
     // best-effort
-  }
-
-  // 3. GitHub Issue for repo monitors.
-  if (!monitor.inputGithubRepo) return;
-  const token = githubToken();
-  if (!token) return;
-  const [owner, repo] = monitor.inputGithubRepo.includes("/")
-    ? monitor.inputGithubRepo.split("/").slice(-2)
-    : [null, null];
-  if (!owner || !repo) return;
-
-  const body = `## ⚠️ Pulse monitoring alert
-
-**Project:** ${monitor.projectName}
-
-${alert.reasons.map((r) => `- ${r}`).join("\n")}
-
-Detected by [Gitwork Pulse](https://gitwork.io) continuous monitoring${scanUrl ? ` — [view full report](${scanUrl})` : ""}. Review the latest scan and address before it affects users.`;
-
-  // Best-effort like the email and Slack above: a network failure here used to throw out of
-  // the run before the monitor's lastHealthScore / lastCriticalKeys were saved, so the same
-  // alert fired again on every run.
-  try {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
-      method: "POST",
-      headers: { ...githubHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ title: `Pulse Alert: ${headline}`, body, labels: ["pulse-alert"] }),
-    });
-    if (!res.ok) console.warn(`[pulse-monitor] GitHub issue for ${owner}/${repo} failed: HTTP ${res.status}`);
-  } catch (e) {
-    console.warn(`[pulse-monitor] GitHub issue for ${owner}/${repo} failed:`, (e as Error).message);
   }
 }

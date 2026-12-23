@@ -2,9 +2,10 @@
  * §353 guards that read the source, because the code they protect (Next middleware wrapped in
  * NextAuth, a cron-time budget sweep) has no cheap unit seam. Each names the incident it stops.
  */
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { ALL_PERMISSION_IDS } from "@/types/auth";
 
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
@@ -34,9 +35,29 @@ describe("another business's AI spend stays out of Gitwork's ops channel", () =>
   });
 });
 
+describe("Pulse never writes to a repo (§470)", () => {
+  it("sends GitHub nothing but reads", () => {
+    const files = (readdirSync("src/server", { recursive: true }) as string[])
+      .filter((f) => /^(pulse|code-health)/.test(f) && f.endsWith(".ts") && !f.includes("__tests__"))
+      .map((f) => `src/server/${f}`);
+    expect(files).toContain("src/server/pulse-agents/monitor.ts");
+    expect(files.length).toBeGreaterThan(40);
+    for (const f of files) {
+      const calls = read(f).split(/\bfetch\(/).slice(1).map((c) => c.slice(0, 400));
+      for (const c of calls.filter((c) => c.includes("api.github.com"))) {
+        expect(c, f).not.toMatch(/method:\s*"(POST|PUT|PATCH|DELETE)"/);
+      }
+    }
+  });
+
+  it("has no permission for it either", () => {
+    expect(ALL_PERMISSION_IDS.filter((id) => /fixagent/i.test(id))).toEqual([]);
+  });
+});
+
 describe("GitHub work runs as the business", () => {
   it("reads the env token in one place only", () => {
-    for (const f of ["src/server/code-health/clone.ts", "src/server/pulse-agents/monitor.ts", "src/server/pulse-agents/fix-agent.ts"]) {
+    for (const f of ["src/server/code-health/clone.ts", "src/server/pulse-agents/monitor.ts"]) {
       expect(read(f), f).not.toContain("process.env.GITHUB_TOKEN");
     }
   });

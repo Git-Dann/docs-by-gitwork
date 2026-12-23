@@ -1884,7 +1884,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 <span
                   className={cn(
                     "rounded-[4px] px-1 text-[10px] font-semibold",
-                    id === "actions" && count > 0 ? "bg-[var(--warning-50)] text-[var(--warning-500)]" : "bg-[var(--surface-1)] text-[var(--text-4)]",
+                    id === "actions" && count > 0 ? "bg-[var(--warning-50)] text-[var(--warning-text)]" : "bg-[var(--surface-1)] text-[var(--text-4)]",
                   )}
                   style={{ fontFamily: "var(--font-mono)" }}
                 >
@@ -1897,7 +1897,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
         {view === "actions" && meetings.length > 0 ? (
           untriaged === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-[6px] border border-dashed border-[var(--border-2)] px-4 py-8 text-center">
-              <CheckCircleIcon className="h-5 w-5 text-[var(--success-500)]" />
+              <CheckCircleIcon className="h-5 w-5 text-[var(--success-text)]" />
               <p className="text-sm text-[var(--text-2)]">Every action from these calls is on the board or done.</p>
             </div>
           ) : (
@@ -2340,7 +2340,7 @@ function ShareToWikiBar({
       <span
         className={cn(
           "inline-flex min-w-0 items-center gap-1.5 text-xs",
-          shared ? "font-medium text-[var(--success-500)]" : "text-[var(--text-3)]",
+          shared ? "font-medium text-[var(--success-text)]" : "text-[var(--text-3)]",
         )}
       >
         <GlobeAltIcon className="h-3.5 w-3.5 shrink-0" />
@@ -2351,7 +2351,7 @@ function ShareToWikiBar({
             : "Can be shared to the wiki once it has notes"}
       </span>
       {shared && sectionOff ? (
-        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warning-500)]">
+        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warning-text)]">
           · Meetings is switched off there, so they can&apos;t see it yet.
           <button
             type="button"

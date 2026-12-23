@@ -30,7 +30,7 @@ export function CardToolRow({ taskId, className }: { taskId: string; className: 
         ) : null}
         {linked.stuck.length ? (
           <div className="w-full rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2 text-xs text-[var(--text-3)]" data-card-stuck>
-            <p className="font-medium text-[var(--warning-500)]">Changed here but not in {linked.tool}</p>
+            <p className="font-medium text-[var(--warning-text)]">Changed here but not in {linked.tool}</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-4 [overflow-wrap:anywhere]">
               {linked.stuck.map((s) => (
                 <li key={s}>{s}</li>

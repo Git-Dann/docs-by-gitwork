@@ -111,13 +111,13 @@ function rememberClient(slug: string) {
 
 const TONE_TEXT: Record<Tone, string> = {
   danger: "text-[var(--danger-700)]",
-  warning: "text-[var(--warning-500)]",
+  warning: "text-[var(--warning-text)]",
   brand: "text-[var(--brand-700)]",
   neutral: "text-[var(--text-3)]",
 };
 const TONE_PILL: Record<Tone, string> = {
   danger: "bg-[var(--danger-50)] text-[var(--danger-700)]",
-  warning: "bg-[var(--warning-50)] text-[var(--warning-500)]",
+  warning: "bg-[var(--warning-50)] text-[var(--warning-text)]",
   brand: "bg-[var(--brand-50)] text-[var(--brand-700)]",
   neutral: "bg-[var(--surface-1)] text-[var(--text-3)]",
 };
@@ -723,7 +723,7 @@ export function DispatchPanel() {
                 ))}
               </div>
             ) : null}
-            {pictureError ? <p className="mb-2 text-xs text-[var(--warning-500)]">{pictureError}</p> : null}
+            {pictureError ? <p className="mb-2 text-xs text-[var(--warning-text)]">{pictureError}</p> : null}
             <div className="rounded-[12px] border border-[var(--border-1)] bg-[var(--surface-0)] shadow-[0_1px_2px_rgba(0,0,0,0.04)] transition focus-within:border-[var(--brand-400)] focus-within:shadow-[0_0_0_3px_var(--brand-100)]">
               <input
                 ref={fileRef}
@@ -982,7 +982,7 @@ function BriefView({
     .filter((x) => x.list.length);
 
   if (error) {
-    return <p className="mx-4 my-5 rounded-[8px] border border-[var(--warning-50)] bg-[var(--warning-50)] px-3 py-2 text-xs text-[var(--warning-500)]">{error}</p>;
+    return <p className="mx-4 my-5 rounded-[8px] border border-[var(--warning-50)] bg-[var(--warning-50)] px-3 py-2 text-xs text-[var(--warning-text)]">{error}</p>;
   }
   // Never an empty panel while the brief is on its way (Dan, 26 Nov): say what's happening.
   if (!brief || loading) return <BriefLoading firstName={firstName} clientName={clientName} />;
@@ -1101,7 +1101,7 @@ function BriefView({
           </div>
         ) : (
           <p className="flex items-center gap-2 rounded-[10px] border border-[var(--border-2)] px-3.5 py-3 text-sm text-[var(--text-2)]">
-            <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success-500)]" aria-hidden />
+            <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success-text)]" aria-hidden />
             Nothing urgent. Your work here is on track.
           </p>
         )}
@@ -1338,7 +1338,7 @@ function StepTrail({ steps, working }: { steps: string[]; working: boolean }) {
           const live = working && i === steps.length - 1;
           return (
             <li key={`${i}-${s}`} className={cn("flex items-center gap-2 text-xs", live ? "text-[var(--text-2)]" : "text-[var(--text-4)]")}>
-              {live ? <Spinner size="sm" tone="brand" /> : <CheckIcon className="h-3.5 w-3.5 text-[var(--success-500)]" aria-hidden />}
+              {live ? <Spinner size="sm" tone="brand" /> : <CheckIcon className="h-3.5 w-3.5 text-[var(--success-text)]" aria-hidden />}
               {s}
               {live ? "…" : ""}
             </li>
@@ -1349,7 +1349,7 @@ function StepTrail({ steps, working }: { steps: string[]; working: boolean }) {
   }
   return (
     <button type="button" onClick={() => setOpen(true)} className="flex items-center gap-1.5 text-xs text-[var(--text-4)] transition hover:text-[var(--text-2)]">
-      <CheckIcon className="h-3.5 w-3.5 text-[var(--success-500)]" aria-hidden />
+      <CheckIcon className="h-3.5 w-3.5 text-[var(--success-text)]" aria-hidden />
       Looked at {steps.length} {steps.length === 1 ? "thing" : "things"}
       <ChevronDownIcon className="h-3 w-3" aria-hidden />
     </button>
@@ -1488,7 +1488,7 @@ function ChatItem({
     );
   }
   if (item.type === "notice") {
-    return <p className="rounded-[8px] bg-[var(--warning-50)] px-3 py-2 text-xs text-[var(--warning-500)]">{item.text}</p>;
+    return <p className="rounded-[8px] bg-[var(--warning-50)] px-3 py-2 text-xs text-[var(--warning-text)]">{item.text}</p>;
   }
   if (item.type === "answer") {
     return (

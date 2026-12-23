@@ -286,7 +286,7 @@ export function UserManagementTable({
   function restoreBy(m: ManagedMember) {
     if (m.status === "expired") return <span className="text-[var(--text-4)]">Window passed</span>;
     return (
-      <span className={cn((m.daysUntilPurge ?? 0) <= 7 ? "text-[var(--warning-500)]" : "text-[var(--text-2)]")}>
+      <span className={cn((m.daysUntilPurge ?? 0) <= 7 ? "text-[var(--warning-text)]" : "text-[var(--text-2)]")}>
         {m.daysUntilPurge} day{m.daysUntilPurge === 1 ? "" : "s"} left
       </span>
     );
