@@ -39,6 +39,12 @@ export const KNOWN_SUPER_ADMIN_EMAILS = ["dan@gitwork.co.uk"];
 
 const asJson = (v: unknown) => v as unknown as Prisma.InputJsonValue;
 
+/**
+ * The matrix as stored: with the permission ids this business has already been given (§467), so
+ * unticking one for every role isn't mistaken for an id that has never been seen.
+ */
+const matrixJson = (matrix: RoleMatrix) => asJson({ ...matrix, _known: ALL_PERMISSION_IDS });
+
 // ── Matrix get/set ─────────────────────────────────────────────────────────────
 export async function getRoleMatrix(workspaceId: string): Promise<RoleMatrix> {
   const ws = await prisma.workspace.findUnique({
@@ -62,7 +68,7 @@ export async function setRoleMatrix(workspaceId: string, matrix: RoleMatrix): Pr
   const normalized = normalizeMatrix(matrix);
   await prisma.workspace.update({
     where: { id: workspaceId },
-    data: { rolePermissions: asJson(normalized) },
+    data: { rolePermissions: matrixJson(normalized) },
   });
   await recomputeAllMembers(workspaceId, normalized);
   return normalized;
@@ -146,7 +152,7 @@ export async function migratePermissionModel(workspaceId: string): Promise<void>
   if (ws.rolePermissions == null) {
     await prisma.workspace.update({
       where: { id: workspaceId },
-      data: { rolePermissions: asJson(DEFAULT_ROLE_PERMISSIONS) },
+      data: { rolePermissions: matrixJson(DEFAULT_ROLE_PERMISSIONS) },
     });
     await freezeExistingMembers(workspaceId);
   } else {
@@ -160,14 +166,19 @@ export async function migratePermissionModel(workspaceId: string): Promise<void>
  * When new permission ids are introduced in the catalog after a workspace's matrix was
  * seeded, grant them to roles per DEFAULT_ROLE_PERMISSIONS so the new capability behaves
  * like it always existed (e.g. new Settings sections default to ADMIN-only). An id is
- * "new" only if it appears in NO stored role array — so a Super Admin's intentional
- * removals are never silently re-added.
+ * "new" only if it isn't in the stored `_known` list, so a Super Admin's intentional removals
+ * are never silently re-added. A matrix saved before `_known` existed falls back once to "in no
+ * role's array", which can't tell a removal from a new id (§467).
  */
 async function reconcileNewPermissions(workspaceId: string, stored: unknown): Promise<void> {
   const matrix = normalizeMatrix(stored);
-  const seen = new Set<string>([...matrix.ADMIN, ...matrix.STAFF, ...matrix.DEVELOPER]);
+  const known = (stored as { _known?: unknown } | null)?._known;
+  const seen = new Set<unknown>(Array.isArray(known) ? known : [...matrix.ADMIN, ...matrix.STAFF, ...matrix.DEVELOPER]);
   const newIds = ALL_PERMISSION_IDS.filter((id) => !seen.has(id));
-  if (newIds.length === 0) return;
+  if (newIds.length === 0) {
+    if (!Array.isArray(known)) await prisma.workspace.update({ where: { id: workspaceId }, data: { rolePermissions: matrixJson(matrix) } });
+    return;
+  }
 
   for (const role of ["ADMIN", "STAFF", "DEVELOPER"] as ConfigurableRoleId[]) {
     for (const id of newIds) {
@@ -184,7 +195,7 @@ async function reconcileNewPermissions(workspaceId: string, stored: unknown): Pr
   await prisma.workspace.update({
     where: { id: workspaceId },
     data: {
-      rolePermissions: asJson(matrix),
+      rolePermissions: matrixJson(matrix),
       ...(customChanged ? { roleSettings: asJson({ ...settings, custom }) } : {}),
     },
   });

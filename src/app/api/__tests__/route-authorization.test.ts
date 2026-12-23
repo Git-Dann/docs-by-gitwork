@@ -514,6 +514,8 @@ const VERDICTS: Record<string, string> = {
     "Revokes a token by presenting it. Possession of the token is the only credential that could apply, and revoking is the safe direction.",
   "GET mcp/route.ts":
     "The MCP transport. validateMcpBearer resolves the bearer to an McpConnection and the workspace it was approved in, which is the gate (§88).",
+  "DELETE me/mcp/connections/[id]/route.ts":
+    "Disconnecting your own Claude (§467). Any signed-in person may, whatever their role, because Connect Claude can be granted to anyone; revokeOwnConnection refuses a row that isn't the caller's, and someone viewing as another person is refused.",
   "GET integrations/gmail/callback/route.ts":
     "Google's OAuth redirect back to us. It carries Google's own code and the state we minted; there is no Foundry caller on the hop by design.",
   "GET integrations/google/callback/route.ts":

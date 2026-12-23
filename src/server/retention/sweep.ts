@@ -35,7 +35,14 @@ export async function runRetentionSweep(opts?: {
   const out: SweepResult = { workspaces: 0, tiered: [], skipped: 0, errors: [] };
 
   for (const ws of workspaces) {
-    const store = await getColdStore(ws);
+    // One business's broken Drive must not stop everyone else's retention (§468).
+    let store: Awaited<ReturnType<typeof getColdStore>>;
+    try {
+      store = await getColdStore(ws);
+    } catch (err) {
+      out.errors.push(`${ws.id}: ${String(err).slice(0, 160)}`);
+      continue;
+    }
     if (!store) {
       out.skipped += 1;
       continue;

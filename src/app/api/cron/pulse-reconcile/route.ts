@@ -39,8 +39,8 @@ export async function GET(request: NextRequest) {
       if (scan.checksCompletedAt) {
         // Checks are done & persisted — only AI is missing. Salvage as COMPLETED.
         const prevAgentData = (scan.agentData as Record<string, unknown> | null) ?? {};
-        await prisma.pulseScan.update({
-          where: { id: scan.id },
+        await prisma.pulseScan.updateMany({
+          where: { id: scan.id, status: "RUNNING" },
           data: {
             status: "COMPLETED",
             completedAt: new Date(),
@@ -53,8 +53,8 @@ export async function GET(request: NextRequest) {
         });
         salvaged++;
       } else {
-        await prisma.pulseScan.update({
-          where: { id: scan.id },
+        await prisma.pulseScan.updateMany({
+          where: { id: scan.id, status: "RUNNING" },
           data: {
             status: "FAILED",
             completedAt: new Date(),

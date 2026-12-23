@@ -296,7 +296,7 @@ export default function PulseScanDetailPage({
   return (
     <AppShell
       title={scan?.projectName ?? "Pulse scan"}
-      subtitle={scan ? undefined : "Loading…"}
+      subtitle={isLoading ? "Loading…" : undefined}
       hideContentHeader={true}
     >
       <div className="space-y-6">
@@ -321,6 +321,12 @@ export default function PulseScanDetailPage({
               <Skeleton key={i} className="h-20 rounded-[10px]" />
             ))}
           </div>
+        )}
+
+        {!isLoading && !scan && (
+          <p className="rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-6 text-center text-[13px] text-[var(--text-3)]">
+            This scan can&apos;t be found, or you don&apos;t have access to it.
+          </p>
         )}
 
         {!isLoading && scan?.status === "RUNNING" && (

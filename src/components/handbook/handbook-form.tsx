@@ -55,9 +55,12 @@ function estimateReadMinutes(content: string): number | null {
 export function HandbookForm({
   article,
   onSaved,
+  onCancel,
 }: {
   article?: HandbookRecord;
   onSaved?: (id: string) => void;
+  /** Where Cancel goes when the form is open in place of the article. */
+  onCancel?: () => void;
 }) {
   const router = useRouter();
   const { canManageHandbook } = usePermissions();
@@ -313,7 +316,7 @@ export function HandbookForm({
             type="button"
             variant="secondary"
             size="md"
-            onClick={() => router.push(isEdit && article ? `/app/handbook/${article.id}` : "/app/handbook")}
+            onClick={() => onCancel ? onCancel() : router.push(isEdit && article ? `/app/handbook/${article.id}` : "/app/handbook")}
           >
             Cancel
           </Button>

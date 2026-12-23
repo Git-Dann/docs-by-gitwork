@@ -65,6 +65,7 @@ vi.mock("@/lib/prisma", () => ({
 
 vi.mock("@/server/retention/cold-store", () => ({
   getColdStore: vi.fn(async () => ({
+    kind: "fs",
     remove: vi.fn(async (ref: { ref: string }) => {
       db.removedFromStore.push(ref.ref);
     }),
@@ -75,6 +76,7 @@ vi.mock("@/server/workspaces/scope", () => ({
   requestWorkspaceId: vi.fn(async (u: { workspaceId: string } | null) => u?.workspaceId ?? "gitwork"),
 }));
 
+import { getColdStore } from "@/server/retention/cold-store";
 import { approvePurge, getPurgeAttention, listPurgeCandidates } from "../purge";
 
 const ADMIN_A = { id: "u-a", workspaceId: "ws-a", role: "ADMIN" } as never;
@@ -129,6 +131,14 @@ describe("approvePurge", () => {
     const out = await approvePurge("ws-a", ["a1", "b1"]);
     expect(out.purged).toBe(1);
     expect(db.purged).toEqual(["a1"]);
+  });
+
+  it("keeps the record when the storage holding the file isn't the one connected", async () => {
+    vi.mocked(getColdStore).mockResolvedValueOnce(null);
+    const out = await approvePurge("ws-a", ["a1"]);
+    expect(out.purged).toBe(0);
+    expect(out.errors[0]).toMatch(/isn't connected/);
+    expect(db.purged).toEqual([]);
   });
 
   it("does not purge an archive still inside its retention window, even when its id is posted", async () => {

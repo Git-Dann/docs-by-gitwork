@@ -177,8 +177,12 @@ export async function createAuthCode(input: {
   scope: string;
   codeChallenge: string;
   codeChallengeMethod: string;
+  /** The business the person approved this in (§467). */
+  workspaceId: string;
 }): Promise<IssuedCode> {
-  const code = randomToken(AUTH_CODE_PREFIX);
+  // The code carries that business to the token step. Only the hash of the whole code is stored,
+  // so changing the business part makes it an unknown code.
+  const code = `${randomToken(AUTH_CODE_PREFIX)}.${input.workspaceId}`;
   const expiresAt = new Date(Date.now() + AUTH_CODE_TTL_SECONDS * 1000);
   await prisma.oAuthAuthCode.create({
     data: {
@@ -204,7 +208,7 @@ export async function consumeAuthCode(input: {
   clientId: string;
   redirectUri: string;
   codeVerifier: string;
-}): Promise<{ userId: string; scope: string }> {
+}): Promise<{ userId: string; scope: string; workspaceId: string | null }> {
   const codeHash = sha256Hex(input.code);
 
   // Single-use enforcement: update returns 0 rows if the code is already used
@@ -234,7 +238,7 @@ export async function consumeAuthCode(input: {
   });
   if (count === 0) throw new OAuthError("invalid_grant", "Authorization code already used.");
 
-  return { userId: row.userId, scope: row.scope };
+  return { userId: row.userId, scope: row.scope, workspaceId: input.code.split(".")[1] || null };
 }
 
 // ── token issuance ─────────────────────────────────────────────────────────
@@ -318,6 +322,7 @@ export async function issueTokens(input: {
         label: input.label ?? client.clientName,
       },
       update: {
+        workspaceId: input.workspaceId,
         label: input.label ?? client.clientName,
         revokedAt: null,
         connectedAt: now,
@@ -528,7 +533,7 @@ export const _internal = { safeEqualHex };
 // ── helper: workspace lookup for issuance ──────────────────────────────────
 
 /**
- * The workspace a NEW connection is approved in: the person's own (home-membership.ts), so
+ * The person's own workspace, for a code or token that doesn't name one: (home-membership.ts), so
  * Gitwork for every Gitwork member. Never an archived membership.
  */
 export async function workspaceIdForUser(userId: string): Promise<string | null> {

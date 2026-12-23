@@ -1249,3 +1249,6 @@ be resolved by reading. Do not renumber either one.
 - **§459** — HQ, My work, Money and the shared pickers, reviewed
 - **§460** — Docs and Press, reviewed: edits that could be lost, and the wrong document restored
 - **§461** — Dispatch, reviewed: questions it misread in Slack, and chats that stopped working
+- **§467** — Sign-in, billing, roles and MCP, reviewed: locked documents that could change, and permissions that came back
+- **§468** — Pulse, monitors and scheduled work, reviewed: outages nobody was told about, and re-scans that weren't comparable
+- **§469** — Studio, Settings, Starters and Handbook, reviewed: access saves that wiped clients, and edits undone by a deploy

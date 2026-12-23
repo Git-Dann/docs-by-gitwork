@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import type { PulseScanRecord } from "@/types/pulse";
 import {
   listPulseScans,
@@ -58,7 +58,7 @@ export function useSharePulseScan() {
     onSuccess: (_data, scanId) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
       // The list carries isShared/shareToken too, so it goes stale on a share.
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -70,7 +70,7 @@ export function useUnsharePulseScan() {
     mutationFn: unsharePulseScan,
     onSuccess: (_data, scanId) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -84,6 +84,11 @@ export function usePulseStats(enabled = true) {
     // fetch keeps a guest from firing a request that can only 403.
     enabled,
   });
+}
+
+/** Every list a scan appears in: Pulse's own, and the projects grouped from it. */
+function refreshScanLists(queryClient: QueryClient) {
+  for (const key of ["pulse-scans", "pulse-projects", "pulse-project"]) queryClient.invalidateQueries({ queryKey: [key] });
 }
 
 export function usePulseScans(params?: { clientId?: string }, enabled = true) {
@@ -276,7 +281,7 @@ export function usePulseScanStream(scanId: string, enabled: boolean) {
           // One authoritative fetch to pick up the heavy AI payload (llmAnalysis,
           // discoveryKit, competitorData) that the delta stream intentionally omits.
           queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-          queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+          refreshScanLists(queryClient);
           queryClient.invalidateQueries({ queryKey: ["pulse-stats"] });
           queryClient.invalidateQueries({ queryKey: ["pulse-portfolio"] });
         }
@@ -304,7 +309,7 @@ export function useCreatePulseScan() {
   return useMutation({
     mutationFn: createPulseScan,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -315,7 +320,7 @@ export function useDeletePulseScan() {
   return useMutation({
     mutationFn: deletePulseScan,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
       queryClient.invalidateQueries({ queryKey: ["pulse-stats"] });
       queryClient.invalidateQueries({ queryKey: ["pulse-portfolio"] });
     },
@@ -329,7 +334,7 @@ export function useRenamePulseScan() {
     mutationFn: ({ scanId, projectName }: { scanId: string; projectName: string }) => renamePulseScan(scanId, projectName),
     onSuccess: (_data, { scanId }) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -341,7 +346,7 @@ export function useCancelPulseScan() {
     mutationFn: cancelPulseScan,
     onSuccess: (_data, scanId) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -353,7 +358,7 @@ export function useRetryPulseScan() {
     mutationFn: retryPulseScan,
     onSuccess: (_data, scanId) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -365,7 +370,7 @@ export function useGeneratePulseProposal() {
     mutationFn: generateProposalFromScan,
     onSuccess: (_data: { proposalId: string }, scanId: string) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
       queryClient.invalidateQueries({ queryKey: ["proposals"] });
     },
   });
@@ -404,7 +409,7 @@ export function useReanalysePulseScan() {
       reanalysePulseScan(scanId, context),
     onSuccess: (_data, { scanId }) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }
@@ -414,7 +419,7 @@ export function useLoadDemoScan() {
   return useMutation({
     mutationFn: loadDemoScan,
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
       queryClient.invalidateQueries({ queryKey: ["pulse-stats"] });
     },
   });
@@ -521,7 +526,7 @@ export function useImportPulseLead() {
     mutationFn: importPulseLead,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["pulse-leads"] });
-      queryClient.invalidateQueries({ queryKey: ["pulse-scans"] });
+      refreshScanLists(queryClient);
     },
   });
 }

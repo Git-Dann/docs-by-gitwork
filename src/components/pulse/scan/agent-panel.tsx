@@ -8,6 +8,7 @@ import { useRunBrowserAgent, useRunDiscoveryKit } from "@/hooks/use-pulse";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useStarterList } from "@/hooks/use-starters";
 import { recommendStartersForScan } from "@/lib/starters-recommend";
+import { fixableCount } from "@/lib/pulse-fixable";
 import { useState } from "react";
 import { detectStoreTarget, STORE_NAME } from "@/lib/pulse-store-url";
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
@@ -115,6 +116,7 @@ export function AgentPanel({
         : scan.scoreBreakdown?.relevance?.target === "api" ? "api"
           : "web";
   const webProduct = ["WEB_APP", "SAAS", "MARKETING_SITE", "OTHER"].includes((scan.platform ?? "OTHER").toUpperCase());
+  const fixable = fixableCount(scan.checks);
   const slots: AgentSlot[] = [
     {
       id: "infra",
@@ -247,11 +249,13 @@ export function AgentPanel({
         : fixResult
           ? fixResult.summary
           : scan.inputType === "GITHUB_REPO"
-            ? `Fix the ${scan.checks.filter((c) => c.status === "FAIL").length} failing checks automatically`
+            ? fixable > 0
+              ? `Open a pull request for the ${fixable} ${fixable === 1 ? "finding" : "findings"} that can be fixed in code`
+              : "Nothing in this scan can be fixed by a pull request"
             : "Rescan with a GitHub repo URL — AI will read your code and open a PR fixing failing checks",
       actionLabel: fixError ? "Retry"
         : fixResult?.prUrl ? "View PR"
-        : scan.inputType === "GITHUB_REPO" ? "Run fix agent"
+        : scan.inputType === "GITHUB_REPO" ? (fixable > 0 ? "Run fix agent" : undefined)
         : "Start repo scan",
       onAction: fixResult?.prUrl
         ? () => window.open(fixResult.prUrl!, "_blank")

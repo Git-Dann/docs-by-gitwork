@@ -20,6 +20,7 @@ import { documentHref, isFileBacked } from "@/lib/document-href";
 import { docxText } from "@/lib/press-signature";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
 import { pressBodyOptionsFor } from "@/server/documents/press-theme";
+import { pressEditLock } from "@/server/documents/press-file";
 import {
   allowedDocTypesForUser,
   assertCan,
@@ -288,6 +289,10 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
           `${doc.title} is a ${doc.documentType} document. set_press_content only writes a PRESS (Word) document; an older Blocks document is edited in Docs.`,
         );
       }
+
+      // Out for signature, or signed: the app refuses the same edit (§467).
+      const locked = await pressEditLock(parsed.documentId);
+      if (locked) throw new Error(locked);
 
       const stored = await prisma.document.findUniqueOrThrow({
         where: { id: parsed.documentId },

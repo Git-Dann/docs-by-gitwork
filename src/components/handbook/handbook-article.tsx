@@ -20,6 +20,7 @@ import { cn, formatDate } from "@/lib/format";
 import { Button, buttonStyles } from "@/components/ui/button";
 import { ArticleMarkdown } from "@/components/handbook/article-markdown";
 import { ArticleHero } from "@/components/handbook/article-hero";
+import { useToast } from "@/components/ui/toast";
 import { HandbookForm } from "@/components/handbook/handbook-form";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 
@@ -30,6 +31,7 @@ export function HandbookArticleView({ articleId }: { articleId: string }) {
   const { mutate: deleteArticle } = useDeleteHandbookArticle();
   const { mutate: toggleFeatured } = useToggleHandbookFeatured();
   const [editing, setEditing] = useState(false);
+  const toast = useToast();
 
   if (isLoading) {
     return (
@@ -54,7 +56,7 @@ export function HandbookArticleView({ articleId }: { articleId: string }) {
   }
 
   if (editing) {
-    return <HandbookForm article={article} onSaved={() => setEditing(false)} />;
+    return <HandbookForm article={article} onSaved={() => setEditing(false)} onCancel={() => setEditing(false)} />;
   }
 
   return (
@@ -100,8 +102,10 @@ export function HandbookArticleView({ articleId }: { articleId: string }) {
               size="sm"
               onClick={() => {
                 if (confirm(`Delete "${article.title}"? This can't be undone.`)) {
-                  deleteArticle(article.id);
-                  router.push("/app/handbook");
+                  deleteArticle(article.id, {
+                    onSuccess: () => router.push("/app/handbook"),
+                    onError: (err) => toast.error("Couldn't delete the article", err instanceof Error ? err.message : undefined),
+                  });
                 }
               }}
               leadingIcon={<TrashIcon className="h-4 w-4" />}

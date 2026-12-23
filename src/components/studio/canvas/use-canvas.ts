@@ -13,6 +13,7 @@ import { CANVAS_SIZES, STORAGE_KEY_CANVAS, newLayerId, reskinDoc, sizeById } fro
 import { adaptDoc } from "./resize";
 import { cloneLayers } from "./selection";
 import { restack } from "./tools";
+import { useAutosave } from "../autosave";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
 
@@ -138,14 +139,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     setHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY_CANVAS, JSON.stringify({ slides: deck.slides, index: deck.index } satisfies Persisted));
-    } catch {
-      /* storage full or blocked: the design stays on screen, it just isn't kept for next time */
-    }
-  }, [deck, hydrated]);
+  useAutosave(STORAGE_KEY_CANVAS, deck satisfies Persisted, hydrated);
 
   const pushHistory = useCallback((snapshot: Deck) => {
     past.current.push(snapshot);
@@ -424,7 +418,8 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     duplicateSlide,
     removeSlide,
     moveSlide,
-    selectedIds: selection.map((l) => l.id),
+    // In the order they were picked: "Same size" copies the first one picked.
+    selectedIds: selectedIds.filter((id) => doc.layers.some((l) => l.id === id)),
     selection,
     selectedId,
     selected,

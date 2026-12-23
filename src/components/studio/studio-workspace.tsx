@@ -32,6 +32,8 @@ import { buildSocialPreset, ensureBrandFonts, useStudioBrand } from "./brand";
 import { Slider } from "./controls";
 import { btnPrimary, btnSecondary, Field, IconBtn, NumberInput, PanelHeader, SectionRule, Segmented, Toggle } from "./studio-ui";
 import { ArtboardBody } from "./templates";
+import { useAutosave } from "./autosave";
+import { useToast } from "@/components/ui/toast";
 
 interface StudioState {
   assetType: AssetTypeId;
@@ -120,14 +122,12 @@ export function StudioWorkspace() {
     setHydrated(true);
   }, []);
 
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch {
-      /* ignore */
-    }
-  }, [state, hydrated]);
+  useAutosave(STORAGE_KEY, state, hydrated);
+  const toast = useToast();
+  const exportFailed = useCallback(
+    (err: unknown) => toast.error("Couldn't export", err instanceof Error && err.message ? err.message : "Try again, or use smaller pictures."),
+    [toast],
+  );
 
   const { assetType, content } = state;
 
@@ -257,11 +257,13 @@ export function StudioWorkspace() {
         await ensureBrandFonts(brand.fontLoadSpecs);
         await document.fonts.ready;
         await exportOne({ filename: fileBase(b), node, background: b.preset.bg }, state.format, state.scale);
+      } catch (err) {
+        exportFailed(err);
       } finally {
         setBusy(false);
       }
     },
-    [fileBase, state.format, state.scale, brand.fontLoadSpecs],
+    [fileBase, state.format, state.scale, brand.fontLoadSpecs, exportFailed],
   );
 
   const doDownload = useCallback(async () => {
@@ -279,11 +281,13 @@ export function StudioWorkspace() {
         setProgress({ done: 0, total: targets.length });
         await exportAllZip(targets, state.format, state.scale, `gitwork-studio-${assetType}.zip`, (done, total) => setProgress({ done, total }));
       }
+    } catch (err) {
+      exportFailed(err);
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [boards, fileBase, state.format, state.scale, assetType, brand.fontLoadSpecs]);
+  }, [boards, fileBase, state.format, state.scale, assetType, brand.fontLoadSpecs, exportFailed]);
 
   const setZoomClamped = (v: number) => setZoom(Math.min(3, Math.max(0.5, Math.round(v * 100) / 100)));
 

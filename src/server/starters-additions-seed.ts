@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { editedStarterSlugs } from "@/server/starters-edited";
 import type { StarterType, StarterContent } from "@/server/starters";
 import ADDITIONS_1 from "@/data/starters-additions-1.json";
 import ADDITIONS_2 from "@/data/starters-additions-2.json";
@@ -35,18 +36,18 @@ const STARTER_ADDITIONS: StarterAddition[] = [
 ];
 
 export async function seedStarterAdditions(workspaceId: string): Promise<number> {
+  const edited = await editedStarterSlugs(STARTER_ADDITIONS.map((s) => s.slug));
   for (const s of STARTER_ADDITIONS) {
     const content = s.content as unknown as Prisma.InputJsonValue;
     await prisma.starter.upsert({
       where: { slug: s.slug },
-      update: {
+      update: edited.has(s.slug) ? {} : {
         name: s.name,
         summary: s.summary,
         description: s.description,
         type: s.type,
         tags: s.tags,
         content,
-        isArchived: false,
       },
       create: {
         workspaceId,

@@ -906,6 +906,24 @@ export async function mergeUserAccounts(
     });
     result.transferred.candidateEmailUpdated = candidateUpdate.count > 0;
 
+    // ── What would otherwise be deleted with the account (§467) ─────────────
+    // Each of these cascades from the user (or, for an invite, blocks the delete).
+    const from = { userId: mergeUser.id };
+    const to = { userId: keepUser.id };
+    await tx.document.updateMany({ where: { ownerId: mergeUser.id }, data: { ownerId: keepUser.id } });
+    await tx.signatureRequest.updateMany({ where: { createdById: mergeUser.id }, data: { createdById: keepUser.id } });
+    await tx.proofDocument.updateMany({ where: { ownerId: mergeUser.id }, data: { ownerId: keepUser.id } });
+    await tx.workspaceInvite.updateMany({ where: { invitedById: mergeUser.id }, data: { invitedById: keepUser.id } });
+    await tx.workspaceInvite.updateMany({ where: { acceptedById: mergeUser.id }, data: { acceptedById: keepUser.id } });
+    await tx.broadcast.updateMany({ where: { createdById: mergeUser.id }, data: { createdById: keepUser.id } });
+    await tx.teamMessage.updateMany({ where: { authorId: mergeUser.id }, data: { authorId: keepUser.id } });
+    await tx.handover.updateMany({ where: from, data: to });
+    await tx.deskReminder.updateMany({ where: from, data: to });
+    // One absence a day each: where both accounts have the day, the kept account's stands.
+    const absences = await tx.absence.findMany({ where: { userId: keepUser.id }, select: { workspaceId: true, date: true } });
+    if (absences.length) await tx.absence.deleteMany({ where: { ...from, OR: absences } });
+    await tx.absence.updateMany({ where: from, data: to });
+
     // ── Delete the merged user (cascades DeviceToken, oauth tokens, etc.) ────
     await tx.user.delete({ where: { id: mergeUser.id } });
   });

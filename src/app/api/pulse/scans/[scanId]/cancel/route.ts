@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getPulseScan, cancelPulseScan, requireScanAccess } from "@/server/pulse";
+import { assertCan, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +11,7 @@ export async function POST(
   { params }: { params: Promise<{ scanId: string }> },
 ) {
   try {
+    assertCan(await getEffectiveUserOrNull(request), canManagePulse, "cancel Pulse scans");
     const { scanId } = await params;
     await requireScanAccess(request, scanId);
     const scan = await getPulseScan(scanId, await workspaceIdForRequest(request));

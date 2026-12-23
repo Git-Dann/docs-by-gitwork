@@ -9554,3 +9554,59 @@ A review of everything a client can receive: share pages, one-page links and Sla
   about. A failed load no longer reads as "not switched on" or "nothing yet".
 - **Slack "Add comment"** closed as if it had worked when it hadn't. The person gets their words back by DM.
 - **Dates in Excel files** in the library were read as numbers (46387). Files already there need Read again.
+
+## §467 — Sign-in, billing, roles and MCP, reviewed
+
+- **A document sent for signature could still be changed over MCP.** `replace_press_file`,
+  `set_press_content` and the rest now refuse a locked document, as the editor does (`pressEditLock`).
+- **Connecting Claude lands in the business the person was in.** The authorisation code carries the
+  workspace it was approved in, where it used to connect to whichever business the person joined first.
+- **Permissions taken off Admin or Staff came back.** A saved role matrix records the permissions that
+  existed when it was saved (`_known`), so only ones added to Foundry since are filled in from the defaults.
+- **Billing**: a late invoice payment no longer revives a cancelled subscription. A sign-up that fails
+  halfway gives its link back, so the person can try again.
+- **Someone removed from a business stays removed** when they sign in with Google again. A new person who
+  joins that way is counted as a seat straight away.
+- **Password accounts outside Gitwork can edit their own name.** Anyone can disconnect their own Claude,
+  not only Admins.
+- **Merging two accounts** moves the person's documents, signature requests, invites, broadcasts, messages,
+  handovers, reminders and absences first, where deleting the old account took them with it. My work isn't
+  moved: only its own routes may read it (§291).
+
+## §468 — Pulse, monitors and scheduled work, reviewed
+
+- **Two services that went down in the same moment silenced each other**, so nobody was told. Only the one
+  announced earlier counts now (`shouldPostAlert`), so exactly one of them posts.
+- **A failing monitor was checked every two minutes, not every minute**: the time is stored when the check
+  ends, a second past the cron. Checks may run 30 seconds early (`CHECK_SLACK_MS`).
+- **Re-scan and benchmark** dropped the platform and target markets, so the new score wasn't comparable with
+  the old one. They, and "Set up monitor", say when they fail.
+- **Weekly summary**: an issue is "fixed" only when its check passed. It used to be anything missing from
+  this week's failures, including checks that were switched off or couldn't run.
+- **Pulse alerts** name the problem instead of its key, and a first run calls nothing new.
+- **Retention**: one business's broken Drive stopped the sweep for everyone, and the Dispatch chat and phone
+  audio deletions with it. An archive is never marked deleted while its file can't be reached.
+- **Who can do what**: monitors are for the team only; a monitor's client is checked; renaming, deleting,
+  retrying and cancelling a scan need the same access as opening and starting one. Cancelling a scan that
+  has just finished leaves its result.
+- **Auto-fix** offers only what it can put in a pull request (`src/lib/pulse-fixable.ts`), instead of
+  promising to fix every failing check. A repo scan usually has none.
+- A scan that can't be found says so, where it read "Loading…" for ever. The Monitors page keeps showing the
+  last answer when a refresh fails.
+
+## §469 — Studio, Settings, Starters and Handbook, reviewed
+
+- **Saving someone's access could wipe their clients.** When the list failed to load, Save wrote an empty one.
+  It's now only written when it loaded and was changed.
+- **Edited starters went back to the shipped text on every deploy**, and archived ones came back. A starter
+  with a saved version is left alone (`src/server/starters-edited.ts`).
+- **Studio said nothing when the browser was full**, and the design was gone on reload. It says so once
+  (`useAutosave`). A failed export says so too.
+- **Reopening Canvas restyled the design** for the client already picked, over the person's own colours. It
+  only restyles when the client changes.
+- **Opening a saved Screenshots or Icons design** replaced the one on screen for good; there's an Undo.
+- **Screenshots**: a translated headline can be emptied and written again. **Canvas**: "Same size" copies the
+  first layer picked, and clicking a template's name renames it instead of loading it.
+- **Email settings**: the from name and reply-to can be cleared.
+- **Starters and Handbook**: deleting, duplicating and saving say when they fail, a recipe asks before it's
+  deleted, restoring a version shows its prompt, and Cancel on a Handbook article closes the editor.

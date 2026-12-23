@@ -83,7 +83,7 @@ export async function GET() {
     // profile to source it from), and a JWT carries whatever name it was minted with — so
     // without this guard the next GET after a rename would quietly write the OLD name back
     // and the edit would appear to revert on its own.
-    const ownsOwnName = isPasswordLoginAllowed(membership?.role);
+    const ownsOwnName = isPasswordLoginAllowed(membership?.role, membership?.workspace.slug);
     if (!ownsOwnName && sessionName && sessionName !== (mutableUser.name ?? "")) {
       await prisma.user.update({
         where: { id: mutableUser.id },

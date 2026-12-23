@@ -189,23 +189,35 @@ export interface SiblingAlert {
   alertKind: string | null;
   /** When the sibling's outage was announced. */
   alertedDownAt: Date | null;
+  id?: string;
 }
+
+/**
+ * How early a check may run and still count as due. The time is stored when a check finishes, a
+ * second or so into the minute, so a strict "a minute ago" skipped every other run of the
+ * every-minute cron: a failing monitor was checked every two minutes (§468).
+ */
+export const CHECK_SLACK_MS = 30_000;
 
 /**
  * Whether this alert should be posted, given the other monitors on the same client.
  *
  * - **Down / unstable**: not when another service on the client was announced down within
  *   `GROUP_ALERTS_WITHIN_MS` and is still out — that post already lists every service with its
- *   status. The incident is still recorded on this monitor either way.
+ *   status. The incident is still recorded on this monitor either way. Two that go down in the
+ *   same moment are checked side by side, so only the EARLIER one counts (the lower id on a tie):
+ *   each used to see the other as already announced, and neither was posted (§468).
  * - **Recovered / stable**: only when nothing else on the client is still out, so the "back" post
  *   comes once, when the client is actually back, rather than once per service.
  */
-export function shouldPostAlert(kind: NonNullable<AlertDecision>["kind"], siblings: SiblingAlert[], now: Date): boolean {
+export function shouldPostAlert(kind: NonNullable<AlertDecision>["kind"], siblings: SiblingAlert[], now: Date, id = ""): boolean {
   const stillOut = siblings.filter((s) => s.alertKind === "down" || s.alertKind === "flaky");
   if (kind === "recovered" || kind === "stable") return stillOut.length === 0;
-  return !stillOut.some(
-    (s) => s.alertedDownAt && now.getTime() - s.alertedDownAt.getTime() <= GROUP_ALERTS_WITHIN_MS,
-  );
+  return !stillOut.some((s) => {
+    if (!s.alertedDownAt) return false;
+    const ago = now.getTime() - s.alertedDownAt.getTime();
+    return (ago > 0 && ago <= GROUP_ALERTS_WITHIN_MS) || (ago === 0 && (s.id ?? "") < id);
+  });
 }
 
 /** How often a monitor is checked right now: its own interval, or every minute while failing. */
