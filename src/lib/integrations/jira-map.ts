@@ -27,6 +27,7 @@ export const JIRA_ISSUE_FIELDS = [
   "updated",
   "created",
   "resolutiondate",
+  "project",
 ] as const;
 
 export interface JiraIssue {
@@ -179,14 +180,15 @@ export function adfToText(doc: unknown, max = JIRA_DESCRIPTION_MAX): string {
           for (const p of parts) {
             const pn = obj(p);
             if (pn && own(pn, "type") === "paragraph") {
-              push(`${listPrefix}${first ? marker : "  "}${children(pn).map((c) => inline(c, depth + 2)).join("")}\n`);
+              push(`${listPrefix}${first ? marker : " ".repeat(marker.length)}${children(pn).map((c) => inline(c, depth + 2)).join("")}\n`);
               first = false;
             } else {
-              block(p, depth + 2, `${listPrefix}  `);
+              // As deep as the marker is wide, which is what makes it a nested list when read back (§447).
+              block(p, depth + 2, `${listPrefix}${" ".repeat(marker.length)}`);
             }
           }
         }
-        push("\n");
+        if (!listPrefix) push("\n");
         return;
       }
       case "codeBlock":

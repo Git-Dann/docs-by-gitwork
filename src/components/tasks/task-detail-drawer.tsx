@@ -55,6 +55,7 @@ import { releaseLabel } from "@/lib/tasks/releases";
 import { CardPicker, CardProgressChip, ItemTypeChip, TierChip } from "@/components/tasks/product-card-parts";
 import { ClientFeedbackSection } from "@/components/tasks/client-feedback-section";
 import { isProductCard } from "@/lib/tasks/product-cards";
+import { CardToolRow } from "@/components/integrations/card-tool-row";
 import Link from "next/link";
 
 const ADMIN_ROLES = new Set(["ADMIN", "SUPER_ADMIN"]);
@@ -859,6 +860,7 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
               <div className="flex flex-wrap items-start gap-2">
                 <FollowUpRow key={task.flag?.at ?? "none"} task={task} />
                 <BlockedSection task={task} />
+                <CardToolRow taskId={task.id} className={TOOL_BUTTON} />
               </div>
 
               {task.scribeSource ? <ScribeSourcePanel task={task} /> : null}

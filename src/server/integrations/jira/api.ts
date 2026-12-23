@@ -9,20 +9,56 @@
 import { accessTokenFor } from "@/server/integrations/credentials";
 import { JiraAuthError } from "@/server/integrations/jira/oauth";
 import { JIRA_ISSUE_FIELDS, type JiraIssue } from "@/lib/integrations/jira-map";
+import type { JiraTransition } from "@/lib/integrations/jira-write";
 
 export class JiraApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
+    /** Jira's own explanation, without the address or code. */
+    public readonly reason: string | null = null,
   ) {
     super(message);
   }
+}
+
+export interface JiraFieldMeta {
+  id: string;
+  name: string;
+  /** Required, and Jira won't fill it in by itself. */
+  needed: boolean;
+  options: { id: string; name: string }[];
+}
+
+function fieldMeta(id: string, raw: unknown): JiraFieldMeta {
+  const o = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+  const options = Array.isArray(o.allowedValues) ? o.allowedValues : [];
+  return {
+    id,
+    name: typeof o.name === "string" ? o.name.slice(0, 100) : id,
+    needed: o.required === true && o.hasDefaultValue !== true,
+    options: options.flatMap((v) => {
+      const x = v as Record<string, unknown> | null;
+      return x && typeof x.id === "string" && typeof x.name === "string" ? [{ id: x.id, name: x.name }] : [];
+    }),
+  };
 }
 
 export interface JiraProject {
   id: string;
   key: string;
   name: string;
+}
+
+/** "Due date is not on the screen", out of Jira's { errorMessages, errors }. */
+function jiraReason(text: string): string | null {
+  try {
+    const { errorMessages, errors } = JSON.parse(text) as { errorMessages?: unknown; errors?: unknown };
+    const said = [...(Array.isArray(errorMessages) ? errorMessages : []), ...(errors && typeof errors === "object" ? Object.values(errors) : [])].filter((m): m is string => typeof m === "string" && m.trim() !== "");
+    return said.length ? said.join(" ").slice(0, 300) : null;
+  } catch {
+    return null;
+  }
 }
 
 const MAX_RETRY_WAIT_MS = 30_000;
@@ -41,7 +77,7 @@ export class JiraApi {
     return `https://api.atlassian.com/ex/jira/${encodeURIComponent(this.siteId)}/rest/api/3`;
   }
 
-  async request<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  async request<T>(path: string, init: { method?: string; body?: unknown; once?: boolean } = {}): Promise<T> {
     let token = await accessTokenFor(this.connectionId);
     let refreshed = false;
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -60,7 +96,8 @@ export class JiraApi {
         token = await accessTokenFor(this.connectionId, { force: true });
         continue;
       }
-      if ((res.status === 429 || res.status === 503) && attempt < 3) {
+      // `once`: a 503 may have done it anyway, and a second issue is worse than an error.
+      if ((res.status === 429 || (res.status === 503 && !init.once)) && attempt < 3) {
         const retryAfter = Number(res.headers.get("retry-after"));
         await sleep(Math.min(MAX_RETRY_WAIT_MS, Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 2000 * (attempt + 1)));
         continue;
@@ -68,7 +105,7 @@ export class JiraApi {
       if (res.status === 401) throw new JiraAuthError("Jira refused our sign-in after a refresh.", true);
       if (!res.ok) {
         const text = await res.text().catch(() => "");
-        throw new JiraApiError(`Jira answered ${res.status} for ${path.split("?")[0]}${text ? `: ${text.slice(0, 300)}` : ""}`, res.status);
+        throw new JiraApiError(`Jira answered ${res.status} for ${path.split("?")[0]}${text ? `: ${text.slice(0, 300)}` : ""}`, res.status, jiraReason(text));
       }
       if (res.status === 204) return undefined as T;
       return (await res.json()) as T;
@@ -108,6 +145,65 @@ export class JiraApi {
       }
     }
     return { issues, nextPageToken: page.isLast === false && typeof page.nextPageToken === "string" ? page.nextPageToken : null };
+  }
+
+  /** One issue as it is now. Search can lag behind an edit; this doesn't. Null when it's gone. */
+  async issue(id: string): Promise<JiraIssue | null> {
+    try {
+      const o = await this.request<Record<string, unknown>>(`/issue/${encodeURIComponent(id)}?fields=${JIRA_ISSUE_FIELDS.join(",")}`);
+      return typeof o.id === "string" && typeof o.key === "string" && o.fields && typeof o.fields === "object" ? { id: o.id, key: o.key, fields: o.fields as Record<string, unknown> } : null;
+    } catch (err) {
+      if (err instanceof JiraApiError && err.status === 404) return null;
+      throw err;
+    }
+  }
+
+  /** The fields this account may edit on an issue right now. */
+  async editable(id: string): Promise<Record<string, JiraFieldMeta>> {
+    const r = await this.request<{ fields?: Record<string, unknown> }>(`/issue/${encodeURIComponent(id)}/editmeta`);
+    return Object.fromEntries(Object.entries(r.fields ?? {}).map(([k, v]) => [k, fieldMeta(k, v)]));
+  }
+
+  async edit(id: string, fields: Record<string, unknown>): Promise<void> {
+    await this.request(`/issue/${encodeURIComponent(id)}`, { method: "PUT", body: { fields } });
+  }
+
+  /** The moves its workflow allows from where it is. */
+  async transitions(id: string): Promise<JiraTransition[]> {
+    const r = await this.request<{ transitions?: unknown[] }>(`/issue/${encodeURIComponent(id)}/transitions?expand=transitions.fields`);
+    return (r.transitions ?? []).flatMap((t) => {
+      const o = t as { id?: unknown; name?: unknown; to?: unknown; isAvailable?: unknown; fields?: unknown };
+      if (typeof o?.id !== "string" || !o.to || typeof o.to !== "object" || o.isAvailable === false) return [];
+      const fields = o.fields && typeof o.fields === "object" ? Object.entries(o.fields).map(([k, v]) => fieldMeta(k, v)) : [];
+      return [{ id: o.id, name: typeof o.name === "string" ? o.name : "", to: o.to as Record<string, unknown>, needs: fields.filter((f) => f.needed).map((f) => f.name) }];
+    });
+  }
+
+  async move(id: string, transitionId: string): Promise<void> {
+    await this.request(`/issue/${encodeURIComponent(id)}/transitions`, { method: "POST", body: { transition: { id: transitionId } } });
+  }
+
+  async issueTypes(projectKey: string): Promise<{ id: string; name: string; subtask: boolean; level: number }[]> {
+    const r = await this.request<{ issueTypes?: unknown[] }>(`/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes?maxResults=100`);
+    return (r.issueTypes ?? []).flatMap((t) => {
+      const o = t as Record<string, unknown>;
+      return typeof o?.id === "string" && typeof o.name === "string" ? [{ id: o.id, name: o.name, subtask: o.subtask === true, level: typeof o.hierarchyLevel === "number" ? o.hierarchyLevel : 0 }] : [];
+    });
+  }
+
+  /** The fields making one of these takes. */
+  async creatable(projectKey: string, typeId: string): Promise<JiraFieldMeta[]> {
+    const r = await this.request<{ fields?: unknown[] }>(`/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes/${encodeURIComponent(typeId)}?maxResults=200`);
+    return (r.fields ?? []).flatMap((f) => {
+      const id = (f as { fieldId?: unknown } | null)?.fieldId;
+      return typeof id === "string" ? [fieldMeta(id, f)] : [];
+    });
+  }
+
+  async create(fields: Record<string, unknown>): Promise<string> {
+    const r = await this.request<{ id?: unknown }>("/issue", { method: "POST", body: { fields }, once: true });
+    if (typeof r.id !== "string") throw new JiraApiError("Jira didn't say what it made.", 502);
+    return r.id;
   }
 
   async myself(): Promise<{ displayName: string | null }> {

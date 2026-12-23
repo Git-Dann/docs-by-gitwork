@@ -7927,6 +7927,8 @@ model IntegrationConnection {
   connectedAt         DateTime?
   /// Per-client mapping (statuses, priorities). Null = the adapter's defaults.
   config              Json?
+  /// Changes made in Foundry go back to the tool (§447). Only for tools whose adapter can write.
+  sendChanges         Boolean             @default(false)
   lastSyncedAt        DateTime?
   lastSyncStats       Json?
   lastSyncError       String?             @db.Text
@@ -8018,6 +8020,13 @@ model IntegrationLink {
   externalKey       String?
   base              Json?
   externalUpdatedAt DateTime?
+  /// Two-way sync (§447). Fields deliberately not sent, by field (src/lib/integrations/holds.ts).
+  /// Null = never compared, so whatever differs now is left alone.
+  holds             Json?
+  /// The card's updatedAt when it was last compared: anything later is an edit to look at.
+  localSeenAt       DateTime?
+  /// The tool wouldn't take one of the card's changes, and a person should know.
+  stuck             Boolean               @default(false)
   createdAt         DateTime              @default(now())
   updatedAt         DateTime              @updatedAt
 

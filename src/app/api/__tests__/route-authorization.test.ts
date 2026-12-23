@@ -238,6 +238,8 @@ const GATED_CALLEES: Record<string, { file: string; why: string }> = {
   "publishRollup": { file: "src/server/tasks-standup.ts", why: "assertCanPublishTaskRollup(): only a lead who may publish roll-ups previews or posts them." },
   "pushDailyUpdate": { file: "src/server/tasks-standup.ts", why: "Reads tasks only through listTasks(), which runs assertClientInScope, and posts only the caller's own day." },
   "addTaskAttachment": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "cardFor": { file: "src/server/integrations/cards.ts", why: "Finds the task in the caller's own workspace, then assertClientAccess(): a developer reaches only cards on clients they are assigned to." },
+  "cardIntegration": { file: "src/server/integrations/cards.ts", why: "Starts with cardFor(), which runs assertClientAccess() on the card's client before any link or connection is read." },
   "addTaskComment": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
   "batchCreateTasks": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
   "batchDeleteTasks": { file: "src/server/tasks.ts", why: "loadTasksInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
