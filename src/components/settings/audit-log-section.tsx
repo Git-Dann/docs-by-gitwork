@@ -89,6 +89,7 @@ const ACTION_PHRASES: Record<string, (target: string | null) => string> = {
   "integration.email.configured": () => "set up email",
   "integrations.connection.connected": () => "connected an integration",
   "integrations.connection.disconnected": () => "disconnected an integration",
+  "integrations.push_address.created": () => "made an address for an automation to send work to",
   "integrations.connect_link.created": () => "made a link for a client to connect a tool",
   "team.member.invited": () => "invited a member",
   "team.member.role_changed": (t) => (t?.endsWith(":permissions") ? "changed a member's permissions" : "changed a member's role"),

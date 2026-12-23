@@ -6110,7 +6110,8 @@ export async function getClientIntegrations(slug: string): Promise<import("@/typ
 }
 
 export type AddIntegrationBody =
-  | { provider: Exclude<import("@/types/integrations").IntegrationProviderId, "AI">; connectionId?: string }
+  | { provider: import("@/lib/integrations/providers").LinkedProviderId; connectionId?: string }
+  | { provider: "PUSH"; name?: string; connectionId?: string }
   | { provider: "AI"; name?: string; links: string[]; text?: string; brief?: string };
 
 export async function addClientIntegration(

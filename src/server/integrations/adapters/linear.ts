@@ -1,6 +1,7 @@
 /** Linear: a team's issues, over its GraphQL API with a personal key (CLAUDE.md §445). */
 
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
+import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { apiJson } from "@/server/integrations/adapters/http";
 import { ProviderError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
 
@@ -50,6 +51,7 @@ export function linearItem(n: unknown): ExternalItem | null {
       dueDate: prop(n, "dueDate"),
     }),
     parentId: text(prop(prop(n, "parent"), "id"), 100),
+    releaseId: text(prop(prop(n, "project"), "id"), 100),
     archived: Boolean(prop(n, "archivedAt")),
     meta: { key, status: text(prop(prop(n, "state"), "name"), 200), assignee: text(prop(prop(n, "assignee"), "displayName"), 200) },
   };
@@ -57,9 +59,14 @@ export function linearItem(n: unknown): ExternalItem | null {
 
 const ISSUES = `query Issues($team: ID!, $after: String, $since: DateTimeOrDuration) {
   issues(first: 100, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } }, updatedAt: { gte: $since } }) {
-    nodes { id identifier title description url updatedAt archivedAt dueDate priority state { name type } parent { id } assignee { displayName } }
+    nodes { id identifier title description url updatedAt archivedAt dueDate priority state { name type } parent { id } project { id } assignee { displayName } }
     pageInfo { hasNextPage endCursor }
   }
+}`;
+
+/** A Linear project is what a team plans by: a name, a start and a target date. */
+const PROJECTS = `query Projects($team: String!, $after: String) {
+  team(id: $team) { projects(first: 50, after: $after) { nodes { id name startDate targetDate completedAt canceledAt archivedAt } pageInfo { hasNextPage endCursor } } }
 }`;
 
 export const linearAdapter: ProviderAdapter = {
@@ -86,6 +93,21 @@ export const linearAdapter: ProviderAdapter = {
         },
       ];
     });
+  },
+  async releases({ secrets, scopeKey }) {
+    const out: ExternalRelease[] = [];
+    let after: string | null = null;
+    do {
+      const page: unknown = prop(prop(await query(secrets.apiKey, PROJECTS, { team: scopeKey, after }), "team"), "projects");
+      for (const p of asArray(prop(page, "nodes"))) {
+        const done = prop(p, "completedAt");
+        const r = externalRelease({ id: prop(p, "id"), name: prop(p, "name"), startDate: prop(p, "startDate"), endDate: prop(p, "targetDate") ?? done, released: Boolean(done), archived: Boolean(prop(p, "archivedAt") || prop(p, "canceledAt")) });
+        if (r) out.push(r);
+      }
+      const info = prop(page, "pageInfo");
+      after = prop(info, "hasNextPage") === true ? text(prop(info, "endCursor"), 500) : null;
+    } while (after && out.length < 500);
+    return out;
   },
   async *items({ secrets, scopeKey, since }) {
     let after: string | null = null;

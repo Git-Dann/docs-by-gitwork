@@ -1230,3 +1230,4 @@ be resolved by reading. Do not renumber either one.
 - **§445** — Integrations: any tool, matched to the board, and an AI that reads links
 - **§446** — Social: a post that names someone not in the facts is rewritten, then flagged
 - **§447** — Jira is two-way: a change made in Foundry is made in Jira
+- **§448** — Integrations: releases, timelines and epics come across, and any platform can be linked

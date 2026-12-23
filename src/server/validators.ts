@@ -4,6 +4,7 @@ import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
 import { SuiteItemsSchema } from "@/lib/press-billing";
 import { z } from "zod";
 import { COLLECT_LIMITS } from "@/lib/integrations/collect";
+import { LINKED_PROVIDERS } from "@/lib/integrations/providers";
 import { RELEASE_LIMITS, safeReleaseDocUrl } from "@/lib/tasks/releases";
 import { PROJECT_LIMITS, PROJECT_STATUSES } from "@/lib/project-budget";
 import {
@@ -2970,7 +2971,11 @@ export const teamTextPagePatchSchema = z
 const connectionRef = z.string().trim().min(1).max(100);
 /** Make a client's connect link, or a fresh one for a connection that's there. */
 const integrationLinkSchema = z
-  .object({ provider: z.enum(["JIRA", "LINEAR", "GITHUB", "TRELLO", "ASANA", "CLICKUP", "FEED"]), connectionId: connectionRef.optional() })
+  .object({ provider: z.enum(LINKED_PROVIDERS), connectionId: connectionRef.optional() })
+  .strict();
+/** An address for an automation to send to, or a new one for a connection that's there (§448). */
+const integrationPushSchema = z
+  .object({ provider: z.literal("PUSH"), name: z.string().trim().max(120, "Keep the name under 120 characters.").optional(), connectionId: connectionRef.optional() })
   .strict();
 /** Two-way sync on or off, and adding one card to a tool (§447). */
 export const integrationSettingsSchema = z.object({ sendChanges: z.boolean() }).strict();
@@ -2985,7 +2990,7 @@ export const integrationCollectorSchema = z
     brief: z.string().trim().max(COLLECT_LIMITS.brief, `Keep it under ${COLLECT_LIMITS.brief} characters.`).optional(),
   })
   .strict();
-export const integrationCreateSchema = z.discriminatedUnion("provider", [integrationLinkSchema, integrationCollectorSchema]);
+export const integrationCreateSchema = z.discriminatedUnion("provider", [integrationLinkSchema, integrationPushSchema, integrationCollectorSchema]);
 /** The keys a client pastes on their connect link. Which ones are needed is the provider's (readCredentialFields). */
 export const integrationCredentialsSchema = z
   .object({ fields: z.record(z.string().max(40), z.string().max(4000, "That's too long to be a key.")).refine((f) => Object.keys(f).length <= 10, "Too many fields.") })

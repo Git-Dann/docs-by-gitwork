@@ -27,6 +27,8 @@ export interface IntegrationSyncStats {
   /** Cards whose changes went to the tool, and changes it wouldn't take (§447). */
   sent?: number;
   refused?: number;
+  /** Releases made, matched or moved (§448). */
+  releases?: number;
 }
 
 export interface IntegrationConnectionDTO {

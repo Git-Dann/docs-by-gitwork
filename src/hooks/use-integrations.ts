@@ -45,7 +45,8 @@ function useRefresh(slug: string, board: boolean) {
 }
 
 export function useAddIntegration(slug: string) {
-  return useMutation({ mutationFn: (body: AddIntegrationBody) => addClientIntegration(slug, body), onSuccess: useRefresh(slug, false) });
+  // Never by itself: the app retries a failed save once, and here that could be a second address.
+  return useMutation({ mutationFn: (body: AddIntegrationBody) => addClientIntegration(slug, body), retry: false, onSuccess: useRefresh(slug, false) });
 }
 
 export function useSyncIntegration(slug: string) {

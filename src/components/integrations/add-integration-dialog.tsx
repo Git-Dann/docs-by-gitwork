@@ -2,7 +2,8 @@
 
 /**
  * Add an integration (CLAUDE.md §445): pick a tool, then either get the link the client opens to
- * connect it, or, for the AI collector, say what to read.
+ * connect it, an address for an automation to send to (§448), or, for the AI collector, a form
+ * for what to read.
  */
 
 import { useState } from "react";
@@ -13,7 +14,7 @@ import { IntegrationDialog } from "@/components/integrations/integration-dialog"
 import { ProviderMark } from "@/components/integrations/provider-mark";
 import { useAddIntegration } from "@/hooks/use-integrations";
 import { COLLECT_LIMITS, splitLinks } from "@/lib/integrations/collect";
-import { providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { providerInfo, isPush, type IntegrationProviderId } from "@/lib/integrations/providers";
 import type { IntegrationProviderOption } from "@/types/integrations";
 
 export function ConnectLink({ url, provider }: { url: string; provider: IntegrationProviderId }) {
@@ -33,6 +34,44 @@ export function ConnectLink({ url, provider }: { url: string; provider: Integrat
         <a href={url} target="_blank" rel="noreferrer" className={buttonStyles({ variant: "secondary", size: "sm" })}>
           Open it myself
         </a>
+      </div>
+    </div>
+  );
+}
+
+const EXAMPLE = `{
+  "id": "42",
+  "title": "Rebuild the checkout page",
+  "status": "In progress",
+  "due": "2027-01-31",
+  "release": "Version 2.1"
+}`;
+
+/** The address, shown once, and what to send to it. */
+export function PushAddress({ url }: { url: string }) {
+  const { success } = useToast();
+  const copy = (text: string, what: string) => void navigator.clipboard?.writeText(text).then(() => success(`${what} copied`), () => undefined);
+  return (
+    <div className="space-y-4">
+      <p className="text-[14px] leading-relaxed text-[var(--text-2)]">
+        Paste this address into a webhook step in Zapier, Make or n8n, or call it from your own code. Anyone who has it can add to this board, so keep it private.
+      </p>
+      <div className="space-y-2">
+        <input readOnly value={url} className="app-input" aria-label="Address to send to" onFocus={(e) => e.currentTarget.select()} data-push-address />
+        <p className="app-field-hint">Copy it now. It isn&apos;t shown again, but you can make a new one.</p>
+        <Button type="button" variant="primary" size="sm" onClick={() => copy(url, "Address")}>
+          Copy address
+        </Button>
+      </div>
+      <div>
+        <p className="app-field-label mb-1.5">What to send</p>
+        <pre className="overflow-x-auto rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-1)] p-3 text-[12px] leading-relaxed text-[var(--text-2)]" style={{ fontFamily: "var(--font-mono)" }}>
+          {EXAMPLE}
+        </pre>
+        <p className="app-field-hint mt-1.5">
+          As a POST, in JSON or as a form. Only a title is needed. Add the item&apos;s own id and sending it again updates the same card, with just what changed. You can also send description, priority and url, or a
+          list of items.
+        </p>
       </div>
     </div>
   );
@@ -125,7 +164,6 @@ export function AddIntegrationDialog({
 
   function pick(id: IntegrationProviderId) {
     if (id === "AI") return setPicked(id);
-    if (!usesConnectLink(id)) return;
     add.mutate(
       { provider: id },
       {
@@ -175,25 +213,25 @@ export function AddIntegrationDialog({
         />
       ) : picked && url ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
-          <ConnectLink url={url} provider={picked} />
+          {isPush(picked) ? <PushAddress url={url} /> : <ConnectLink url={url} provider={picked} />}
         </div>
       ) : (
-        <ul className="min-h-0 flex-1 divide-y divide-[var(--border-1)] overflow-y-auto" data-provider-list>
+        <ul className="grid min-h-0 flex-1 auto-rows-fr content-start gap-px overflow-y-auto bg-[var(--border-1)] sm:grid-cols-2" data-provider-list>
           {providers.map((p) => {
             const info = providerInfo(p.id);
             const making = add.isPending && add.variables?.provider === p.id;
             return (
-              <li key={p.id}>
+              <li key={p.id} className="bg-[var(--surface-0)]">
                 <button
                   type="button"
                   disabled={Boolean(p.unavailable) || add.isPending}
                   onClick={() => pick(p.id)}
-                  className="flex w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-[var(--surface-1)] focus-visible:bg-[var(--surface-1)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
+                  className="flex h-full w-full items-center gap-3 px-5 py-3 text-left transition-colors hover:bg-[var(--surface-1)] focus-visible:bg-[var(--surface-1)] disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
                 >
                   <ProviderMark provider={p.id} />
                   <span className="min-w-0 flex-1">
                     <span className="block text-[14px] font-medium text-[var(--text-1)]">{info.label}</span>
-                    <span className="block text-[12px] text-[var(--text-3)]">{p.unavailable ?? (making ? "Making the link…" : info.blurb)}</span>
+                    <span className="block text-[12px] text-[var(--text-3)]">{p.unavailable ?? (making ? isPush(p.id) ? "Making the address…" : "Making the link…" : info.blurb)}</span>
                   </span>
                   <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--text-4)]" aria-hidden />
                 </button>

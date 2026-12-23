@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ExternalItem } from "@/lib/integrations/item";
 
-const h = vi.hoisted(() => ({ items: [] as unknown[], sent: [] as unknown[] }));
+const h = vi.hoisted(() => ({ items: [] as unknown[], sent: [] as unknown[], releases: [] as unknown[] }));
 vi.mock("@/auth", () => ({ auth: async () => null }));
 vi.mock("@/server/integrations/adapters", () => {
   const adapter = {
@@ -14,6 +14,7 @@ vi.mock("@/server/integrations/adapters", () => {
     async *items() {
       yield* h.items;
     },
+    releases: async () => h.releases,
   };
   const writer = {
     read: async (_ctx: unknown, id: string) => (h.items as { id: string }[]).find((i) => i.id === id) ?? null,
@@ -23,13 +24,14 @@ vi.mock("@/server/integrations/adapters", () => {
     },
     create: async () => "",
   };
-  return { ADAPTERS: { LINEAR: adapter, AI: adapter, JIRA: { ...adapter, writer } } };
+  return { ADAPTERS: { LINEAR: adapter, AI: adapter, JIRA: { ...adapter, writer }, PUSH: { oldestFirst: false, async *items() {} } } };
 });
 
 import { prisma } from "@/lib/prisma";
 import { runConnectionSync } from "@/server/integrations/engine";
 import { decideReviews, listReviews } from "@/server/integrations/reviews";
-import { removeConnection } from "@/server/integrations/connections";
+import { connectionForPush, receivePush } from "@/server/integrations/push";
+import { createPushAddress, removeConnection } from "@/server/integrations/connections";
 
 const WS = ["iso-int-ws-a", "iso-int-ws-b"];
 const USER = "iso-int-user";
@@ -118,6 +120,35 @@ describe("integrations on Postgres", () => {
     expect(h.sent.slice(1)).toEqual([{ id: "e6", changes: { title: "Refused" } }, { id: "e6", changes: { title: "Refused" } }]);
     expect(await prisma.integrationLink.count({ where: { connectionId: "iso-int-4", stuck: true } })).toBe(1);
     expect(await prisma.taskComment.count({ where: { task: { title: "Refused" } } })).toBe(1);
+  });
+
+  it("two tools with the same release at the same moment make one of it, on the right client (§448)", async () => {
+    await connection("iso-int-5", "LINEAR");
+    await connection("iso-int-6", "JIRA");
+    const [a, b] = WS.map((w) => ({ workspaceId: w, clientId: `${w}-c` }));
+    await prisma.clientRelease.create({ data: { id: "iso-int-b-release", ...b, version: "9.1", orderKey: 1 } });
+    h.releases = [{ id: "r1", name: "9.1 - Relaunch", startDate: "2027-01-01", endDate: "2027-01-31", released: false, archived: false }];
+    h.items = [{ ...item(8, "Work for the relaunch"), releaseId: "r1" }];
+    await Promise.all([runConnectionSync("iso-int-5"), runConnectionSync("iso-int-6")]);
+    const made = await prisma.clientRelease.findMany({ where: a });
+    expect(made).toMatchObject([{ version: "9.1", name: "Relaunch", endDate: new Date("2027-01-31T00:00:00.000Z") }]);
+    expect(await prisma.integrationLink.count({ where: { entityType: "RELEASE", localId: made[0].id } })).toBe(2);
+    expect(await prisma.task.count({ where: { title: "Work for the relaunch", releaseId: made[0].id } })).toBeGreaterThan(0);
+    expect(await prisma.clientRelease.findUnique({ where: { id: "iso-int-b-release" } })).toMatchObject({ name: null, endDate: null });
+    h.releases = [];
+  });
+
+  it("work sent twice at once lands once, and only through a live address (§448)", async () => {
+    const made = await createPushAddress({ workspaceId: WS[0], clientId: `${WS[0]}-c`, actorId: USER });
+    const key = made.connectUrl.split("/").pop()!;
+    const c = await connectionForPush(key);
+    const body = JSON.stringify({ id: "p1", title: "Sent by an automation", release: "Sprint 9" });
+    await Promise.all([receivePush(c.id, body, false), receivePush(c.id, body, false)]);
+    expect((await titles(WS[0])).filter((t) => t === "Sent by an automation")).toHaveLength(1);
+    expect(await prisma.clientRelease.count({ where: { version: "Sprint 9" } })).toBe(1);
+    await prisma.workspace.update({ where: { id: WS[0] }, data: { suspendedAt: new Date() } });
+    await expect(connectionForPush(key)).rejects.toMatchObject({ status: 403 });
+    await prisma.workspace.update({ where: { id: WS[0] }, data: { suspendedAt: null } });
   });
 
   it("removing a connection takes its links and reviews, and leaves the cards", async () => {

@@ -191,6 +191,7 @@ export type AuditAction =
   | "integrations.connection.removed"
   | "integrations.reviews.decided"
   | "integrations.sending.changed"
+  | "integrations.push_address.created"
   | "integrations.card.added";
 
 export interface RecordAuditEntryInput {

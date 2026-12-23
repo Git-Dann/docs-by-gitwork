@@ -22,6 +22,14 @@ export interface ExternalItem {
   fields: FieldMap;
   /** The item this one is a sub-task of, by the tool's own id. */
   parentId: string | null;
+  /** The release it ships in there, by the tool's id for it; null for none. Left out when the tool has no such thing. */
+  releaseId?: string | null;
+  /** Its release's name, from a tool that can't list its releases: one is made from the name. */
+  releaseName?: string | null;
+  /** The bigger piece of work it is part of (an epic), by that item's id. Left out as above. */
+  epicId?: string | null;
+  /** It IS one of those: it becomes a product card, and its items the work that delivers it. */
+  isEpic?: boolean;
   /** Archived or closed off there: never makes a new card, but a linked card still follows it. */
   archived: boolean;
   /** Shown on the card, never synced back. */
