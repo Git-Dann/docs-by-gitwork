@@ -5,9 +5,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
-  countermarkSchedule: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
-  countermarkRecheck: { count: vi.fn(), create: vi.fn(), update: vi.fn(), findUnique: vi.fn() },
-  countermark: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+  countermarkSchedule: { findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn(), create: vi.fn() },
+  countermarkRecheck: { count: vi.fn(), create: vi.fn(), update: vi.fn(), findUnique: vi.fn(), findMany: vi.fn() },
+  countermark: { findFirst: vi.fn(), findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   pulseScan: { findFirst: vi.fn() },
 }));
 const enqueueJob = vi.hoisted(() => vi.fn());
@@ -40,7 +40,7 @@ vi.mock("../issue", async () => {
   return { issueCountermark, ProvenanceError, ProvenanceNotEstablishedError };
 });
 
-import { runRecheckJob, startDueRechecks } from "../recheck";
+import { runRecheckJob, setSchedule, startDueRechecks } from "../recheck";
 import { ProvenanceNotEstablishedError } from "../issue";
 
 const now = new Date("2026-11-18T09:00:00Z");
@@ -225,5 +225,41 @@ describe("permission pause", () => {
     const out = await runRecheckJob({ phase: "poll", recheckId: "r1", polls: 2 }, now);
     expect(out).toMatchObject({ outcome: "paused" });
     expect(issueCountermark).not.toHaveBeenCalled();
+  });
+});
+
+describe("one schedule per subject, per client (§430)", () => {
+  const user = { id: "u1", name: "Siân" };
+  const otherClientsMark = { ...mark, id: "cm-other", clientId: "c2" };
+
+  beforeEach(() => {
+    db.countermark.findFirst.mockImplementation(({ where }: { where: { id: string } }) =>
+      Promise.resolve(where.id === "cm-other" ? otherClientsMark : mark),
+    );
+    db.countermarkRecheck.findMany.mockResolvedValue([]);
+  });
+
+  it("switching on a mark doesn't take over another client's schedule of the same name", async () => {
+    db.countermarkSchedule.findMany
+      .mockResolvedValueOnce([{ ...schedule, id: "s-other", countermarkId: "cm-other" }])
+      .mockResolvedValueOnce([
+        { ...schedule, id: "s-other", countermarkId: "cm-other", createdAt: now },
+        { ...schedule, id: "s-new", countermarkId: "cm1", createdAt: now },
+      ]);
+    const out = await setSchedule({ workspaceId: "w1", countermarkId: "cm1", enabled: true, cadenceDays: null, user, now });
+    expect(db.countermarkSchedule.update).not.toHaveBeenCalled();
+    expect(db.countermarkSchedule.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ countermarkId: "cm1", subjectName: "Fellas" }) }),
+    );
+    expect(out.id).toBe("s-new");
+  });
+
+  it("the same client's schedule for the subject is updated, not duplicated", async () => {
+    db.countermarkSchedule.findMany
+      .mockResolvedValueOnce([{ ...schedule, id: "s1", countermarkId: "cm1" }])
+      .mockResolvedValueOnce([{ ...schedule, id: "s1", countermarkId: "cm1", createdAt: now }]);
+    await setSchedule({ workspaceId: "w1", countermarkId: "cm1", enabled: true, cadenceDays: 30, user, now });
+    expect(db.countermarkSchedule.create).not.toHaveBeenCalled();
+    expect(db.countermarkSchedule.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "s1" } }));
   });
 });

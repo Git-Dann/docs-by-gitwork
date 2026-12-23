@@ -14,6 +14,7 @@
  */
 import webpush from "web-push";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { fetchScannableUrl, assertScannableUrl } from "@/server/pulse-lite/url-guard";
 import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
@@ -69,6 +70,12 @@ export async function unregisterPush(actor: OsActor, endpoint: string) {
 
 /** Best effort: never throws, so it can't break the work that triggered it. */
 export async function pushToOsUser(userId: string, workspaceId: string, payload: OsPushPayload): Promise<number> {
+  // Only to someone still an active member of the business (§430): a leaver's phone used to keep
+  // getting "meeting ready" and approval pushes, titles included.
+  const member = await prisma.workspaceMember
+    .findFirst({ where: { userId, workspaceId, ...ACTIVE_MEMBER }, select: { userId: true } })
+    .catch(() => null);
+  if (!member) return 0;
   const subs = await prisma.osPushSubscription
     .findMany({ where: { userId, workspaceId, failedAt: null }, select: { id: true, endpoint: true, p256dh: true, auth: true } })
     .catch(() => []);

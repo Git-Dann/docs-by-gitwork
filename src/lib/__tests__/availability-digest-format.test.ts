@@ -118,3 +118,12 @@ describe("the whole post", () => {
     expect(text).toContain("2 people off this week");
   });
 });
+
+describe("names are escaped for Slack mrkdwn (§430)", () => {
+  it("a name can't ping the channel", () => {
+    const ref = d("2026-11-11");
+    const l = leave({ name: "<!channel>", startDate: ref, endDate: ref });
+    expect(weeklyLine(l, ref)).toContain("*&lt;!channel&gt;*");
+    expect(dailyLine(l, ref)).toContain("*&lt;!channel&gt;*");
+  });
+});

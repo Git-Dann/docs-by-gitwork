@@ -21,6 +21,9 @@ export const MEMBERSHIP_WORKSPACE_SELECT = {
   // §422: a LICENSED business's licence end, for the gate and the banner.
   licensedUntil: true,
   suspendedAt: true,
+  // §430: why it is suspended, so only a deletion suspension lets members download their own
+  // data and ask for help (DELETION_ALLOWED_PREFIXES in src/server/workspaces/gate.ts).
+  suspendedReason: true,
   // §420: a business waiting to be deleted shows its members the date.
   deletionScheduledFor: true,
 } as const satisfies Prisma.WorkspaceSelect;

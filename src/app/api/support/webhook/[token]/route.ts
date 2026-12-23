@@ -1,25 +1,41 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { recordMessageActivity } from "@/server/support";
-import { apiError } from "@/lib/api-response";
+import { apiError, fromError } from "@/lib/api-response";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
+import {
+  isPlausibleWebhookToken,
+  parseWebhookReceivedAt,
+  webhookConversationExternalId,
+  webhookMessageExternalId,
+  webhookPayloadSchema,
+  webhookTokenMatches,
+  type WebhookPayload,
+} from "@/server/support-webhook";
 
 // Public endpoint — authenticated by the per-connection webhookToken in scraperConfig.
 // No API_KEY header required; the token in the URL is the secret.
-
-interface WebhookPayload {
-  externalId?: string;
-  customerLabel?: string;
-  subject?: string;
-  body: string;
-  receivedAt?: string;
-  tags?: string[];
-}
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
+
+  // §430: a token that can't be one is refused before any lookup, and every caller is held to a
+  // per-IP rate, because the lookup below decrypts every encrypted WEBHOOK connection in every
+  // business. The real fix is a hashed, indexed token column (needs a schema change).
+  if (!isPlausibleWebhookToken(token)) return apiError("Invalid webhook token", 404);
+  try {
+    await assertWithinRateLimit({
+      bucket: `support-webhook:${clientIpFrom(req.headers) ?? "unknown"}`,
+      max: 120,
+      windowMs: 60_000,
+    });
+  } catch (err) {
+    return fromError(err);
+  }
 
   // O(1) lookup by webhookToken stored inside scraperConfig JSON.
   // Handles both plaintext and enc:-prefixed tokens (enc: prefix is tried second).
@@ -28,7 +44,7 @@ export async function POST(
       source: "WEBHOOK",
       scraperConfig: { path: ["webhookToken"], equals: token },
     },
-    include: { client: { select: { id: true } } },
+    include: { client: { select: { id: true, workspaceId: true } } },
   });
 
   // If no plaintext match, check encrypted tokens (enc: prefix).
@@ -36,11 +52,11 @@ export async function POST(
   const conn = plainConn ?? await (async () => {
     const candidates = await prisma.accountConnection.findMany({
       where: { source: "WEBHOOK", scraperConfig: { path: ["webhookToken"], string_starts_with: "enc:" } },
-      include: { client: { select: { id: true } } },
+      include: { client: { select: { id: true, workspaceId: true } } },
     });
     return candidates.find((c) => {
       const cfg = decryptScraperConfig(c.scraperConfig as Record<string, unknown> | null);
-      return cfg?.webhookToken === token;
+      return webhookTokenMatches(cfg?.webhookToken, token);
     }) ?? null;
   })();
 
@@ -48,19 +64,42 @@ export async function POST(
     return apiError("Invalid webhook token", 404);
   }
 
-  let payload: WebhookPayload;
+  // §368/§430: a suspended business takes no inbound messages. "read", not "write": one that is
+  // only read-only for billing still receives its clients' messages.
   try {
-    payload = await req.json() as WebhookPayload;
+    await assertWorkspaceUsable(conn.client.workspaceId, { use: "read" });
+  } catch (err) {
+    return fromError(err);
+  }
+
+  let raw: unknown;
+  try {
+    raw = await req.json();
   } catch {
     return apiError("Invalid JSON body", 400);
   }
+  // §430: checked and capped, not cast (subject/body length, at most 20 tags of 40 characters).
+  const parsed = webhookPayloadSchema.safeParse(raw);
+  if (!parsed.success) return apiError("Invalid webhook payload", 400, parsed.error.issues);
+  const payload: WebhookPayload = parsed.data;
 
   const body = payload.body?.trim();
   if (!body) return apiError("body is required", 400);
 
   const now = new Date();
-  const receivedAt = payload.receivedAt ? new Date(payload.receivedAt) : now;
-  const externalId = payload.externalId?.trim() || `webhook:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  const receivedAt = parseWebhookReceivedAt(payload.receivedAt, now);
+  if (!receivedAt) return apiError("receivedAt must be an ISO 8601 date", 400);
+  // §430: no externalId → derived from the message, not random, so a re-delivery joins the
+  // conversation it already opened instead of starting another.
+  const externalId =
+    payload.externalId?.trim() ||
+    webhookConversationExternalId({
+      messageId: payload.messageId,
+      customerLabel: payload.customerLabel,
+      subject: payload.subject,
+      body,
+      receivedAt: payload.receivedAt,
+    });
   const subject = payload.subject?.trim() || "Webhook message";
   const customerLabel = payload.customerLabel?.trim() || "anonymous";
   const tags = ["webhook", ...(payload.tags ?? [])];
@@ -100,7 +139,12 @@ export async function POST(
   }
 
   // Upsert message (idempotent on re-delivery).
-  const msgExternalId = `${externalId}:msg`;
+  const msgExternalId = webhookMessageExternalId(externalId, {
+    messageId: payload.messageId,
+    body,
+    // `now` is returned only when the sender gave no receivedAt (parseWebhookReceivedAt).
+    receivedAt: receivedAt === now ? null : receivedAt,
+  });
   const already = await prisma.supportMessage.findFirst({
     where: { conversationId: conv.id, externalId: msgExternalId },
     select: { id: true },

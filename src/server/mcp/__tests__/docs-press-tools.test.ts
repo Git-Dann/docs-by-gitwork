@@ -52,14 +52,30 @@ describe("Docs over MCP is Press-first", () => {
 });
 
 describe("what a copy keeps", () => {
-  it("drops an invoice's paid and due dates and the sign-offs, keeps the rest", () => {
+  it("drops an invoice's marker, paid and due dates and the sign-offs, keeps its priced lines", () => {
     const copy = metadataForCopy(
-      { pressSuite: "invoice", pressSuiteMoney: { items: [1] }, pressSuitePaidAt: "2026-12-01", pressSuiteDueAt: "2026-12-31", productSignOff: true, owner: "Old" },
+      { pressSuite: "invoice", pressSuiteMoney: { items: [1] }, pressSuitePaidAt: "2026-12-01", pressSuiteDueAt: "2026-12-31", pressSuiteFrom: "doc-1", productSignOff: true, owner: "Old" },
       "Dan",
     );
-    expect(copy).toMatchObject({ pressSuite: "invoice", pressSuiteMoney: { items: [1] }, owner: "Dan", productSignOff: false });
+    // The marker goes, or Money would count the copy as a second invoice; the lines stay (§409).
+    expect(copy).toMatchObject({ pressSuiteMoney: { items: [1] }, owner: "Dan", productSignOff: false });
+    expect(copy).not.toHaveProperty("pressSuite");
     expect(copy).not.toHaveProperty("pressSuitePaidAt");
     expect(copy).not.toHaveProperty("pressSuiteDueAt");
+    expect(copy).not.toHaveProperty("pressSuiteFrom");
+  });
+
+  it("keeps a quote a quote", () => {
+    const copy = metadataForCopy({ pressSuite: "quote", pressSuiteMoney: { items: [1] }, acceptance: { at: "x" } }, null);
+    expect(copy).toMatchObject({ pressSuite: "quote", pressSuiteMoney: { items: [1] } });
+    expect(copy).not.toHaveProperty("acceptance");
+  });
+
+  it("knows every template Money bills", async () => {
+    const { INVOICE_TEMPLATES, CREDIT_NOTE_TEMPLATE } = await import("@/lib/press-billing");
+    for (const t of [...INVOICE_TEMPLATES, CREDIT_NOTE_TEMPLATE]) {
+      expect(metadataForCopy({ pressSuite: t }, null)).not.toHaveProperty("pressSuite");
+    }
   });
 
   it("copes with no metadata", () => {

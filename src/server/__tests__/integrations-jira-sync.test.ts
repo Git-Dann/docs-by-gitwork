@@ -196,6 +196,30 @@ describe("runJiraSync", () => {
     expect(child?.parentId).toBe(parent?.id);
   });
 
+  it("⚠️ a failed issue is tried again next run: the cursor stops before it (§430)", async () => {
+    const last = new Date("2026-12-01T00:00:00.000Z");
+    (db.connection as Row).lastSyncedAt = last;
+    // A good issue changed after the bad one: the run reaches it, but must not resume past the bad one.
+    db.issues = [
+      { id: "bad", key: "ABC-0", fields: { ...issue().fields, summary: undefined as unknown as string, status: null, updated: "2026-12-01T09:00:00.000+0000" } },
+      issue({ updated: "2026-12-01T11:00:00.000+0000" }),
+    ];
+    // Make the first issue throw inside the sync.
+    const orig = db.issues[0].fields;
+    Object.defineProperty(orig, "issuetype", { get() { throw new Error("boom"); } });
+    const r = await runJiraSync("conn1");
+    expect(r).toMatchObject({ status: "synced", stats: { failed: 1 } });
+    expect((db.connection as Row).lastSyncedAt).toEqual(new Date("2026-12-01T09:00:00.000Z"));
+  });
+
+  it("a failed issue with no date keeps the cursor where it was (§430)", async () => {
+    const last = new Date("2026-12-01T00:00:00.000Z");
+    (db.connection as Row).lastSyncedAt = last;
+    db.issues = [{ id: "bad", key: "ABC-0", fields: null as unknown as Record<string, unknown> }, issue()];
+    await runJiraSync("conn1");
+    expect((db.connection as Row).lastSyncedAt).toEqual(last);
+  });
+
   it("one bad issue doesn't stop the rest", async () => {
     db.issues = [{ id: "bad", key: "ABC-0", fields: null as unknown as Record<string, unknown> }, issue()];
     const r = await runJiraSync("conn1");

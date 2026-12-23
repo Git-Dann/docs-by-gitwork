@@ -22,6 +22,7 @@
 import { google, type gmail_v1 } from "googleapis";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { isGitworkWorkspace, ownEmailDomains } from "@/server/workspaces/home";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { canGenerateAi, canSeeAllClients } from "@/server/auth/effective-user";
@@ -68,6 +69,8 @@ import type {
   CommitmentSyncResult,
 } from "@/types/commitments";
 import { isAiBudgetStopped } from "@/server/ai-budget-gate";
+import { decodeEntities } from "@/lib/dispatch/web-page";
+import { stripTags } from "@/lib/strip-tags";
 
 const DAY_MS = 86_400_000;
 const CLAIM_TTL_MS = 5 * 60_000;
@@ -528,19 +531,17 @@ function decodeBase64Url(data: string): string {
   return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
 }
 
+/**
+ * Mail HTML as plain text for reading promises out of it. Tags come out until none are left, and
+ * entities are decoded in ONE pass (§430): decoding `&amp;` first turned `&amp;lt;` into `<`.
+ */
 function htmlToText(html: string): string {
-  return html
-    .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, "\n")
+  const text = html
+    .replace(/<blockquote[\s\S]*?<\/blockquote\s*>/gi, "\n")
     .replace(/<div class="gmail_quote"[\s\S]*$/i, "")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"');
+    .replace(/<\/(p|div|li|tr)\s*>/gi, "\n");
+  return decodeEntities(stripTags(text));
 }
 
 /** The plain text of an email: the text/plain part when there is one, else the HTML as text. */
@@ -1118,9 +1119,13 @@ export async function syncCommitments(user: EffectiveUser): Promise<CommitmentSy
  */
 export async function syncDueCommitments(): Promise<{ synced: number; failed: number }> {
   const cutoff = new Date(Date.now() - AUTO_SYNC_EVERY_MS);
+  // A suspended business's people aren't read on a schedule (§368, §430). CommitmentSettings has
+  // no workspace relation to nest ACTIVE_WORKSPACE under, so the suspended ids are left out.
+  const suspended = await prisma.workspace.findMany({ where: { NOT: ACTIVE_WORKSPACE }, select: { id: true } });
   const due = await prisma.commitmentSettings.findMany({
     where: {
       OR: [{ gmailEnabled: true }, { slackEnabled: true }],
+      ...(suspended.length ? { workspaceId: { notIn: suspended.map((w) => w.id) } } : {}),
       // updatedAt moves on every attempt (the claim writes the row), so a person whose read keeps
       // failing waits their turn instead of jumping the queue every tick. lastSyncedAt only
       // moves on a full read, which is what keeps a failed window re-read.

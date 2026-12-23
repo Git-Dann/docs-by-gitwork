@@ -2,13 +2,8 @@ import { NextRequest } from "next/server";
 import { REQUEST_MAX_TITLE } from "@/lib/wiki-request-title";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import {
-  addWikiIntakeItemByToken,
-  publicWikiIntakeState,
-  resolveWikiIdByPublicToken,
-} from "@/server/wiki";
-import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
-import { auth } from "@/auth";
+import { addWikiIntakeItemByToken, publicWikiIntakeState } from "@/server/wiki";
+import { resolveRequestsAccess } from "@/server/wiki-requests-access";
 import { resolveRequestedBy } from "@/server/wiki-intake-attribution";
 
 const bodySchema = z.object({
@@ -32,25 +27,22 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
      * Attribute the request to whoever is actually signed in, rather than to
      * whatever the form typed. Two kinds of visitor reach this route:
      *   · a client user logged into their wiki (ClientWikiUser, cookie-bound)
-     *   · Gitwork staff, who bypass the client login via their Foundry session
+     *   · this client's own team, through their Foundry session (wikiStaffViewer)
      *
      * Resolved SERVER-SIDE and allowed to override `requestedBy`, because the
      * body is caller-controlled: a "Requested by" a visitor types is a claim,
-     * not an identity, and attributing one client's request to another person
-     * is worse than leaving it blank. The typed value is only used when we
-     * genuinely don't know who this is — an unauthenticated share link.
+     * not an identity. Anyone else is refused (§430): the share URL alone used to
+     * be enough to file a request, while viewing the same wiki needed a sign-in.
      */
-    const wikiId = await resolveWikiIdByPublicToken(token);
-    const clientUser = wikiId
-      ? await resolveWikiAccessUser(wikiId, req.cookies.get(wikiAccessCookieName(wikiId))?.value)
-      : null;
-    const staff = clientUser ? null : await auth();
+    const access = await resolveRequestsAccess(req, token, { write: true });
+    if (!access.ok) return apiError(access.error, access.status);
+    const { actor } = access;
 
     const item = await addWikiIntakeItemByToken(token, {
       ...body,
       requestedBy: resolveRequestedBy({
-        clientUserName: clientUser?.displayName,
-        staffName: staff?.user?.name ?? staff?.user?.email,
+        clientUserName: actor.kind === "client" ? actor.user.displayName : null,
+        staffName: actor.kind === "team" ? actor.user.name : null,
         typedName: body.requestedBy,
       }),
     });

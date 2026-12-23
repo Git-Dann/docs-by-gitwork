@@ -1,6 +1,7 @@
 import { isUnfurlBot } from "@/lib/unfurl-bots";
 import { shouldRenewWikiAccess, wikiAccessCookieOptions, wikiAccessCookiesToRenew } from "@/lib/wiki-access-cookie";
 import { hasValidApiKeySignature, looksLikeApiKey } from "@/lib/api-key-token";
+import { constantTimeEqual } from "@/lib/constant-time";
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import { authConfig, SESSION_VERSION } from "@/auth.config";
@@ -256,8 +257,7 @@ export default auth(async (req) => {
   // session is from before the latest SESSION_VERSION — those users NEED to reach /login to
   // re-authenticate, otherwise we'd loop them back through this middleware.
   if (pathname === "/login" && req.auth) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tokenVersion = (req.auth.user as any)?.sessionVersion;
+    const tokenVersion = req.auth.user?.sessionVersion;
     if (tokenVersion === SESSION_VERSION) {
       return NextResponse.redirect(new URL("/app", req.url));
     }
@@ -296,8 +296,7 @@ export default auth(async (req) => {
     // `auth()`, we have to enforce the version check ourselves. Tokens issued before
     // SESSION_VERSION bumped are missing the claim and get bounced to /login so the user
     // signs in fresh (capturing their per-user Google refresh token in the process).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tokenVersion = (req.auth.user as any)?.sessionVersion;
+    const tokenVersion = req.auth.user?.sessionVersion;
     if (tokenVersion !== SESSION_VERSION) {
       const loginUrl = new URL("/login", req.url);
       loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
@@ -391,7 +390,8 @@ export default auth(async (req) => {
         : null;
       // The shared env API_KEY as a Bearer header only (Gitwork's own integrations and crons).
       // The old browser cookie copy is not accepted any more.
-      let authorized = !!apiKey && bearerToken === apiKey;
+      // §430: constant-time, not `===`, which leaked how much of a guessed key was right.
+      let authorized = !!apiKey && !!bearerToken && (await constantTimeEqual(bearerToken, apiKey));
       // The outbound pilot worker can only submit to this exact handler. The handler
       // authenticates the same credential again and checks the current pilot scope.
       if (!authorized && pathname === "/api/dispatch/local/worker" && req.method === "POST" &&

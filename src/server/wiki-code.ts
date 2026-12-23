@@ -133,8 +133,27 @@ const MODULE_INCLUDE = {
   variants: { orderBy: [{ orderKey: "asc" }, { createdAt: "asc" }] as const },
 } as const satisfies Prisma.WikiCodeModuleInclude;
 
+/**
+ * The same modules without the files' contents (§430): the wiki's own load sends the light
+ * copy (`liteCodeHandover` blanks every `content`), so reading the bytes only to drop them
+ * was the whole cost. Every other column, and the order, is MODULE_INCLUDE's.
+ */
+const LITE_MODULE_INCLUDE = {
+  versions: {
+    include: {
+      files: { orderBy: { orderKey: "asc" } as const, select: { id: true, filename: true, language: true } },
+    },
+  },
+  variants: { orderBy: [{ orderKey: "asc" }, { createdAt: "asc" }] as const },
+} as const satisfies Prisma.WikiCodeModuleInclude;
+
 type ModuleRow = Prisma.WikiCodeModuleGetPayload<{ include: typeof MODULE_INCLUDE }>;
-type VersionRow = ModuleRow["versions"][number];
+type FullVersionRow = ModuleRow["versions"][number];
+/** What serializing reads from a file: a lite row is given `content: ""`. */
+type VersionRow = Omit<FullVersionRow, "files"> & {
+  files: Array<{ id: string; filename: string; language: string | null; content: string }>;
+};
+type SerializableModuleRow = Omit<ModuleRow, "versions"> & { versions: VersionRow[] };
 
 function serializeVersion(v: VersionRow): WikiCodeVersionRecord {
   return {
@@ -153,7 +172,7 @@ function serializeVersion(v: VersionRow): WikiCodeVersionRecord {
   };
 }
 
-function serializeModule(m: ModuleRow): WikiCodeModuleRecord {
+function serializeModule(m: SerializableModuleRow): WikiCodeModuleRecord {
   const versions = [...m.versions]
     // Live first, then newest-created first (each line is filtered from this on the page).
     .sort((a, b) => {
@@ -199,7 +218,30 @@ function readSnapshot(v: unknown): CodeSnapshot | null {
   };
 }
 
-export async function loadWikiCodeHandover(clientId: string): Promise<WikiCodeHandoverSection> {
+export async function loadWikiCodeHandover(
+  clientId: string,
+  opts: { content?: boolean } = {},
+): Promise<WikiCodeHandoverSection> {
+  if (opts.content === false) {
+    // Files without their contents, each `content` left "" — what liteCodeHandover makes (§430).
+    const lite = await prisma.clientWiki.findUnique({
+      where: { clientId },
+      select: {
+        codeHandoverEnabled: true,
+        codeModules: { orderBy: [{ orderKey: "asc" }, { createdAt: "asc" }], include: LITE_MODULE_INCLUDE },
+      },
+    });
+    if (!lite) return { enabled: false, modules: [] };
+    return {
+      enabled: lite.codeHandoverEnabled,
+      modules: lite.codeModules.map((m) =>
+        serializeModule({
+          ...m,
+          versions: m.versions.map((v) => ({ ...v, files: v.files.map((f) => ({ ...f, content: "" })) })),
+        }),
+      ),
+    };
+  }
   const wiki = await prisma.clientWiki.findUnique({
     where: { clientId },
     select: {

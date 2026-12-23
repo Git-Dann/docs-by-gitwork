@@ -106,7 +106,9 @@ export function MentionInput({
         return;
       }
       if (e.key === "Escape") {
+        // §430: closing the @-list must not also close the drawer (and lose the comment) around it.
         e.preventDefault();
+        e.stopPropagation();
         setMention(null);
         return;
       }

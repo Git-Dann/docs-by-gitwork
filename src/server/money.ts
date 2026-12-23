@@ -91,12 +91,15 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
     now,
     fx,
     clients: clients.map((c) => {
-      const cost = team.get(c.id)?.monthlyCost ?? null;
+      const fin = team.get(c.id);
+      const cost = fin?.monthlyCost ?? null;
       return {
         id: c.id,
         name: c.name,
         slug: c.slug,
-        team: cost ? { amount: cost.amount, currency: cost.currency, unpricedDevs: cost.unpricedDevs } : null,
+        team: cost
+          ? { amount: cost.amount, currency: cost.currency, unpricedDevs: cost.unpricedDevs, byCurrency: fin?.costByCurrency }
+          : null,
         retainerDays: c.retainerDays,
         retainerDaysUsed: c.retainerDaysUsed,
       };
@@ -159,10 +162,12 @@ export async function loadSuiteMoneyRows(workspaceId: string, since: Date): Prom
       ],
     },
     select: SUITE_ROW_SELECT,
-    orderBy: { createdAt: "asc" },
+    // Newest first under the cap, so a business past 2,000 documents loses its oldest ones, not
+    // this month's invoices; then back to oldest first, the order the summaries were written for.
+    orderBy: { createdAt: "desc" },
     take: 2000,
   });
-  return rows.map((r) => ({ ...r, status: String(r.status) }));
+  return rows.reverse().map((r) => ({ ...r, status: String(r.status) }));
 }
 
 /**

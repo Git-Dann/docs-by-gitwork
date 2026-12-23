@@ -45,8 +45,8 @@ export async function generateMetadata({ params }: PageProps) {
     description: `Sign a document prepared by ${company}.`,
     robots: { index: false, follow: false },
     // Keep the token out of the title bar to avoid leaking via screenshots / link previews.
+    // No canonical (§430): the old one pointed at a truncated `/sign/abc123…`, a 404.
     other: { "X-Robots-Tag": "noindex,nofollow" },
-    alternates: { canonical: `/sign/${token.slice(0, 6)}…` },
   };
 }
 

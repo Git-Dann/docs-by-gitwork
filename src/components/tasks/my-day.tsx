@@ -49,10 +49,21 @@ export function MyDay() {
   const pushingRef = useRef(false);
 
   // Seed the editable "This week" from the saved plan, falling back to the suggestion.
+  // §430: only re-seed a field the person hasn't typed in, or when the day changes. `data` is
+  // refetched after every task mutation and on window focus, and re-seeding on each refetch
+  // wiped whatever was being typed.
+  const seededDate = useRef<string | null>(null);
+  const weekPlanDirty = useRef(false);
+  const noteDirty = useRef(false);
   useEffect(() => {
     if (!data) return;
-    setWeekPlan(data.update.weekPlan ?? data.suggestedWeekPlan ?? "");
-    setNote(data.update.note ?? "");
+    if (seededDate.current !== data.date) {
+      seededDate.current = data.date;
+      weekPlanDirty.current = false;
+      noteDirty.current = false;
+    }
+    if (!weekPlanDirty.current) setWeekPlan(data.update.weekPlan ?? data.suggestedWeekPlan ?? "");
+    if (!noteDirty.current) setNote(data.update.note ?? "");
   }, [data]);
 
   if (isPending || !data) {
@@ -239,7 +250,10 @@ export function MyDay() {
               className="app-textarea w-full"
               rows={3}
               value={weekPlan}
-              onChange={(e) => setWeekPlan(e.target.value)}
+              onChange={(e) => {
+                weekPlanDirty.current = true;
+                setWeekPlan(e.target.value);
+              }}
               placeholder="What's the plan this week?"
             />
             <p className="mt-1 text-[11px] text-[var(--text-4)]">
@@ -256,7 +270,10 @@ export function MyDay() {
           <input
             className="app-input w-full"
             value={note}
-            onChange={(e) => setNote(e.target.value)}
+            onChange={(e) => {
+              noteDirty.current = true;
+              setNote(e.target.value);
+            }}
             placeholder="Anything to flag?"
           />
         </div>

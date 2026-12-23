@@ -12,6 +12,7 @@ import { Modal } from "@/components/ui/modal";
 import { Tooltip } from "@/components/ui/tooltip";
 import { listRateCardPeople } from "@/lib/api";
 import { usePermissions } from "@/hooks/use-permissions";
+import { costingTotals } from "@/lib/costing-totals";
 import { cn, formatCurrency, parseNumber } from "@/lib/format";
 import type { RateBillingPeriod, RateCardPersonRecord } from "@/types/rate-card";
 import type {
@@ -374,11 +375,13 @@ function CostBreakdownTableInner({ value, onChange }: CostBreakdownTableProps) {
     });
   }, [onChange, proposalRoleOptionsById, rateCardPeopleById, value]);
 
-  const subtotal = value.items.reduce((total, item) => total + item.subtotal, 0);
-  const discountAmount = subtotal * ((value.discount ?? 0) / 100);
-  const discountedSubtotal = Math.max(subtotal - discountAmount, 0);
-  const taxValue = discountedSubtotal * ((value.taxRate ?? 0) / 100);
-  const grandTotal = discountedSubtotal + taxValue;
+  // In pence, each step rounded, the same figures the costing section shows (§430).
+  const { subtotal, discountAmount, taxValue, total: grandTotal } = costingTotals(
+    value.items.map((item) => item.subtotal),
+    value.discount ?? 0,
+    value.taxRate ?? 0,
+  );
+  const discountedSubtotal = Math.round((subtotal - discountAmount) * 100) / 100;
   const phaseBudgetMap = useMemo(
     () => buildPhaseBudgetMap(timelinePhases, grandTotal),
     [grandTotal, timelinePhases],
@@ -625,7 +628,8 @@ function CostBreakdownTableInner({ value, onChange }: CostBreakdownTableProps) {
               onChange={(event) =>
                 onChange({
                   ...value,
-                  discount: parseNumber(event.target.value, 0),
+                  // A percentage: the costing route refuses more than 100 (§430).
+                  discount: Math.min(parseNumber(event.target.value, 0), 100),
                 })
               }
               inputMode="decimal"

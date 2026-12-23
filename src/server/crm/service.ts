@@ -434,7 +434,9 @@ async function findConversionProposal(client: { id: string; workspaceId: string;
     where: {
       workspaceId: client.workspaceId,
       documentType: "PROPOSAL",
-      OR: [{ clientId: client.id }, { clientName: { equals: client.name, mode: "insensitive" } }],
+      // A name match counts only while the document is unlinked (§430): one already linked to
+      // another client with the same name is that client's, and converting must not take it.
+      OR: [{ clientId: client.id }, { clientId: null, clientName: { equals: client.name, mode: "insensitive" } }],
     },
     select: {
       id: true,
@@ -516,7 +518,8 @@ export async function convertLeadToClient(
       },
     }),
     ...(proposal && !proposal.linked
-      ? [prisma.document.update({ where: { id: proposal.id }, data: { clientId: client.id } })]
+      ? // Still unlinked at write time, or nothing is moved (§430).
+        [prisma.document.updateMany({ where: { id: proposal.id, clientId: null }, data: { clientId: client.id } })]
       : []),
     prisma.clientTouchpoint.create({
       data: {

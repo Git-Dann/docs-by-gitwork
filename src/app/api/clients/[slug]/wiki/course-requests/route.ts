@@ -4,7 +4,7 @@ import { addCourseRequest, deleteCourseRequests, listAllCourseRequests, setCours
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
-import { assertClientWriter } from "@/server/client-write-access";
+import { assertClientReader, assertClientWriter } from "@/server/client-write-access";
 import { requireClientIdForSlug } from "@/server/clients-scope";
 
 const bodySchema = z.object({
@@ -18,6 +18,7 @@ const bodySchema = z.object({
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params;
+    await assertClientReader(req, slug); // §430: only someone who can open this client
     return apiOk(await listAllCourseRequests(await requireClientIdForSlug(slug, req)));
   } catch (err) {
     return fromError(err);

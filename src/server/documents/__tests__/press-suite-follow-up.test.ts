@@ -24,7 +24,7 @@ vi.mock("@/server/workspace-billing", () => ({
 vi.mock("@/server/documents/press-suite/numbering", () => ({ allocateSuiteNumber: vi.fn(async () => "INV-2026-007") }));
 vi.mock("@/server/proposals", () => ({ proposalInclude: {} }));
 
-const { createSuiteFollowUp } = await import("@/server/documents/press-suite/create");
+const { createSuiteFollowUp, setInvoicePaid } = await import("@/server/documents/press-suite/create");
 
 const items = [{ description: "Build", quantity: 1, unitPrice: 1000 }];
 type Written = { clientId: string | null; documentNumber: string; documentType: string; metadata: Record<string, unknown> & { pressSuiteMoney?: unknown } };
@@ -119,5 +119,34 @@ describe("suite follow-ups", () => {
     expect((await run("credit-from-invoice"))!.metadata.pressSuiteMoney).toBeUndefined();
     h.source = invoice();
     expect((await run("reminder-from-invoice", { items }))!.metadata.pressSuiteMoney).toBeUndefined();
+  });
+});
+
+describe("setInvoicePaid", () => {
+  beforeEach(() => {
+    h.findSource.mockReset().mockImplementation(async () => h.source);
+    h.update.mockReset().mockResolvedValue({});
+  });
+
+  it("keeps the date an invoice was first paid when it is marked paid again", async () => {
+    h.source = {
+      id: "s1",
+      clientId: "c1",
+      documentNumber: "INV-2026-001",
+      metadata: { pressSuite: "invoice", pressSuiteMoney: { items, vatRate: 20 }, pressSuitePaidAt: "2026-11-01T00:00:00.000Z" },
+    };
+    await setInvoicePaid("w1", "s1", true);
+    const written = h.update.mock.calls[0]![0] as { data: { metadata: Record<string, unknown> } };
+    expect(written.data.metadata.pressSuitePaidAt).toBe("2026-11-01T00:00:00.000Z");
+  });
+
+  it("stamps today on an unpaid invoice, and clears it when marked unpaid", async () => {
+    h.source = { id: "s1", clientId: "c1", documentNumber: "INV-2026-001", metadata: { pressSuite: "invoice", pressSuiteMoney: { items, vatRate: 20 } } };
+    await setInvoicePaid("w1", "s1", true);
+    const stamped = (h.update.mock.calls[0]![0] as { data: { metadata: Record<string, unknown> } }).data.metadata.pressSuitePaidAt;
+    expect(typeof stamped).toBe("string");
+    h.source = { ...h.source, metadata: { pressSuite: "invoice", pressSuiteMoney: { items, vatRate: 20 }, pressSuitePaidAt: stamped } };
+    await setInvoicePaid("w1", "s1", false);
+    expect((h.update.mock.calls[1]![0] as { data: { metadata: Record<string, unknown> } }).data.metadata).not.toHaveProperty("pressSuitePaidAt");
   });
 });

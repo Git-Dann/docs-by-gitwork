@@ -8,6 +8,15 @@ import type { StudyTurn, SessionTranscript, SessionSynthesis, ResearchPlanOutput
 import type { AiConfig } from "@/server/pulse-ai";
 import { resolveAiConfig as resolveWorkspaceAiConfig } from "@/server/ai-provider";
 import { assertSafeAiBaseUrl } from "@/server/outbound-url";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
+import { NotFoundError } from "@/server/auth/effective-user";
+
+/** §430: a study may only be tied to a client of its own business. */
+async function assertClientInWorkspace(workspaceClientId: string | null | undefined, workspaceId: string): Promise<void> {
+  if (!workspaceClientId) return;
+  const found = await prisma.workspaceClient.findFirst({ where: { id: workspaceClientId, workspaceId }, select: { id: true } });
+  if (!found) throw new NotFoundError("Client not found");
+}
 
 // ── Serialization ─────────────────────────────────────────────────────────────
 
@@ -230,6 +239,7 @@ export async function createStudy(workspaceId: string, data: {
   linkedScanId?: string | null;
 }): Promise<StudyRecord> {
   const workspace = await getWorkspace(workspaceId);
+  await assertClientInWorkspace(data.workspaceClientId, workspace.id);
   // Only honour a linkedScanId that points at a scan in this workspace, so the back-link
   // can't be pointed at another workspace's scan.
   const linkedScanId =
@@ -269,11 +279,13 @@ export async function updateStudy(studyId: string, workspaceId: string, data: Pa
   researchGoals: string[];
   sessionMode: string;
   selectedPersonaIds: string[];
-  status: string;
   workspaceClientId: string | null;
 }>): Promise<StudyRecord | null> {
   const owned = await prisma.study.count({ where: { id: studyId, workspaceId } });
   if (!owned) return null;
+  // §430: status is the runner's alone (no PATCH can mark a study COMPLETED or unstick a run),
+  // and the client must be one of this business's.
+  await assertClientInWorkspace(data.workspaceClientId, workspaceId);
   await prisma.study.update({
     where: { id: studyId },
     data: {
@@ -282,7 +294,6 @@ export async function updateStudy(studyId: string, workspaceId: string, data: Pa
       ...(data.researchGoals !== undefined && { researchGoals: data.researchGoals }),
       ...(data.sessionMode !== undefined && { sessionMode: data.sessionMode as "ONE_ON_ONE" | "GROUP" }),
       ...(data.selectedPersonaIds !== undefined && { selectedPersonaIds: data.selectedPersonaIds }),
-      ...(data.status !== undefined && { status: data.status as "DRAFT" | "PLAN_GENERATING" | "PLAN_READY" | "RUNNING" | "COMPLETED" | "FAILED" }),
       ...(data.workspaceClientId !== undefined && { workspaceClientId: data.workspaceClientId }),
     },
   });
@@ -295,24 +306,50 @@ export async function deleteStudy(studyId: string, workspaceId: string): Promise
 
 // ── Plan ──────────────────────────────────────────────────────────────────────
 
+/** Statuses during which a study is busy: neither a run nor a plan generation may start. */
+const BUSY_STATUSES = ["RUNNING", "PLAN_GENERATING"] as const;
+
+/**
+ * §430: flip the study to PLAN_GENERATING only if nothing is already running on it. A
+ * conditional updateMany, so two POSTs at once can't both win: false means the caller 409s.
+ */
+export async function claimPlanGeneration(studyId: string, workspaceId: string): Promise<boolean> {
+  const { count } = await prisma.study.updateMany({
+    where: { id: studyId, workspaceId, status: { notIn: [...BUSY_STATUSES] } },
+    data: { status: "PLAN_GENERATING" },
+  });
+  return count > 0;
+}
+
+/** §430: the same claim for a run (status → RUNNING). False means a run or plan is in progress. */
+export async function claimStudyRun(studyId: string, workspaceId: string): Promise<boolean> {
+  const { count } = await prisma.study.updateMany({
+    where: { id: studyId, workspaceId, status: { notIn: [...BUSY_STATUSES] } },
+    data: { status: "RUNNING" },
+  });
+  return count > 0;
+}
+
 export async function triggerPlanGeneration(studyId: string): Promise<void> {
   const study = await prisma.study.findUniqueOrThrow({ where: { id: studyId } });
-  // The study's own workspace and AI keys (the route has already checked it is the caller's).
-  const workspace = await getWorkspace(study.workspaceId);
-
-  const aiConfig = resolveAiConfig(workspace);
-  if (!aiConfig.apiKey) throw new Error(`No ${aiConfig.provider} API key configured. Add it in Settings → Integrations.`);
-  await assertSafeAiBaseUrl(aiConfig, workspace.id);
-
-  // Set status to PLAN_GENERATING and ensure plan row exists
-  await prisma.study.update({ where: { id: studyId }, data: { status: "PLAN_GENERATING" } });
-  await prisma.studyResearchPlan.upsert({
-    where: { studyId },
-    create: { studyId, status: "GENERATING" },
-    update: { status: "GENERATING" },
-  });
 
   try {
+    // The study's own workspace and AI keys (the route has already checked it is the caller's).
+    // Inside the try (§430): the route has already claimed PLAN_GENERATING, so a missing key
+    // must put the study back rather than leave it generating forever.
+    const workspace = await getWorkspace(study.workspaceId);
+    const aiConfig = resolveAiConfig(workspace);
+    if (!aiConfig.apiKey) throw new Error(`No ${aiConfig.provider} API key configured. Add it in Settings → Integrations.`);
+    await assertSafeAiBaseUrl(aiConfig, workspace.id);
+
+    // Set status to PLAN_GENERATING and ensure plan row exists
+    await prisma.study.update({ where: { id: studyId }, data: { status: "PLAN_GENERATING" } });
+    await prisma.studyResearchPlan.upsert({
+      where: { studyId },
+      create: { studyId, status: "GENERATING" },
+      update: { status: "GENERATING" },
+    });
+
     const personas = BUILT_IN_PERSONAS.filter((p) => study.selectedPersonaIds.includes(p.id));
     const result: ResearchPlanOutput = await generateResearchPlan(
       { title: study.title, problemStatement: study.problemStatement, researchGoals: study.researchGoals },
@@ -343,7 +380,7 @@ export async function triggerPlanGeneration(studyId: string): Promise<void> {
     await prisma.studyResearchPlan.update({ where: { studyId }, data: { status: "READY" } });
     await prisma.study.update({ where: { id: studyId }, data: { status: "PLAN_READY" } });
   } catch (err) {
-    await prisma.studyResearchPlan.update({ where: { studyId }, data: { status: "DRAFT" } });
+    await prisma.studyResearchPlan.updateMany({ where: { studyId }, data: { status: "DRAFT" } });
     await prisma.study.update({ where: { id: studyId }, data: { status: "DRAFT" } });
     throw err;
   }
@@ -387,7 +424,34 @@ export async function savePlan(
 
 // ── Study Runner ──────────────────────────────────────────────────────────────
 
+/**
+ * §430: any error — a missing key, the AI budget's hard stop, a database failure — ends the
+ * study FAILED, with unfinished sessions FAILED too. Before, a throw after the route had set
+ * RUNNING left the study RUNNING forever.
+ */
 export async function runStudy(studyId: string): Promise<void> {
+  try {
+    await runStudyBody(studyId);
+  } catch (err) {
+    try {
+      await prisma.studySession.updateMany({
+        where: { studyId, status: { in: ["PENDING", "RUNNING"] } },
+        data: { status: "FAILED", completedAt: new Date() },
+      });
+      await prisma.study.updateMany({ where: { id: studyId }, data: { status: "FAILED" } });
+    } catch (markErr) {
+      console.error("[study] could not mark the study failed:", markErr);
+    }
+    throw err;
+  }
+}
+
+/** The AI budget's hard stop ends the whole run; anything else is counted and the run goes on. */
+function rethrowIfBudgetStopped(err: unknown): void {
+  if (isAiBudgetStopped(err)) throw err;
+}
+
+async function runStudyBody(studyId: string): Promise<void> {
   const study = await prisma.study.findUniqueOrThrow({
     where: { id: studyId },
     include: { plan: { include: { questions: { orderBy: { orderIndex: "asc" } } } } },
@@ -435,6 +499,8 @@ export async function runStudy(studyId: string): Promise<void> {
   );
 
   const allSessionSyntheses: SessionSynthesis[] = [];
+  // §430: what actually worked, so a run whose every AI call failed doesn't end COMPLETED.
+  let completedSessions = 0;
 
   for (const session of sessions) {
     await prisma.studySession.update({
@@ -445,6 +511,8 @@ export async function runStudy(studyId: string): Promise<void> {
     const personaDef = getPersonaById(session.personaId);
     const studyTurns: StudyTurn[] = [];
     const sessionHistory: Array<{ question: string; answer: string }> = [];
+    let answered = 0;
+    let interviewFailures = 0;
 
     // For group mode, iterate over all personas per question; for 1-on-1, use the session's persona
     const personasToInterview = study.sessionMode === "GROUP"
@@ -461,6 +529,7 @@ export async function runStudy(studyId: string): Promise<void> {
           exchanges.push({ question: question.text, response, isFollowUp: false, depth: 0 });
           allResponses.push({ personaId: persona.id, personaName: persona.name, ...response });
           sessionHistory.push({ question: question.text, answer: response.spoken });
+          answered++;
 
           // Follow-ups (max depth 2)
           const alreadyAsked: string[] = [];
@@ -482,16 +551,20 @@ export async function runStudy(studyId: string): Promise<void> {
             exchanges.push({ question: followUp.question, response: fuResponse, isFollowUp: true, depth });
             sessionHistory.push({ question: followUp.question, answer: fuResponse.spoken });
           }
-        } catch {
-          // If one persona fails, continue with others
+        } catch (err) {
+          // If one persona fails, continue with others — unless the budget stop is in force (§430).
+          rethrowIfBudgetStopped(err);
+          interviewFailures++;
+          console.error(`[study] interview failed (study ${studyId}, persona ${persona.id}):`, err);
         }
       }
 
       let synthesis;
       try {
         synthesis = await synthesizeTurn(question.text, allResponses, aiConfig, workspace.id);
-      } catch {
-        // Non-fatal
+      } catch (err) {
+        // Non-fatal: the turn keeps its answers without a synthesis.
+        rethrowIfBudgetStopped(err);
       }
 
       studyTurns.push({ questionText: question.text, exchanges, synthesis });
@@ -516,26 +589,39 @@ export async function runStudy(studyId: string): Promise<void> {
     try {
       sessionSynthesis = await synthesizeSession(primaryPersona, studyTurns, aiConfig, workspace.id);
       allSessionSyntheses.push(sessionSynthesis);
-    } catch {
+    } catch (err) {
       // Non-fatal
+      rethrowIfBudgetStopped(err);
     }
+
+    // §430: a session where no persona answered a single question failed; it is not COMPLETED.
+    const sessionFailed = answered === 0;
+    if (!sessionFailed) completedSessions++;
+    else console.error(`[study] session ${session.id} got no answers (${interviewFailures} interview failures)`);
 
     const finalTranscript: SessionTranscript = {
       sessionId: session.id,
       personaId: session.personaId,
       personaName: session.personaName,
-      status: "completed",
+      status: sessionFailed ? "failed" : "completed",
       turns: studyTurns,
       synthesis: sessionSynthesis,
     };
 
     await prisma.studySession.update({
       where: { id: session.id },
-      data: { status: "COMPLETED", completedAt: new Date(), transcriptData: finalTranscript as object },
+      data: { status: sessionFailed ? "FAILED" : "COMPLETED", completedAt: new Date(), transcriptData: finalTranscript as object },
     });
   }
 
+  // §430: nothing answered means nothing to report on.
+  if (completedSessions === 0) {
+    await prisma.study.update({ where: { id: studyId }, data: { status: "FAILED" } });
+    return;
+  }
+
   // Generate final report
+  let reportFailed = false;
   try {
     const reportPayload = await generateReport(study, allSessionSyntheses, aiConfig, workspace.id);
     await prisma.studyReport.upsert({
@@ -551,9 +637,12 @@ export async function runStudy(studyId: string): Promise<void> {
       actionUrl: `/app/study/${studyId}`,
       groupKey: `study.report_ready:${studyId}`,
     });
-  } catch {
-    // Non-fatal: study still completes, just without a report
+  } catch (err) {
+    // §430: a study whose report failed is FAILED, not COMPLETED with nothing to read.
+    rethrowIfBudgetStopped(err);
+    reportFailed = true;
+    console.error(`[study] report failed for study ${studyId}:`, err);
   }
 
-  await prisma.study.update({ where: { id: studyId }, data: { status: "COMPLETED" } });
+  await prisma.study.update({ where: { id: studyId }, data: { status: reportFailed ? "FAILED" : "COMPLETED" } });
 }

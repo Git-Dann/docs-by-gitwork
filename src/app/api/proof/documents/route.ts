@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { assertCan, canViewDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
-import { apiOk, fromError } from "@/lib/api-response";
+import { assertCan, canManageDocs, canViewDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { originFrom } from "@/lib/request-origin";
 import {
@@ -43,8 +43,14 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
+    // §430: creating a proof document is the same gate as editing one (PATCH), not open to any session.
+    assertCan(await getEffectiveUserOrNull(request), canManageDocs, "create a proof document");
     const body = proofCreateSchema.parse(await request.json());
     const { workspace, user } = await requestActor(request);
+    // §430: a proposal from another business can't be linked.
+    if (body.proposalId && !(await prisma.document.findFirst({ where: { id: body.proposalId, workspaceId: workspace.id }, select: { id: true } }))) {
+      return apiError("Proposal not found.", 404);
+    }
     const slug = createProofSlug(body.title);
     const accessToken = createProofAccessToken();
     const { shareUrl, tokenUrl } = createProofUrls(originFrom(request), slug, accessToken);

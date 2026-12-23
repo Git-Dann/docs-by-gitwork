@@ -236,10 +236,29 @@ export async function findSignerByToken(token: string) {
   if (!signer) return null;
 
   // Reject tokens for requests that haven't been sent yet or are no longer valid for signing.
-  const status = signer.request.status;
-  if (status !== "SENT") return { signer, gate: status as Exclude<SignatureRequestStatus, "SENT"> };
+  const gate = signerGate(signer.request.status, signer.request.expiresAt);
+  if (gate === "EXPIRED" && signer.request.status === "SENT") {
+    // §430: `expiresAt` was never read, so a link past its date still rendered and signed. Mark
+    // it EXPIRED the first time it is opened late (best-effort: the gate above already refuses).
+    await prisma.signatureRequest
+      .updateMany({ where: { id: signer.request.id, status: "SENT" }, data: { status: "EXPIRED" } })
+      .catch(() => undefined);
+  }
+  return { signer, gate };
+}
 
-  return { signer, gate: null };
+/**
+ * Which gate a signing link is behind, if any. A SENT request past its `expiresAt` is EXPIRED
+ * even before anything has stamped the status (§430). Pure, for the test.
+ */
+export function signerGate(
+  status: SignatureRequestStatus,
+  expiresAt: Date | null | undefined,
+  now: Date = new Date(),
+): Exclude<SignatureRequestStatus, "SENT"> | null {
+  if (status !== "SENT") return status as Exclude<SignatureRequestStatus, "SENT">;
+  if (expiresAt && expiresAt.getTime() < now.getTime()) return "EXPIRED";
+  return null;
 }
 
 /** Record a SIGNER_VIEWED event. Updates `firstViewedAt` only the first time. */

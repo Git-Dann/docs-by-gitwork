@@ -23,6 +23,7 @@ import { recordAuditEntry } from "@/server/audit-log";
 import { seedPulseDemo } from "@/server/demo-seeds/pulse";
 import { seedStudyDemo } from "@/server/demo-seeds/study";
 import { seedDevSignalDemo } from "@/server/devsignal/seed-demo";
+import { deleteWorkspaceRows } from "@/server/platform/workspace-data";
 import {
   DEMO_CLIENTS,
   DEMO_COMMITMENTS,
@@ -110,7 +111,19 @@ export async function ensureDemoWorkspace(actorId: string | null): Promise<{ id:
 export async function resetDemoWorkspace(actorId: string): Promise<{ id: string }> {
   const demo = await findDemo();
   if (demo) {
-    await prisma.workspace.deleteMany({ where: { id: demo.id, slug: DEMO_WORKSPACE_SLUG, isDemo: true } });
+    // Through the same deletion planner a business deletion uses (§430): about fifty models hold
+    // a bare `workspaceId` with no relation, so a cascade from the Workspace row left their rows
+    // (commitments, notifications, Dispatch, the knowledge index, API keys...) behind for good.
+    // The suspended / exported-first rules are for real businesses and don't apply here.
+    await prisma.$transaction(
+      async (tx) => {
+        const still = await tx.workspace.findFirst({ where: { id: demo.id, slug: DEMO_WORKSPACE_SLUG, isDemo: true }, select: { id: true } });
+        if (!still) return;
+        await deleteWorkspaceRows(tx, demo.id, { except: ["Workspace"] });
+        await tx.workspace.deleteMany({ where: { id: demo.id, slug: DEMO_WORKSPACE_SLUG, isDemo: true } });
+      },
+      { maxWait: 10_000, timeout: 10 * 60_000 },
+    );
   }
   const { id } = await ensureDemoWorkspace(actorId);
   return { id };

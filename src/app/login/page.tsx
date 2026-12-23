@@ -7,6 +7,7 @@ import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useSession } from "next-auth/react";
 import { carriedHash } from "@/lib/wiki-forward";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { businessGoogleAvailable, signInWithBusinessGoogle, signInWithGoogle, signInWithPassword, signupAvailable } from "./actions";
 
 // Match the client portal login (src/components/portal/portal-login-form.tsx):
@@ -101,7 +102,8 @@ function LoginForm() {
   // dashboard. The browser keeps the hash across that redirect, so it is here: put it back.
   const [hash, setHash] = useState("");
   useEffect(() => setHash(carriedHash(window.location.hash)), []);
-  const baseCallback = searchParams.get("callbackUrl") ?? "/app";
+  // §430: rendered as a link and posted to sign-in, so only a path on this site is honoured.
+  const baseCallback = safeRedirectPath(searchParams.get("callbackUrl"));
   const callbackUrl = hash && baseCallback.startsWith("/") && !baseCallback.includes("#") ? `${baseCallback}${hash}` : baseCallback;
   const authError = searchParams.get("error");
   // Already signed in? Don't bounce back through Google — offer a direct way in.

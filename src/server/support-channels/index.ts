@@ -16,6 +16,16 @@ import { dropsBeforeFloor } from "./ingest-window";
 // `run` for self-contained flows) and ride the shared ingest core below.
 const ADAPTERS: ChannelAdapter[] = [discordAdapter, redditAdapter, gmailAdapter, imapAdapter, appReviewsAdapter, webhookAdapter, analyticsAdapter];
 
+/**
+ * Adapters whose next window starts from `lastSyncedAt` (Reddit and the app stores, with a short
+ * overlap). A run that reported errors must not move it forward, or whatever the failed part
+ * would have brought in falls behind the window for good (§430). Discord keeps per-channel
+ * cursors in its config and treats a null `lastSyncedAt` as "start over", and IMAP re-reads two
+ * days every run and reports per-message parse failures that a retry never fixes, so holding
+ * them back would only stall them.
+ */
+const TIME_WINDOW_SOURCES = new Set(["REDDIT", "APP_REVIEWS"]);
+
 export function getChannelAdapter(source: string): ChannelAdapter | null {
   return ADAPTERS.find((a) => a.key === source) ?? null;
 }
@@ -168,11 +178,12 @@ export async function runChannelSync(ctx: SyncContext): Promise<SyncResult> {
   // but NOT on a hard fetch failure (nothing fetched, nothing stored, errors present), so a
   // transient failure on a first sync still backfills full history on the next attempt.
   const hardFailure = items.length === 0 && diagnostics.fetched === 0 && diagnostics.errors.length > 0;
+  const holdWindow = TIME_WINDOW_SOURCES.has(adapter.key) && diagnostics.errors.length > 0;
   if (!hardFailure) {
     await prisma.accountConnection.update({
       where: { id: ctx.connection.id },
       data: {
-        lastSyncedAt: new Date(),
+        ...(holdWindow ? {} : { lastSyncedAt: new Date() }),
         // RE-ENCRYPT on the way back. `ctx.connection.scraperConfig` is the DECRYPTED config (see
         // toSyncContext), so spreading it into the row as-is persisted every secret in plaintext —
         // silently undoing encryption at rest for any adapter that emits a configPatch. Discord

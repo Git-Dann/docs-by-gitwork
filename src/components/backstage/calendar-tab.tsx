@@ -21,6 +21,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { BackstagePanel } from "@/components/backstage/panel";
 import { cn } from "@/lib/format";
 import { splitCalendarPicker } from "@/lib/backstage/calendar-picker";
+import { localToday } from "@/lib/my-work/views";
 import type {
   AbsenceDTO,
   AbsenceKind,
@@ -263,7 +264,8 @@ function firstOfMonthKey(year: number, month: number): string {
 }
 
 function todayKey(): string {
-  return new Date().toISOString().slice(0, 10);
+  // §430: the person's own calendar day, not UTC's (which is yesterday before 1am in BST).
+  return localToday();
 }
 
 // True when a dated block is active anywhere within [weekStart, weekEnd] (ISO day keys).

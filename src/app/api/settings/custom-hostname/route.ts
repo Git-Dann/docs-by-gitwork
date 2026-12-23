@@ -9,7 +9,14 @@
  */
 
 import { NextRequest } from "next/server";
-import { assertAtLeastAdmin, getEffectiveUserOrNull, requireAuthedUser } from "@/server/auth/effective-user";
+import {
+  assertAtLeastAdmin,
+  assertCan,
+  getEffectiveUserOrNull,
+  requireAuthedUser,
+  type EffectiveUser,
+} from "@/server/auth/effective-user";
+import { isSuperAdmin } from "@/types/auth";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
@@ -20,9 +27,16 @@ const postSchema = z.object({
   hostname: z.string().min(3).max(253),
 });
 
+/** Admin+ AND the Integrations section's own permission (§430): the page gates on
+ *  settings.integrations, so the route does too. A trusted API-key caller (null) passes, as before. */
+function assertIntegrationsAccess(user: EffectiveUser | null): void {
+  assertAtLeastAdmin(user);
+  assertCan(user, (u) => isSuperAdmin(u.role) || u.permissions.includes("settings.integrations"), "manage integrations");
+}
+
 export async function GET(request: Request) {
   try {
-    assertAtLeastAdmin(await requireAuthedUser(request));
+    assertIntegrationsAccess(await requireAuthedUser(request));
     const workspace = { id: await workspaceIdForRequest(request) };
     const ws = await prisma.workspace.findUnique({
       where: { id: workspace.id },
@@ -53,7 +67,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: NextRequest) {
   try {
-    assertAtLeastAdmin(await getEffectiveUserOrNull(request));
+    assertIntegrationsAccess(await getEffectiveUserOrNull(request));
     const workspace = { id: await workspaceIdForRequest(request) };
     const body = postSchema.parse(await request.json());
     const hostname = body.hostname.trim().toLowerCase();
@@ -102,7 +116,7 @@ export async function POST(request: NextRequest) {
 
 export async function DELETE(request: Request) {
   try {
-    assertAtLeastAdmin(await getEffectiveUserOrNull(request));
+    assertIntegrationsAccess(await getEffectiveUserOrNull(request));
     const workspace = { id: await workspaceIdForRequest(request) };
     await prisma.workspace.update({
       where: { id: workspace.id },

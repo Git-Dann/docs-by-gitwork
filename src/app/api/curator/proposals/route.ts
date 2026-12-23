@@ -10,14 +10,16 @@ export const dynamic = "force-dynamic";
 /** Apply or dismiss an LLM proposal. Body: { runId, proposalId, action }. */
 export async function POST(request: NextRequest) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageStarters, "act on curator proposals");
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canManageStarters, "act on curator proposals");
     const body = await request.json();
     const { runId, proposalId, action } = curatorProposalActionSchema.parse(body);
     const workspaceId = await workspaceIdForRequest(request);
     const outcome =
       action === "apply"
-        ? await applyProposal(workspaceId, runId, proposalId)
-        : await dismissProposal(workspaceId, runId, proposalId);
+        // §430: the approver goes on the audit entry, which recorded nobody.
+        ? await applyProposal(workspaceId, runId, proposalId, user?.id ?? null)
+        : await dismissProposal(workspaceId, runId, proposalId, user?.id ?? null);
     if (!outcome.ok) return apiError(outcome.reason ?? "Could not process proposal", 400);
     return apiOk({ proposal: outcome.proposal });
   } catch (error) {

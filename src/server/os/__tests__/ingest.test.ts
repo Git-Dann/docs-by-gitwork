@@ -53,6 +53,11 @@ vi.mock("@/lib/prisma", () => {
       Object.assign(u, data);
       return u;
     }),
+    updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
+      const hit = db.uploads.filter((u) => pick(u, where));
+      for (const u of hit) Object.assign(u, data);
+      return { count: hit.length };
+    }),
   };
   const osUploadSegment = {
     findMany: vi.fn(async ({ where }: { where: { uploadId: string } }) =>
@@ -79,9 +84,19 @@ vi.mock("@/lib/prisma", () => {
     }),
   };
   const client = { osUpload, osUploadSegment, meeting } as Record<string, unknown>;
-  client.$transaction = vi.fn(async (arg: unknown) =>
-    typeof arg === "function" ? (arg as (tx: unknown) => Promise<unknown>)(client) : Promise.all(arg as Promise<unknown>[]),
-  );
+  // An interactive transaction rolls back the meetings it created when it throws, as Postgres would.
+  client.$transaction = vi.fn(async (arg: unknown) => {
+    if (typeof arg !== "function") return Promise.all(arg as Promise<unknown>[]);
+    const before = db.meetings.length;
+    try {
+      return await (arg as (tx: unknown) => Promise<unknown>)(client);
+    } catch (err) {
+      // Drop the meetings made since it began that no upload points at (the loser's own).
+      const kept = new Set(db.uploads.map((u) => u.meetingId));
+      db.meetings = [...db.meetings.slice(0, before), ...db.meetings.slice(before).filter((m) => kept.has(m.id))];
+      throw err;
+    }
+  });
   return { prisma: client };
 });
 
@@ -211,6 +226,20 @@ describe("completing", () => {
     const job = await getJob(dan, jobId);
     expect(job).toMatchObject({ state: "queued", result: null });
     expect(await status(getJob(other, jobId))).toBe(404);
+  });
+});
+
+describe("two completes at once (§430)", () => {
+  it("make one meeting, and both get the same job", async () => {
+    const { session } = await createOrResumeUpload(dan, request());
+    await putSegment(dan, session.uploadId, 0, hash(seg0), seg0);
+    await putSegment(dan, session.uploadId, 1, hash(seg1), seg1);
+
+    // Both read meetingId null before either writes it (the mock interleaves at each await).
+    const [a, b] = await Promise.all([completeUpload(dan, session.uploadId), completeUpload(dan, session.uploadId)]);
+    expect(a.jobId).toBe(b.jobId);
+    expect(db.meetings).toHaveLength(1);
+    expect(db.uploads[0].meetingId).toBe(db.meetings[0].id);
   });
 });
 

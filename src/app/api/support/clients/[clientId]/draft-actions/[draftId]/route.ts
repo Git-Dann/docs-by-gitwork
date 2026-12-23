@@ -75,7 +75,7 @@ export async function PATCH(
               client: conn.client,
               workspace,
             };
-            await adapter.sendReply(ctx, conv.externalId, draft.body);
+            const sentId = await adapter.sendReply(ctx, conv.externalId, draft.body);
 
             await prisma.supportMessage.create({
               data: {
@@ -83,7 +83,9 @@ export async function PATCH(
                 direction: "outbound",
                 authorLabel: "Support",
                 body: draft.body,
-                externalId: `draft:${draftId}:sent`,
+                // §430: the provider's id when the adapter returns one (SMTP's Message-ID), so the
+                // reply isn't imported again when the sync reads it back from Sent.
+                externalId: typeof sentId === "string" && sentId ? sentId : `draft:${draftId}:sent`,
                 createdAt: new Date(),
               },
             });

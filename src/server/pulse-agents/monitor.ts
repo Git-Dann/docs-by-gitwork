@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { dispatchNotification } from "@/server/notifications";
 import { createPulseScanRecord, runAnalysis } from "@/server/pulse";
@@ -11,6 +11,7 @@ import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { assertSafeAiBaseUrl } from "@/server/outbound-url";
+import { targetKey } from "@/lib/pulse-projects";
 
 export type MonitorFrequency = "DAILY" | "WEEKLY" | "OFF";
 
@@ -85,6 +86,9 @@ export async function createMonitor(workspaceId: string, input: {
       clientId: input.clientId ?? null,
       alertThreshold: input.alertThreshold ?? 10,
       frequency: input.frequency ?? "DAILY",
+      // §430: the schema default is a cuid, which is guessable in part (time + counter) and
+      // short. The secret signs every GitHub push, so 32 random bytes.
+      webhookSecret: newMonitorWebhookSecret(),
     },
   });
   return serializeMonitor(monitor, appUrl);
@@ -143,8 +147,14 @@ export async function listDueMonitorIds(now: number = Date.now(), cap = 5): Prom
 }
 
 // Verify GitHub webhook HMAC-SHA256 signature.
+/** A monitor's GitHub webhook secret: 32 random bytes as hex (§430). */
+export function newMonitorWebhookSecret(): string {
+  return randomBytes(32).toString("hex");
+}
+
 export function verifyGithubSignature(body: string, secret: string, signature: string | null): boolean {
-  if (!signature) return false;
+  // §430: an empty secret is no secret; anyone can compute that HMAC.
+  if (!signature || !secret) return false;
   const expected = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
   try {
     return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
@@ -174,6 +184,12 @@ async function runMonitorScan(
   monitorId: string,
   monitor: NonNullable<Awaited<ReturnType<typeof prisma.pulseMonitor.findUnique>>>,
 ): Promise<void> {
+  // Stamp the attempt BEFORE anything that can throw. It was only stamped at the end, so a
+  // monitor that failed (bad AI key, unsafe base URL, a crash mid-scan) kept a stale
+  // lastRunAt, sorted first in `listDueMonitorIds` every hour, and three of them filled the
+  // cron's three slots so no other monitor ever ran.
+  await prisma.pulseMonitor.update({ where: { id: monitorId }, data: { lastRunAt: new Date() } });
+
   // The monitor's own workspace: its AI settings run the scan, and the scan is saved there.
   const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: monitor.workspaceId } });
   const p = (workspace.aiProvider ?? "ANTHROPIC") as "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL";
@@ -198,16 +214,19 @@ async function runMonitorScan(
   // A monitor has no platform of its own, so re-scan as the platform this target was last
   // scanned as — without it every monitored re-scan ran as "Other" and was graded on a
   // different set of checks from the scan it is compared against.
-  const lastScan = await prisma.pulseScan.findFirst({
+  // Matched with the shared `targetKey` rule, not the raw URL, so `Example.com/` finds the
+  // last scan of `example.com` the way the project list and history do.
+  const monitorKey = targetKey({ inputUrl: monitor.inputUrl, inputGithubRepo: monitor.inputGithubRepo, projectName: monitor.projectName });
+  const candidates = await prisma.pulseScan.findMany({
     where: {
       workspaceId: monitor.workspaceId,
-      ...(monitor.inputUrl ? { inputUrl: monitor.inputUrl } : {}),
-      ...(monitor.inputGithubRepo ? { inputGithubRepo: monitor.inputGithubRepo } : {}),
+      inputType: monitor.inputType,
       platform: { not: null },
     },
     orderBy: { createdAt: "desc" },
-    select: { platform: true },
+    select: { platform: true, inputUrl: true, inputGithubRepo: true, projectName: true },
   });
+  const lastScan = candidates.find((s) => targetKey(s) === monitorKey);
   const platform = lastScan?.platform ?? undefined;
 
   const { scan } = await createPulseScanRecord({
@@ -365,9 +384,17 @@ ${alert.reasons.map((r) => `- ${r}`).join("\n")}
 
 Detected by [Gitwork Pulse](https://gitwork.io) continuous monitoring${scanUrl ? ` — [view full report](${scanUrl})` : ""}. Review the latest scan and address before it affects users.`;
 
-  await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
-    method: "POST",
-    headers: { ...githubHeaders(), "Content-Type": "application/json" },
-    body: JSON.stringify({ title: `Pulse Alert: ${headline}`, body, labels: ["pulse-alert"] }),
-  });
+  // Best-effort like the email and Slack above: a network failure here used to throw out of
+  // the run before the monitor's lastHealthScore / lastCriticalKeys were saved, so the same
+  // alert fired again on every run.
+  try {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/issues`, {
+      method: "POST",
+      headers: { ...githubHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ title: `Pulse Alert: ${headline}`, body, labels: ["pulse-alert"] }),
+    });
+    if (!res.ok) console.warn(`[pulse-monitor] GitHub issue for ${owner}/${repo} failed: HTTP ${res.status}`);
+  } catch (e) {
+    console.warn(`[pulse-monitor] GitHub issue for ${owner}/${repo} failed:`, (e as Error).message);
+  }
 }

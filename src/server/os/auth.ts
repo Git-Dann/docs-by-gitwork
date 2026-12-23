@@ -10,6 +10,21 @@ import type { EffectiveUser } from "@/server/auth/effective-user";
 
 export type OsActor = { user: EffectiveUser; userId: string; workspaceId: string };
 
+/**
+ * Is this person's Foundry OS phone connection still live in this workspace, and are they still
+ * allowed in (active member, `mcp.connect`)? The agent-host routes call it on every request
+ * (§430): a host token is only as good as the phone connection that issued it, and used to
+ * outlive an archived or removed person and a revoked phone.
+ */
+export async function osConnectionLive(userId: string, workspaceId: string): Promise<boolean> {
+  const connection = await prisma.mcpConnection.findUnique({
+    where: { userId_oauthClientId: { userId, oauthClientId: FOUNDRY_OS_CLIENT_ID } },
+    select: { workspaceId: true, revokedAt: true },
+  });
+  if (!connection || connection.revokedAt || connection.workspaceId !== workspaceId) return false;
+  return !!(await resolveMcpActor(userId, workspaceId));
+}
+
 export async function validateOsBearer(req: Request): Promise<OsActor | null> {
   const header = req.headers.get("authorization");
   if (!header || !header.toLowerCase().startsWith("bearer ")) return null;

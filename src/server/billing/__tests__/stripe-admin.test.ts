@@ -65,6 +65,17 @@ describe("subscription changes", () => {
     expect(() => subscriptionUpdateBody(null, { quantity: 3 })).toThrow(/no item/);
   });
 
+  it("a coupon added with keepDiscounts keeps the subscription's standing discounts", async () => {
+    replies = [{ id: "sub_1", discounts: ["di_standing", { id: "di_expanded" }] }, { id: "sub_1" }];
+    await updateSubscription("sub_1", { couponId: "co_new", keepDiscounts: true }, "key-d");
+    expect(calls[0]).toMatchObject({ method: "GET" });
+    expect(decoded(calls[1].body)).toEqual({
+      "discounts[0][discount]": "di_standing",
+      "discounts[1][discount]": "di_expanded",
+      "discounts[2][coupon]": "co_new",
+    });
+  });
+
   it("cancel at period end doesn't read the subscription first, and sends false as false", async () => {
     await updateSubscription("sub_1", { cancelAtPeriodEnd: false }, "key-2");
     expect(calls).toHaveLength(1);

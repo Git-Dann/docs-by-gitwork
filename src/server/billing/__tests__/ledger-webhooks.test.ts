@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * own change not repeated; the trial email; and Gitwork (complimentary) is never touched.
  */
 
-const db = vi.hoisted(() => ({ tables: {} as Record<string, ReturnType<typeof import("./fake-db").makeTable>> }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, ReturnType<typeof import("./fake-db").makeTable>>, locks: [] as string[] }));
 const sent = vi.hoisted(() => ({ trial: [] as Array<{ workspaceId: string; endsAt: Date }> }));
 
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
@@ -32,12 +32,34 @@ vi.mock("@/lib/prisma", async () => {
     plan: makeTable("plan"),
   };
   const prisma: Record<string, unknown> = { ...db.tables };
-  prisma.$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
+  // §430: pg_advisory_xact_lock, faked: a lock per key, held until its transaction ends, so two
+  // writes in flight at once really do queue (the fake tables await between find and create).
+  const held = new Map<string, Promise<void>>();
+  prisma.$transaction = async (fn: (tx: unknown) => unknown) => {
+    const releases: Array<() => void> = [];
+    const tx: Record<string, unknown> = {
+      ...prisma,
+      $executeRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+        const key = String(values[0]);
+        db.locks.push(key);
+        while (held.has(key)) await held.get(key);
+        let release!: () => void;
+        held.set(key, new Promise<void>((r) => (release = () => { held.delete(key); r(); })));
+        releases.push(release);
+        return 1;
+      },
+    };
+    try {
+      return await fn(tx);
+    } finally {
+      releases.forEach((r) => r());
+    }
+  };
   return { prisma };
 });
 
-import { handleStripeEvent, subscriptionChangeSummaries, type StripeEventLike } from "../workspace-billing";
-import { invoiceFields, paymentFields, refundFields } from "../ledger";
+import { handleStripeEvent, StripeEventNotReadyError, subscriptionChangeSummaries, type StripeEventLike } from "../workspace-billing";
+import { invoiceFields, paymentFields, refundFields, upsertInvoice, upsertPayment, upsertRefund } from "../ledger";
 
 const fixture = (name: string): StripeEventLike => JSON.parse(readFileSync(join(__dirname, "fixtures", `${name}.json`), "utf8"));
 const NOW = new Date("2026-12-22T12:00:00Z");
@@ -55,6 +77,7 @@ function seed() {
 beforeEach(() => {
   seed();
   sent.trial = [];
+  db.locks = [];
 });
 
 describe("the mappers read Stripe's payloads", () => {
@@ -203,5 +226,103 @@ describe("subscriptionChangeSummaries", () => {
     expect(subscriptionChangeSummaries(now, was, (id) => (id === "price_new" ? "Studio" : null))).toEqual(["Plan changed to Studio"]);
     expect(subscriptionChangeSummaries(now, undefined)).toEqual([]);
     expect(subscriptionChangeSummaries({ cancel_at_period_end: false }, { cancel_at_period_end: true })).toEqual(["Cancellation withdrawn: the subscription carries on"]);
+  });
+});
+
+describe("events that arrive out of turn", () => {
+  const nowSecs = Math.floor(NOW.getTime() / 1000);
+
+  it("an old subscription's last events don't overwrite the live one", async () => {
+    // Acme re-subscribed: sub_AcmeLtd000001 is live, sub_Old0000001 is ending at its period end.
+    const ended: StripeEventLike = {
+      id: "evt_old_deleted",
+      type: "customer.subscription.deleted",
+      created: nowSecs,
+      data: { object: { id: "sub_Old0000001", object: "subscription", customer: "cus_AcmeLtd000001", status: "canceled" } },
+    };
+    const acme = t().workspace.rows.find((w) => w.id === "w-acme")!;
+    acme.billingStatus = "ACTIVE";
+    await handleStripeEvent(ended, NOW);
+    expect(acme).toMatchObject({ billingStatus: "ACTIVE", stripeSubscriptionId: "sub_AcmeLtd000001" });
+    // The live subscription's own deletion still cancels it.
+    await handleStripeEvent({ ...ended, id: "evt_live_deleted", data: { object: { ...ended.data.object, id: "sub_AcmeLtd000001" } } }, NOW);
+    expect(acme.billingStatus).toBe("CANCELED");
+  });
+
+  it("an in-app Checkout moves the business onto the plan it chose", async () => {
+    t().plan.rows.push({ id: "plan-studio", name: "Studio", stripePriceId: "price_Studio01", modules: ["portal"] });
+    const checkout: StripeEventLike = {
+      id: "evt_inapp_checkout",
+      type: "checkout.session.completed",
+      created: nowSecs,
+      data: { object: { id: "cs_1", object: "checkout.session", client_reference_id: "w-acme", customer: "cus_AcmeLtd000001", subscription: "sub_AcmeLtd000001", payment_status: "paid", metadata: { workspaceId: "w-acme", planId: "plan-studio" } } },
+    };
+    expect(await handleStripeEvent(checkout, NOW)).toBe("updated");
+    expect(t().workspace.rows.find((w) => w.id === "w-acme")).toMatchObject({ planId: "plan-studio", billingStatus: "ACTIVE" });
+  });
+
+  it("a fresh ledger event for a business not made yet is sent back to Stripe, not recorded", async () => {
+    const early: StripeEventLike = { ...fixture("invoice.paid"), id: "evt_early_invoice", created: nowSecs };
+    const o = early.data.object as Record<string, unknown>;
+    o.customer = "cus_NotYetMade01";
+    o.metadata = {};
+    delete o.subscription;
+    delete o.parent;
+    await expect(handleStripeEvent(early, NOW)).rejects.toBeInstanceOf(StripeEventNotReadyError);
+    expect(t().stripeEvent.rows).toHaveLength(0);
+    // Once the business exists, Stripe's retry lands in the ledger.
+    t().workspace.rows.push({ id: "w-new", slug: "new", billingStatus: "ACTIVE", planId: null, pastDueSince: null, stripeCustomerId: "cus_NotYetMade01", stripeSubscriptionId: null });
+    expect(await handleStripeEvent(early, NOW)).toBe("updated");
+    expect(t().billingInvoice.rows[0]).toMatchObject({ workspaceId: "w-new" });
+    // A day later it is given up on and recorded, as before.
+    const stale = { ...early, id: "evt_stale", data: { object: { ...o, customer: "cus_Nobody000001" } } };
+    expect(await handleStripeEvent(stale, new Date(NOW.getTime() + 25 * 60 * 60 * 1000))).toBe("no_workspace");
+  });
+
+  it("a late open copy of a paid invoice doesn't undo the payment", async () => {
+    await handleStripeEvent(fixture("invoice.paid"), NOW);
+    const late = fixture("invoice.paid");
+    late.id = "evt_late_finalized";
+    late.type = "invoice.finalized";
+    Object.assign(late.data.object, { status: "open", amount_paid: 0 });
+    await handleStripeEvent(late, NOW);
+    expect(t().billingInvoice.rows).toHaveLength(1);
+    expect(t().billingInvoice.rows[0].status).toBe("paid");
+  });
+
+  it("a refund stored while pending that then fails stops counting as money back", async () => {
+    await handleStripeEvent(fixture("invoice.paid"), NOW);
+    await handleStripeEvent(fixture("charge.succeeded"), NOW);
+    const pending = fixture("refund.created");
+    Object.assign(pending.data.object, { status: "pending" });
+    await handleStripeEvent(pending, NOW);
+    expect(t().billingPayment.rows[0].amountRefunded).toBe(1000);
+    const failed = fixture("refund.created");
+    failed.id = "evt_refund_failed";
+    failed.type = "refund.updated";
+    Object.assign(failed.data.object, { status: "failed" });
+    await handleStripeEvent(failed, NOW);
+    expect(t().billingRefund.rows).toHaveLength(0);
+    expect(t().billingPayment.rows[0]).toMatchObject({ amountRefunded: 0, status: "succeeded" });
+    expect(t().billingInvoice.rows[0].amountRefunded).toBe(0);
+  });
+});
+
+describe("two deliveries of one Stripe object at once (§430)", () => {
+  it("make one invoice, one payment and one refund, counted once", async () => {
+    const invoice = fixture("invoice.paid").data.object;
+    const charge = fixture("charge.succeeded").data.object;
+    const refund = fixture("refund.created").data.object;
+    await Promise.all([upsertInvoice("w-acme", invoice), upsertInvoice("w-acme", invoice)]);
+    const [a, b] = await Promise.all([upsertPayment("w-acme", charge), upsertPayment("w-acme", charge)]);
+    expect(a.id).toBe(b.id);
+    await Promise.all([upsertRefund("w-acme", a.id, refund), upsertRefund("w-acme", a.id, refund)]);
+    expect(t().billingInvoice.rows).toHaveLength(1);
+    expect(t().billingPayment.rows).toHaveLength(1);
+    expect(t().billingRefund.rows).toHaveLength(1);
+    expect(t().billingPayment.rows[0].amountRefunded).toBe(Number(refund.amount));
+    expect(db.locks).toContain(`billing:invoice:${String(invoice.id)}`);
+    expect(db.locks).toContain(`billing:charge:${String(charge.id)}`);
+    expect(db.locks).toContain(`billing:refund:${String(refund.id)}`);
   });
 });

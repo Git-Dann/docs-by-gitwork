@@ -20,7 +20,7 @@ import { auth } from "@/auth";
 import { wikiStaffViewer } from "@/server/wiki-board-access";
 import { prisma } from "@/lib/prisma";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
-import { resolvePublicWiki } from "@/server/wiki";
+import { resolvePublicWikiTarget } from "@/server/wiki";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 
@@ -54,9 +54,10 @@ export async function resolveLaunchpadWriter(
   req: NextRequest,
   token: string,
 ): Promise<{ ok: true; writer: LaunchpadWriter } | { ok: false; reason: LaunchpadAccessFailure }> {
-  const resolved = await resolvePublicWiki(token);
-  if (!resolved) return { ok: false, reason: "not_found" };
-  const { wiki } = resolved;
+  // The token's wiki without building it: same rules as resolvePublicWiki (§430).
+  const target = await resolvePublicWikiTarget(token);
+  if (!target) return { ok: false, reason: "not_found" };
+  const wiki = { id: target.wikiId, clientSlug: target.clientSlug };
 
   const cookieValue = req.cookies.get(wikiAccessCookieName(wiki.id))?.value;
   const clientUser = await resolveWikiAccessUser(wiki.id, cookieValue);

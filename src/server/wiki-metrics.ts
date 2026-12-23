@@ -24,6 +24,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { decryptNullable, encryptNullable } from "@/lib/encryption";
 import {
   type MetricsMode,
@@ -244,7 +245,8 @@ export async function refreshRunningMonths(
   limit = 3,
 ): Promise<{ checked: number; refreshed: string[]; failed: string[] }> {
   const wikis = await prisma.clientWiki.findMany({
-    where: { metricsEnabled: true },
+    // A suspended business's client APIs aren't called on a schedule (§368, §430).
+    where: { metricsEnabled: true, client: { workspace: ACTIVE_WORKSPACE } },
     select: { clientId: true },
   });
   const refreshed: string[] = [];

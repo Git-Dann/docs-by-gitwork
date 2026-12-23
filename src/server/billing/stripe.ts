@@ -253,6 +253,20 @@ export function listCustomerInvoices(customerId: string): Promise<StripeObject[]
   return listAll("/invoices", customerId);
 }
 
+/**
+ * §430: a customer's Checkout sessions still open (not completed, not expired). One page: a
+ * business has at most a handful, since each new Checkout expires the ones before it.
+ */
+export async function listOpenCheckoutSessions(customerId: string): Promise<StripeObject[]> {
+  const list = await stripeRequest<StripeList<StripeObject>>("GET", "/checkout/sessions", { customer: customerId, status: "open", limit: 100 });
+  return list.data ?? [];
+}
+
+/** §430: close an open Checkout session, so it can no longer be paid. Stripe's POST /v1/checkout/sessions/{id}/expire. */
+export async function expireCheckoutSession(sessionId: string): Promise<void> {
+  await stripePost<unknown>(`/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {});
+}
+
 export function listCustomerCharges(customerId: string): Promise<StripeObject[]> {
   // A charge's refunds aren't included unless asked for.
   return listAll("/charges", customerId, { expand: ["data.refunds"] });
@@ -266,12 +280,14 @@ export function retrieveSubscription(subscriptionId: string): Promise<StripeSubs
 
 /**
  * Pure: the body for a subscription change. A price or seat change names the subscription's one
- * item and is prorated; a coupon replaces any discount; cancel_at_period_end true or false.
+ * item and is prorated; a coupon replaces any discount, unless `keepDiscountIds` names the
+ * subscription's existing discounts to keep alongside it; cancel_at_period_end true or false.
  * Exported for tests.
  */
 export function subscriptionUpdateBody(
   itemId: string | null,
   change: { priceId?: string; quantity?: number; cancelAtPeriodEnd?: boolean; couponId?: string },
+  keepDiscountIds: string[] = [],
 ): FormObject {
   const body: FormObject = {};
   if (change.priceId !== undefined || change.quantity !== undefined) {
@@ -282,20 +298,35 @@ export function subscriptionUpdateBody(
     body.proration_behavior = "create_prorations";
   }
   if (change.cancelAtPeriodEnd !== undefined) body.cancel_at_period_end = change.cancelAtPeriodEnd;
-  if (change.couponId) body.discounts = [{ coupon: change.couponId }];
+  if (change.couponId) body.discounts = [...keepDiscountIds.map((discount) => ({ discount })), { coupon: change.couponId }];
   return body;
+}
+
+/** Pure: the ids of a subscription's discounts, whether Stripe sent ids or expanded objects. Exported for tests. */
+export function discountIdsOf(sub: Pick<StripeSubscription, "discounts">): string[] {
+  return (sub.discounts ?? [])
+    .map((d) => (typeof d === "string" ? d : d && typeof d === "object" && typeof (d as { id?: unknown }).id === "string" ? (d as { id: string }).id : null))
+    .filter((id): id is string => !!id);
 }
 
 export async function updateSubscription(
   subscriptionId: string,
-  change: { priceId?: string; quantity?: number; cancelAtPeriodEnd?: boolean; couponId?: string },
+  /**
+   * `keepDiscounts` adds the coupon alongside the discounts the subscription already has. Without
+   * it Stripe's `discounts` list replaces them, so a one-off discount would silently remove a
+   * standing coupon.
+   */
+  change: { priceId?: string; quantity?: number; cancelAtPeriodEnd?: boolean; couponId?: string; keepDiscounts?: boolean },
   idempotencyKey: string,
 ): Promise<StripeSubscription> {
   const needsItem = change.priceId !== undefined || change.quantity !== undefined;
-  const itemId = needsItem ? ((await retrieveSubscription(subscriptionId)).items?.data?.[0]?.id ?? null) : null;
+  const needsDiscounts = !!change.couponId && !!change.keepDiscounts;
+  const current = needsItem || needsDiscounts ? await retrieveSubscription(subscriptionId) : null;
+  const itemId = needsItem ? (current?.items?.data?.[0]?.id ?? null) : null;
+  const { keepDiscounts: _keep, ...rest } = change;
   return stripePost<StripeSubscription>(
     `/subscriptions/${encodeURIComponent(subscriptionId)}`,
-    subscriptionUpdateBody(itemId, change),
+    subscriptionUpdateBody(itemId, rest, needsDiscounts && current ? discountIdsOf(current) : []),
     idempotencyKey,
   );
 }

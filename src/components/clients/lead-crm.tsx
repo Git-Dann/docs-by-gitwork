@@ -33,6 +33,7 @@ import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { cn, formatDate } from "@/lib/format";
+import { localToday } from "@/lib/my-work/views";
 import { LEAD_STAGES, STAGE_LABEL, STAGE_TRIGGER, isLadderStage } from "@/lib/crm/lead-stage-engine";
 import { useAddClientTouchpoint, useUpdateClient } from "@/hooks/use-proposals";
 import {
@@ -405,14 +406,19 @@ function NextStepsCard({ slug, crm, canManage }: { slug: string; crm: LeadCrmSta
   const next = crm?.nextStep ?? null;
   const onErr = { onError: (e: unknown) => toastError(errorText(e)) };
 
+  // §430: a synchronous guard, so Enter during the request can't add the action twice.
+  const addingRef = useRef(false);
   async function add() {
-    if (!title.trim()) return;
+    if (!title.trim() || addingRef.current) return;
+    addingRef.current = true;
     try {
       await create.mutateAsync({ title: title.trim(), dueAt: due || null, ownerId: ownerId || undefined });
       setTitle("");
       setDue("");
     } catch (e) {
       toastError(errorText(e));
+    } finally {
+      addingRef.current = false;
     }
   }
 
@@ -830,14 +836,19 @@ export function ActivityCard({ slug, touchpoints, canManage }: { slug: string; t
   const firstRow = (currentPage - 1) * PAGE_SIZE;
   const pageRows = shown.slice(firstRow, firstRow + PAGE_SIZE);
 
+  // §430: a synchronous guard, so Enter during the request can't log the entry twice.
+  const loggingRef = useRef(false);
   async function log() {
-    if (tpType === "NOTE" && !tpNote.trim()) return;
+    if ((tpType === "NOTE" && !tpNote.trim()) || loggingRef.current) return;
+    loggingRef.current = true;
     try {
       await addTp.mutateAsync({ type: tpType, note: tpNote.trim() || undefined });
       setTpNote("");
       setPage(1); // what you just logged is newest, so it's on page 1
     } catch (e) {
       toastError(errorText(e));
+    } finally {
+      loggingRef.current = false;
     }
   }
 
@@ -985,7 +996,7 @@ export function ConvertLeadModal({
   const [withPlan, setWithPlan] = useState(true);
   const [plan, setPlan] = useState<ProjectPlanPreview | null>(null);
   const [proposalId, setProposalId] = useState<string | null>(null);
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(() => localToday()); // §430: local day, not UTC's
   const [step, setStep] = useState<"review" | "plan">("review");
 
   useEffect(() => {

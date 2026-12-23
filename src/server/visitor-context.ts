@@ -8,6 +8,8 @@
  * display-grade buckets ("Mobile · Safari · iOS") that the analytics UI needs, nothing more.
  */
 
+import { clientIpFrom } from "@/lib/client-ip";
+
 export interface ParsedUserAgent {
   device: "mobile" | "tablet" | "desktop" | "bot" | null;
   browser: string | null;
@@ -98,11 +100,10 @@ export function isPrivateIp(ip: string): boolean {
   );
 }
 
-/** Best-effort client IP from the usual proxy headers. */
+/**
+ * The client's IP as our own proxy saw it (§430: one rule, `clientIpFrom`). This used to take
+ * the leftmost X-Forwarded-For hop, which the client writes itself.
+ */
 export function clientIpFromRequest(req: Request): string | null {
-  return (
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-    req.headers.get("x-real-ip") ||
-    null
-  );
+  return clientIpFrom(req.headers);
 }

@@ -45,6 +45,7 @@ import { seedAccountUserWhere } from "@/server/seed-accounts";
 import { canReachDocument, documentScopeWhere } from "@/server/mcp/document-scope";
 import {
   assertCan,
+  assertInternal,
   allowedDocTypesForUser,
   canManageClients,
   canManageCode,
@@ -55,6 +56,7 @@ import {
   canManageSupport,
   canSeeAllClients,
   canViewClientFinancials,
+  canViewDocs,
   ForbiddenError,
   UnauthorizedError,
 } from "@/server/auth/effective-user";
@@ -109,7 +111,8 @@ import { setWikiMetricsConfig } from "@/server/wiki-metrics";
 import { listStarters, getStarterBySlug, recordStarterUsage } from "@/server/starters";
 import { buildSkillMarkdown } from "@/server/starters-package";
 import { runAgentScan, buildAgentVerdict } from "@/server/pulse-agent";
-import { createPulseScanRecord, getPulseScan, listPulseScans, runAnalysis } from "@/server/pulse";
+import { canViewPulseScan, createPulseScanRecord, getPulseScan, listPulseScans, runAnalysis } from "@/server/pulse";
+import { isDatabaseError } from "@/lib/api-response";
 import { after } from "next/server";
 import type { CheckCategory } from "@/server/pulse-checks/categories";
 import {
@@ -125,7 +128,7 @@ import {
 import { listConversations, listSupportClients } from "@/server/support";
 import { createMonitor, loadWikiMonitors } from "@/server/wiki-monitors";
 import { MONITOR_ENVIRONMENT_VALUES } from "@/lib/monitor-environment";
-import { buildMonitorTools } from "./monitor-tools";
+import { assertMonitorWriterFor, buildMonitorTools } from "./monitor-tools";
 import { buildRequestTools } from "./request-tools";
 import { buildResourceUpdateTools } from "./resource-update-tools";
 import { buildWikiContentTools } from "./wiki-content-tools";
@@ -151,10 +154,10 @@ import {
 import { listFeatureBlocks, createFeatureBlock, updateFeatureBlock, deleteFeatureBlock } from "@/server/feature-blocks";
 import { parseBoardColumns } from "@/lib/tasks/board-columns";
 import { proposalListSelectFor, serializeProposalListItem } from "@/server/proposals";
-import { listClientMeetings, reassignMeetingClient } from "@/server/meetings";
+import { listClientMeetings, meetingOpenTo, reassignMeetingClient } from "@/server/meetings";
 import { assertClientAccess } from "@/server/client-assignments";
 import { clientTeam } from "@/server/client-team";
-import { allocateDocumentNumber, updateDocument } from "@/server/documents";
+import { createWithDocumentNumber, updateDocument } from "@/server/documents";
 import { prisma } from "@/lib/prisma";
 import { createRelease, deleteRelease, listReleases, updateRelease } from "@/server/releases";
 import { createProject, getClientProject, listClientProjects } from "@/server/projects";
@@ -215,8 +218,21 @@ const SERVER_INSTRUCTIONS =
 
 // ── tool shapes ────────────────────────────────────────────────────────────
 
+/**
+ * The text an error may show the caller. A Prisma message names tables, columns and query
+ * shapes, so it stays in the logs and the caller gets a generic line, as `fromError` does for
+ * the REST routes (§430). Other messages are sentences written for the person and are kept.
+ */
+function safeErrorMessage(err: unknown, fallback = "Internal error."): string {
+  if (isDatabaseError(err)) {
+    console.error("[mcp] database error:", err);
+    return "Something went wrong on our side. It has been logged.";
+  }
+  return err instanceof Error ? err.message : err == null ? fallback : String(err);
+}
+
 function errorResult(err: unknown): ToolCallResult {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = safeErrorMessage(err);
   return {
     isError: true,
     content: [{ type: "text", text: `Error: ${message}` }],
@@ -1409,6 +1425,7 @@ const TOOLS: ToolDef[] = [
       assertCan(user, canManageClients, "add monitors");
       const parsed = addMonitorSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
+      await assertMonitorWriterFor(user, resolved.id); // as POST /api/clients/[slug]/wiki/monitors (§430)
       const monitor = await createMonitor(resolved.id, {
         name: parsed.name,
         type: parsed.type as WikiMonitorType,
@@ -1447,6 +1464,9 @@ const TOOLS: ToolDef[] = [
     handler: async (user, args) => {
       const parsed = listMonitorsSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
+      // Heartbeat ping URLs are credentials: the list is for monitor writers only, as the REST GET
+      // decides (§430). A guest who could resolve the client used to get every ping URL.
+      await assertMonitorWriterFor(user, resolved.id);
       const section = await loadWikiMonitors(resolved.id);
       return textResult(
         section,
@@ -3016,6 +3036,8 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     handler: async (user) => {
+      // The team list is internal, as GET /api/team/members decides with assertInternal (§430).
+      assertInternal(user);
       // Active members only — an archived person can't be assigned anything — and email only
       // for Admins: picking an assignee needs a name, not everyone's address.
       const members = await prisma.workspaceMember.findMany({
@@ -3143,15 +3165,20 @@ const TOOLS: ToolDef[] = [
       const parsed = moveMeetingSchema.parse(args);
       const meeting = await prisma.meeting.findFirst({
         where: { id: parsed.meeting, workspaceId: user.workspaceId },
-        select: { id: true, title: true, clientId: true },
+        select: { id: true, title: true, clientId: true, source: true, ownerUserId: true },
       });
       if (!meeting) return textResult({ error: "Meeting not found." }, "Meeting not found.");
+      // Someone else's Foundry OS recording is private to them, filed or not (§430).
+      if (!meetingOpenTo(meeting, user.id)) {
+        return textResult({ error: "Only the person who recorded it can move a Foundry OS recording." }, "Only the person who recorded it can move a Foundry OS recording.");
+      }
       // The meeting's notes are the current client's: moving one you can't see would read it out.
       if (meeting.clientId) await assertClientAccess(user, meeting.clientId);
       else if (!canSeeAllClients(user)) throw new ForbiddenError("Only someone who sees every client can file an unfiled meeting.");
       const none = parsed.client.trim().toLowerCase() === "none";
       const target = none ? null : await resolveClient(user, parsed.client);
-      await reassignMeetingClient(user.workspaceId, meeting.id, target?.id ?? null);
+      const moved = await reassignMeetingClient(user.workspaceId, meeting.id, target?.id ?? null, user.id);
+      if (!moved) return textResult({ error: "Meeting not found." }, "Meeting not found.");
       return textResult(
         { id: meeting.id, title: meeting.title, client: target ? { id: target.id, slug: target.slug, name: target.name } : null },
         target ? `"${meeting.title}" is now filed under ${target.name}.` : `"${meeting.title}" is no longer filed under a client.`,
@@ -3321,50 +3348,53 @@ const TOOLS: ToolDef[] = [
       const { user: defaultUser } = await ensureBaseRecords();
       // Another business's document names it, not Gitwork (§271). No-op for Gitwork.
       const { identity, docTheme } = await loadWorkspaceBrand(workspaceId);
-      const documentNumber = await allocateDocumentNumber(workspaceId, "PRESS");
-      let bytes: Uint8Array = new Uint8Array(await buildGitworkPressTemplate({
-        title: parsed.title,
-        clientName,
-        documentNumber,
-        // The business's own cover style when the caller named none (§423). Gitwork has no theme.
-        cover: pressCoverFor(parsed.pressCover, docTheme),
-        identity,
-        theme: docTheme,
-      }));
-      if (parsed.content?.trim()) {
-        try {
-          bytes = setPressBody(new Uint8Array(bytes), parsed.content, pressBodyOptions(identity, docTheme));
-        } catch (refusal) {
-          if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
-          throw refusal;
-        }
-        if (bytes.byteLength > MAX_PRESS_BYTES) {
-          throw new Error(`That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB, over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`);
-        }
-      }
-
-      const document = await prisma.document.create({
-        data: {
-          workspaceId,
-          // Ownership traces to the MCP user, so audit trails attribute correctly.
-          ownerId: user.id ?? defaultUser.id,
-          documentType: "PRESS",
-          documentNumber,
-          pressDoc: Buffer.from(bytes),
-          status: "DRAFT",
+      // The number is printed in the Word file, so the file is built inside the retry, which steps
+      // past a number another business already holds (see `createWithDocumentNumber`).
+      const document = await createWithDocumentNumber(workspaceId, "PRESS", async (documentNumber) => {
+        let bytes: Uint8Array = new Uint8Array(await buildGitworkPressTemplate({
           title: parsed.title,
-          productName: parsed.productName,
           clientName,
-          clientId,
-          summary: "",
-          version: "v1.0",
-          metadata: {
-            ...DEFAULT_PROPOSAL_METADATA,
-            client: clientName ?? DEFAULT_PROPOSAL_METADATA.client,
-            owner: resolveDocumentOwnerName(user, null, defaultUser.name),
+          documentNumber,
+          // The business's own cover style when the caller named none (§423). Gitwork has no theme.
+          cover: pressCoverFor(parsed.pressCover, docTheme),
+          identity,
+          theme: docTheme,
+        }));
+        if (parsed.content?.trim()) {
+          try {
+            bytes = setPressBody(new Uint8Array(bytes), parsed.content, pressBodyOptions(identity, docTheme));
+          } catch (refusal) {
+            if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
+            throw refusal;
+          }
+          if (bytes.byteLength > MAX_PRESS_BYTES) {
+            throw new Error(`That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB, over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`);
+          }
+        }
+
+        return prisma.document.create({
+          data: {
+            workspaceId,
+            // Ownership traces to the MCP user, so audit trails attribute correctly.
+            ownerId: user.id ?? defaultUser.id,
+            documentType: "PRESS",
+            documentNumber,
+            pressDoc: Buffer.from(bytes),
+            status: "DRAFT",
+            title: parsed.title,
+            productName: parsed.productName,
+            clientName,
+            clientId,
+            summary: "",
+            version: "v1.0",
+            metadata: {
+              ...DEFAULT_PROPOSAL_METADATA,
+              client: clientName ?? DEFAULT_PROPOSAL_METADATA.client,
+              owner: resolveDocumentOwnerName(user, null, defaultUser.name),
+            },
           },
-        },
-        select: { id: true, title: true, documentNumber: true, documentType: true, status: true },
+          select: { id: true, title: true, documentNumber: true, documentType: true, status: true },
+        });
       });
 
       return textResult(
@@ -3526,9 +3556,20 @@ const TOOLS: ToolDef[] = [
       const parsed = pulseResultToolSchema.parse(args);
       const scan = await getPulseScan(parsed.scanId, user.workspaceId);
       if (!scan) return textResult({ error: "Scan not found." }, "Scan not found.");
+      // Scoped like GET /api/pulse/scans/[scanId] (§430): a scan for a client you aren't on,
+      // that you didn't run yourself, reads as not found, so an id probe learns nothing.
+      if (!canSeeAllClients(user) && !(await canViewPulseScan(user, scan.id, () => assignedClientIds(user)))) {
+        return textResult({ error: "Scan not found." }, "Scan not found.");
+      }
+      // A scan still running has no verdict yet. It used to be mapped to FAILED, which
+      // buildAgentVerdict turns into an INCONCLUSIVE gate on a score of 0 (§430).
+      if (scan.status !== "COMPLETED" && scan.status !== "FAILED") {
+        const note = "Still running. Call pulse_scan_result again in a minute or two.";
+        return textResult({ scanId: scan.id, status: scan.status, note }, `Scan ${scan.id} is ${scan.status}: ${note}`);
+      }
       const verdict = buildAgentVerdict({
         url: scan.inputUrl ?? scan.inputGithubRepo ?? scan.projectName,
-        status: scan.status === "COMPLETED" ? "COMPLETED" : "FAILED",
+        status: scan.status,
         healthScore: scan.healthScore ?? 0,
         techStack: scan.techStack ?? [],
         checks: scan.checks.map((c) => ({
@@ -3945,6 +3986,8 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     handler: async (user, args) => {
+      // Docs itself, as GET /api/proposals checks before listing anything (§430).
+      assertCan(user, canViewDocs, "view documents");
       const parsed = listDocumentsSchema.parse(args);
       const allowed = allowedDocTypesForUser(user);
       const allowedSet = new Set<string>(allowed);
@@ -4016,7 +4059,14 @@ const TOOLS: ToolDef[] = [
         clientId = c.id;
         clientLabel = ` for ${c.name}`;
       }
-      const scans = await listPulseScans(user.workspaceId, clientId ? { clientId } : undefined);
+      // Scoped like GET /api/pulse/scans (§430): without every client, only your clients' scans
+      // and the ones you ran yourself. Naming a client didn't widen this before; omitting one did.
+      const clientIds = canSeeAllClients(user) ? null : await assignedClientIds(user);
+      const scans = await listPulseScans(user.workspaceId, {
+        clientId,
+        clientIds,
+        triggeredByUserId: clientIds ? user.id : null,
+      });
       const cap = parsed.limit ?? 50;
       const trimmed = scans.slice(0, cap).map((s) => ({
         id: s.id,
@@ -4225,7 +4275,7 @@ export async function dispatch(
     return rpcError(
       id,
       ERR_INTERNAL,
-      err instanceof Error ? err.message : "Internal error.",
+      err instanceof Error ? safeErrorMessage(err) : "Internal error.",
     );
   }
 }

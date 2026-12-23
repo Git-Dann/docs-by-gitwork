@@ -18,11 +18,11 @@ vi.mock("@/server/oauth", async (orig) => ({
   validateAccessToken: vi.fn(async () => state.token),
 }));
 vi.mock("@/server/mcp/auth", () => ({
-  resolveMcpActor: vi.fn(async (userId: string) => ({ id: userId })),
+  resolveMcpActor: vi.fn(async (userId: string) => (userId === "u-archived" ? null : { id: userId })),
 }));
 
 import { FOUNDRY_OS_CLIENT_ID, parseScope } from "@/server/oauth";
-import { validateOsBearer } from "@/server/os/auth";
+import { osConnectionLive, validateOsBearer } from "@/server/os/auth";
 
 const req = () => new Request("https://foundry.test/api/os/v1/uploads", { headers: { authorization: "Bearer foundry_at_x" } });
 
@@ -61,5 +61,24 @@ describe("validateOsBearer", () => {
     expect(await validateOsBearer(req())).toBeNull();
 
     expect(await validateOsBearer(new Request("https://foundry.test/api/os/v1/uploads"))).toBeNull();
+  });
+});
+
+describe("osConnectionLive (agent-host tokens, §430)", () => {
+  it("is true while the phone's connection is live in that workspace and the person is allowed in", async () => {
+    expect(await osConnectionLive("u-dan", "ws-1")).toBe(true);
+  });
+
+  it("is false once the connection is revoked, gone, or in another workspace", async () => {
+    state.connection = { workspaceId: "ws-1", revokedAt: new Date() };
+    expect(await osConnectionLive("u-dan", "ws-1")).toBe(false);
+    state.connection = { workspaceId: "ws-2", revokedAt: null };
+    expect(await osConnectionLive("u-dan", "ws-1")).toBe(false);
+    state.connection = null;
+    expect(await osConnectionLive("u-dan", "ws-1")).toBe(false);
+  });
+
+  it("is false for someone archived, removed or without mcp.connect", async () => {
+    expect(await osConnectionLive("u-archived", "ws-1")).toBe(false);
   });
 });

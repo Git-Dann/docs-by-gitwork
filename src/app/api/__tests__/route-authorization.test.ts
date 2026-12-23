@@ -297,6 +297,10 @@ const VERDICTS: Record<string, string> = {
   "POST dispatch/chat/route.ts":
     "runTurn is handed the scope openScope built from the signed-in caller after assertAssistantAvailable, and every tool it runs re-checks assertClientInScope against scope.user, so the caller is carried even though the argument isn't named user.",
 
+  // --- The caller's own account, for the iOS app (§431). ---
+  "GET me/route.ts":
+    "The signed-in person's own profile and their own business's public identity (name, colour, logos), every read keyed on user.id, their own membership and user.workspaceId from requireAuthedUser. It takes no id from the request, so the only person it can describe is the one asking.",
+
   // --- Billing (§272): the caller and the authority both live one call down. ---
   "GET billing/route.ts":
     "requireWebBillingUser is requireAuthedUser with the iOS app refused, and getBillingOverview's requireBillingManager admits only a Super Admin of the caller's own business, 404 for a complimentary one (Gitwork included).",
@@ -316,8 +320,6 @@ const VERDICTS: Record<string, string> = {
     "The workspace's document defaults (preparedBy, confidentiality). Scoped to the caller's workspace, and every member writing a document needs them.",
   "GET workspace/pulse-embed/route.ts":
     "Reads the embed's own configuration for the caller's workspace. The PATCH beside it is Admin-gated; reading which checks the public widget shows is not a secret.",
-  "GET workspace/pulse-pricing/route.ts":
-    "The same, for the embed's pricing copy. Scoped to the caller's workspace; the PATCH is gated.",
   "GET codeclear/tech-stacks/route.ts":
     "A global technology-name catalogue (React, Swift). No workspaceId on the model, no customer data in it, and the POST beside it is Admin-gated.",
 

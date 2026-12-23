@@ -11,7 +11,10 @@ function getHolidaysInstance(countryCode: string): InstanceType<typeof HolidaysC
   const cc = countryCode.toUpperCase();
   let inst = cache.get(cc);
   if (!inst) {
-    inst = new HolidaysClass(cc);
+    // "GB" alone carries only the holidays all four nations share, so it has no August bank
+    // holiday (§430). Gitwork's GB staff are in England, so GB means England & Wales; another
+    // nation can be added as its own setting when someone needs it.
+    inst = cc === "GB" ? new HolidaysClass("GB", "ENG") : new HolidaysClass(cc);
     // Always surface holiday names in English (e.g. Pakistan ships Urdu names by
     // default: "یومِ تکبیر" → "Youm-e-Takbeer"). `date-holidays` falls back to its
     // available languages, so this is a no-op where English isn't translated.
@@ -53,14 +56,22 @@ export function getHolidaysForCountry(
       // ahead of UTC (e.g. Pakistan +5, UK in BST +1), which previously rendered
       // every holiday one day early.
       const isoDate = h.date.slice(0, 10);
-      const hDate = new Date(`${isoDate}T00:00:00Z`);
-      if (hDate < fromDate || hDate > toDate) continue;
-      out.push({
-        date: isoDate,
-        name: h.name,
-        type: h.type,
-        country: countryCode.toUpperCase(),
-      });
+      // A holiday can last several days (Pakistan's Eid al-Adha is three). `end` is exclusive
+      // and `start` may sit on the eve (Islamic days begin at sunset), so the length is the
+      // rounded number of days between them, counted from the local date. Only the first day
+      // used to be counted (§430).
+      const spanDays = Math.max(1, Math.round((h.end.getTime() - h.start.getTime()) / 86_400_000));
+      for (let i = 0; i < spanDays; i++) {
+        const hDate = new Date(`${isoDate}T00:00:00Z`);
+        hDate.setUTCDate(hDate.getUTCDate() + i);
+        if (hDate < fromDate || hDate > toDate) continue;
+        out.push({
+          date: hDate.toISOString().slice(0, 10),
+          name: h.name,
+          type: h.type,
+          country: countryCode.toUpperCase(),
+        });
+      }
     }
   }
 

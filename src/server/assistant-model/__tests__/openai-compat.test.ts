@@ -23,7 +23,8 @@ vi.mock("openai", () => ({
 }));
 
 const { ASSISTANT_OTHER_MODELS: M, DEFAULT_MODELS } = await import("@/server/ai-provider");
-const { geminiSchema, openAiCompatStep, reasoningEffort, toBlocks, toChatMessages, toChatTools } = await import("../openai-compat");
+const { geminiSchema, openAiCompatStep, reasoningEffort, toBlocks, toChatMessages, toChatTools, toolCallCollector } = await import("../openai-compat");
+type ToolCallDelta = import("../openai-compat").ToolCallDelta;
 
 beforeEach(() => {
   created.length = 0;
@@ -192,5 +193,45 @@ describe("a streamed step", () => {
     // Gemini takes max_tokens, with room to think; the last round offers no lookups.
     expect(created[0]).toMatchObject({ model: M.GEMINI.everyday, max_tokens: 5500, reasoning_effort: "low", tool_choice: "none", stream: true });
     expect(created[0]).not.toHaveProperty("max_completion_tokens");
+  });
+});
+
+describe("putting streamed tool calls back together (§430)", () => {
+  const run = (deltas: ToolCallDelta[]) => {
+    const c = toolCallCollector();
+    for (const d of deltas) c.add(d);
+    return c.calls();
+  };
+
+  it("keeps two parallel calls apart when Gemini leaves index out", () => {
+    const calls = run([
+      { id: "a", function: { name: "list_tasks", arguments: '{"status":' } },
+      { function: { arguments: '"open"}' } },
+      { id: "b", function: { name: "get_task", arguments: '{"id":"t1"}' } },
+    ]);
+    expect(calls).toEqual([
+      { id: "a", name: "list_tasks", arguments: '{"status":"open"}' },
+      { id: "b", name: "get_task", arguments: '{"id":"t1"}' },
+    ]);
+  });
+
+  it("keeps two calls apart that share an index but not an id", () => {
+    const calls = run([
+      { index: 0, id: "a", function: { name: "list_tasks", arguments: "{}" } },
+      { index: 0, id: "b", function: { name: "get_task", arguments: '{"id":"t1"}' } },
+    ]);
+    expect(calls.map((c) => c.name)).toEqual(["list_tasks", "get_task"]);
+  });
+
+  it("still joins OpenAI's indexed pieces, in index order", () => {
+    const calls = run([
+      { index: 1, id: "b", function: { name: "get_task", arguments: '{"id"' } },
+      { index: 0, id: "a", function: { name: "list_tasks", arguments: "{}" } },
+      { index: 1, function: { arguments: ':"t1"}' } },
+    ]);
+    expect(calls).toEqual([
+      { id: "a", name: "list_tasks", arguments: "{}" },
+      { id: "b", name: "get_task", arguments: '{"id":"t1"}' },
+    ]);
   });
 });

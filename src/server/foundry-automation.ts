@@ -6,7 +6,7 @@ import { GITWORK } from "@/lib/gitwork";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { starterTemplateFor } from "@/server/documents-scope";
-import { allocateDocumentNumber } from "@/server/documents";
+import { createWithDocumentNumber } from "@/server/documents";
 import { createOnboardingLinkForClient } from "@/server/onboarding";
 import { recordAuditEntry } from "@/server/audit-log";
 import {
@@ -1357,7 +1357,6 @@ export async function draftProposalFromMeeting(
 
   const clientName = client.legalCompanyName?.trim() || client.name;
   const title = draft.title;
-  const documentNumber = await allocateDocumentNumber(user.workspaceId, "PROPOSAL");
   const sections = buildProposalSectionsFromMeeting({
     clientName,
     clientLogoUrl: client.logoUrl,
@@ -1366,55 +1365,58 @@ export async function draftProposalFromMeeting(
     draft,
   });
 
-  const document = await prisma.document.create({
-    data: {
-      workspaceId: user.workspaceId,
-      ownerId: user.id,
-      templateId: template?.id ?? null,
-      documentType: "PROPOSAL",
-      documentNumber,
-      status: "DRAFT",
-      title,
-      productName: "Digital product delivery",
-      clientName,
-      clientId: client.id,
-      summary: meeting.summary?.trim() || "",
-      version: "v1.0",
-      labels: ["Scribe draft"] satisfies Prisma.InputJsonValue,
-      metadata: {
-        ...DEFAULT_PROPOSAL_METADATA,
-        client: clientName,
-        // "Prepared by" = the operator who drafted this from the meeting, never the
-        // workspace owner. `user` here is always a real EffectiveUser (the route uses
-        // requireAuthedUser), so this only adds the email-local-part fallback.
-        owner: resolveDocumentOwnerName(user),
-        notes: `Drafted from Scribe meeting "${meeting.title}".`,
-        internalComments: [
-          meeting.summary ? `Summary:\n${meeting.summary}` : null,
-          decisions.length > 0 ? `Decisions:\n${decisions.map((decision) => `- ${decision}`).join("\n")}` : null,
-          meeting.actionItems.length > 0
-            ? `Action items:\n${meeting.actionItems
-                .map((action) => `- ${action.title ? `${action.title}: ` : ""}${action.text}`)
-                .join("\n")}`
-            : null,
-        ]
-          .filter(Boolean)
-          .join("\n\n"),
-        foundryAutomation: {
-          source: "scribe_meeting",
-          sourceMeetingId: meeting.id,
-          draftedAt: new Date().toISOString(),
-        },
-      } satisfies Prisma.InputJsonObject,
-      sections: { create: sections },
-      costLineItems: { create: getDefaultCostsPayload() },
-      timelinePhases: { create: getDefaultTimelinePayload() },
-      links: { create: getDefaultLinkPayload() },
-      ctas: { create: getDefaultCtaPayload() },
-      assets: { create: getDefaultAssetPayload() },
-    },
-    select: { id: true, title: true },
-  });
+  // Retried past a number another business already holds (see `createWithDocumentNumber`).
+  const document = await createWithDocumentNumber(user.workspaceId, "PROPOSAL", (documentNumber) =>
+    prisma.document.create({
+      data: {
+        workspaceId: user.workspaceId,
+        ownerId: user.id,
+        templateId: template?.id ?? null,
+        documentType: "PROPOSAL",
+        documentNumber,
+        status: "DRAFT",
+        title,
+        productName: "Digital product delivery",
+        clientName,
+        clientId: client.id,
+        summary: meeting.summary?.trim() || "",
+        version: "v1.0",
+        labels: ["Scribe draft"] satisfies Prisma.InputJsonValue,
+        metadata: {
+          ...DEFAULT_PROPOSAL_METADATA,
+          client: clientName,
+          // "Prepared by" = the operator who drafted this from the meeting, never the
+          // workspace owner. `user` here is always a real EffectiveUser (the route uses
+          // requireAuthedUser), so this only adds the email-local-part fallback.
+          owner: resolveDocumentOwnerName(user),
+          notes: `Drafted from Scribe meeting "${meeting.title}".`,
+          internalComments: [
+            meeting.summary ? `Summary:\n${meeting.summary}` : null,
+            decisions.length > 0 ? `Decisions:\n${decisions.map((decision) => `- ${decision}`).join("\n")}` : null,
+            meeting.actionItems.length > 0
+              ? `Action items:\n${meeting.actionItems
+                  .map((action) => `- ${action.title ? `${action.title}: ` : ""}${action.text}`)
+                  .join("\n")}`
+              : null,
+          ]
+            .filter(Boolean)
+            .join("\n\n"),
+          foundryAutomation: {
+            source: "scribe_meeting",
+            sourceMeetingId: meeting.id,
+            draftedAt: new Date().toISOString(),
+          },
+        } satisfies Prisma.InputJsonObject,
+        sections: { create: sections },
+        costLineItems: { create: getDefaultCostsPayload() },
+        timelinePhases: { create: getDefaultTimelinePayload() },
+        links: { create: getDefaultLinkPayload() },
+        ctas: { create: getDefaultCtaPayload() },
+        assets: { create: getDefaultAssetPayload() },
+      },
+      select: { id: true, title: true },
+    }),
+  );
 
   await recordAutomationAudit(user, {
     action: "foundry.proposal_draft.prepared",

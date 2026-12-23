@@ -62,6 +62,55 @@ describe("updateMember", () => {
   });
 });
 
+describe("updateMember permission grants (§430)", () => {
+  const actorAdmin = { role: "ADMIN", workspaceId: "w1", permissions: ["pulse", "clients.manage"] };
+  beforeEach(() => {
+    db.member = { id: "m1", workspaceId: "w1", role: "STAFF", permissionOverrides: { grant: ["hr.manage"], revoke: [] } };
+  });
+
+  it("refuses an Admin granting a permission they don't hold", async () => {
+    await expect(
+      updateMember("m1", { permissionOverrides: { grant: ["settings.integrations"], revoke: [] } }, actorAdmin),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(db.writes).toEqual([]);
+  });
+
+  it("refuses an Admin granting a per-person permission, even one they hold", async () => {
+    await expect(
+      updateMember(
+        "m1",
+        { permissionOverrides: { grant: ["backstage.expenses"], revoke: [] } },
+        { ...actorAdmin, permissions: [...actorAdmin.permissions, "backstage.expenses"] },
+      ),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(db.writes).toEqual([]);
+  });
+
+  it("lets an Admin grant what they hold, keep an existing grant, and revoke anything", async () => {
+    await updateMember(
+      "m1",
+      { permissionOverrides: { grant: ["pulse", "hr.manage"], revoke: ["settings.audit"] } },
+      actorAdmin,
+    );
+    expect(db.writes).toEqual(["member.update"]);
+  });
+
+  it("refuses a grant when the actor's permissions aren't known", async () => {
+    await expect(
+      updateMember("m1", { permissionOverrides: { grant: ["pulse"], revoke: [] } }, { role: "ADMIN", workspaceId: "w1" }),
+    ).rejects.toMatchObject({ status: 403 });
+  });
+
+  it("lets a Super Admin grant anything, per-person included", async () => {
+    await updateMember(
+      "m1",
+      { permissionOverrides: { grant: ["backstage.expenses", "settings.integrations"], revoke: [] } },
+      { role: "SUPER_ADMIN", workspaceId: "w1", permissions: [] },
+    );
+    expect(db.writes).toEqual(["member.update"]);
+  });
+});
+
 describe("invite writes", () => {
   it("work inside the actor's workspace", async () => {
     expect(await revokeInvite("w1", "i1")).not.toBeNull();

@@ -21,6 +21,7 @@ import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import {
+  allowedDocTypesForUser,
   assertCan,
   canManageDocs,
   getEffectiveUserOrNull,
@@ -37,12 +38,16 @@ const MAX_DECK_BYTES = 8 * 1024 * 1024;
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    const user = await getEffectiveUserOrNull(request);
+    await requireDocumentInWorkspace(id, user);
     const document = await prisma.document.findUnique({
       where: { id },
       select: { id: true, title: true, documentType: true, deckDoc: true, metadata: true },
     });
-    if (!document) return apiError("Document not found", 404);
+    // Type gate (§430): the same one the editor's own read applies, so this can't be a side door.
+    if (!document || (user && !allowedDocTypesForUser(user).includes(document.documentType))) {
+      return apiError("Document not found", 404);
+    }
     if (document.documentType !== "DECK") return apiError("Not a deck document", 400);
 
     const metadata = (document.metadata ?? {}) as Record<string, unknown>;

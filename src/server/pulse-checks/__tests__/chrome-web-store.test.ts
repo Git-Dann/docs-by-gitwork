@@ -22,7 +22,6 @@ import { resolveGatePolicy } from "@/server/pulse-checks/release-decision";
 
 const fixture = (name: string) => readFileSync(join(__dirname, "fixtures", name), "utf8");
 const BITWARDEN = "https://chromewebstore.google.com/detail/bitwarden-password-manager/nngceckbapebfimnlniiiahkandclblb";
-const UBOL = "https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh";
 const byKey = <T extends { checkKey: string }>(checks: T[]) => new Map(checks.map((c) => [c.checkKey, c]));
 
 describe("a Chrome Web Store link is a Chrome extension", () => {

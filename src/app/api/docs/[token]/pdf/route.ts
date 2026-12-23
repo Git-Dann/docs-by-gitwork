@@ -19,6 +19,7 @@
 import { NextRequest } from "next/server";
 import { apiError, fromError } from "@/lib/api-response";
 import { buildDocumentFilename } from "@/lib/document-filename";
+import { attachmentDisposition } from "@/lib/launchpad/files";
 import { prisma } from "@/lib/prisma";
 import { originFrom } from "@/lib/request-origin";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
@@ -67,7 +68,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
       return new Response(Buffer.from(pdf), {
         headers: {
           "Content-Type": "application/pdf",
-          "Content-Disposition": `attachment; filename="${filename}"`,
+          // §430: a raw title with "–", "’" or an emoji is not a valid header value (ByteString),
+          // so the download 500'd. ASCII fallback plus the RFC 5987 UTF-8 form.
+          "Content-Disposition": attachmentDisposition(filename),
           "Cache-Control": "no-store",
         },
       });

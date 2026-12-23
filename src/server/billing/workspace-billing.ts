@@ -32,9 +32,12 @@ import {
   createCheckoutSession,
   createCustomer,
   createPortalSession,
+  expireCheckoutSession,
+  listOpenCheckoutSessions,
   retrieveSubscription,
   updateSubscription,
   updateSubscriptionQuantity,
+  SIGNUP_CHECKOUT_KIND,
 } from "@/server/billing/stripe";
 import { recordBillingEvent, recordWebhookEvent, upsertInvoice, upsertPayment, upsertRefund } from "@/server/billing/ledger";
 import { emailTrialEnding } from "@/server/billing/notify";
@@ -227,6 +230,8 @@ export async function startCheckout(user: EffectiveUser, input: z.infer<typeof c
   if (!customerId) {
     customerId = (await createCustomer({ workspaceId: ws.id, name: ws.name, email: user.email })).id;
     await prisma.workspace.update({ where: { id: ws.id }, data: { stripeCustomerId: customerId } });
+  } else {
+    await expireOpenCheckouts(ws.id, customerId);
   }
   const session = await createCheckoutSession({
     workspaceId: ws.id,
@@ -237,6 +242,30 @@ export async function startCheckout(user: EffectiveUser, input: z.infer<typeof c
     trialEnd: ws.billingStatus === "TRIALING" ? ws.trialEndsAt : null,
   });
   return { url: session.url };
+}
+
+/**
+ * §430: close this business's Checkout sessions that are still open before starting another, so
+ * two tabs (or two owners) can't each pay and leave two subscriptions billing. Best-effort: a
+ * session that completes in the meantime is caught by the webhook (isSecondSubscription), which
+ * keeps the first subscription and tells Gitwork; it never stops this Checkout from opening.
+ */
+async function expireOpenCheckouts(workspaceId: string, customerId: string): Promise<void> {
+  try {
+    const open = await listOpenCheckoutSessions(customerId);
+    for (const session of open) {
+      const metadata = (session.metadata ?? {}) as Record<string, unknown>;
+      if (metadata.kind === SIGNUP_CHECKOUT_KIND) continue;
+      if (metadata.workspaceId && metadata.workspaceId !== workspaceId) continue;
+      try {
+        await expireCheckoutSession(session.id);
+      } catch (error) {
+        console.error("[billing] could not expire an earlier Checkout", { workspaceId, session: session.id, error: error instanceof Error ? error.message : error });
+      }
+    }
+  } catch (error) {
+    console.error("[billing] could not list earlier Checkouts", { workspaceId, error: error instanceof Error ? error.message : error });
+  }
 }
 
 /**
@@ -301,12 +330,16 @@ export function queueSeatSync(workspaceId: string | null | undefined): void {
 export interface StripeEventLike {
   id: string;
   type: string;
+  /** When Stripe made the event (seconds since the epoch). Every real event has it. */
+  created?: number;
   data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> };
 }
 
 /** Events that change a business's status (§272). */
 export const STATUS_STRIPE_EVENTS = [
   "checkout.session.completed",
+  // §430: a Checkout paid by a delayed method (Bacs, SEPA) completes unpaid and is paid later.
+  "checkout.session.async_payment_succeeded",
   "customer.subscription.created",
   "customer.subscription.updated",
   "customer.subscription.deleted",
@@ -425,6 +458,50 @@ export const RESUME_SUMMARY = "Cancellation withdrawn: the subscription carries 
 export const seatsSummary = (from: number | null, to: number) => (from === null ? `Seats set to ${to}` : `Seats changed from ${from} to ${to}`);
 export const planSummary = (name: string) => `Plan changed to ${name}`;
 
+/** A Checkout finishing: completed, or (§430) its delayed payment arriving afterwards. */
+function isCheckoutCompletion(type: string): boolean {
+  return type === "checkout.session.completed" || type === "checkout.session.async_payment_succeeded";
+}
+
+/**
+ * Pure: has the Checkout behind this event been paid for (or needs no payment yet, a trial)?
+ * §430: a session paid by a delayed method completes with payment_status "unpaid"; the business
+ * becomes ACTIVE when `checkout.session.async_payment_succeeded` (or invoice.paid) says so, as
+ * the card-first sign-up already does (checkout-signup.ts). Exported for tests.
+ */
+export function isPaidCheckout(event: StripeEventLike): boolean {
+  if (event.type === "checkout.session.async_payment_succeeded") return true;
+  const status = event.data.object.payment_status;
+  return status === "paid" || status === "no_payment_required";
+}
+
+/**
+ * Pure: is this event a second subscription for a business that already has a live one? §430:
+ * two Checkout sessions opened at once can both be paid. The second must not overwrite the first's
+ * id (the first would go on billing with nothing in Foundry pointing at it); it is left for a
+ * person to sort out in Stripe, never cancelled automatically. Exported for tests.
+ */
+export function isSecondSubscription(event: StripeEventLike, ws: { stripeSubscriptionId: string | null; billingStatus: string }): boolean {
+  if (!isCheckoutCompletion(event.type) && event.type !== "customer.subscription.created") return false;
+  const { subscriptionId } = eventRefs(event);
+  return !!subscriptionId && hasLiveSubscription(ws) && subscriptionId !== ws.stripeSubscriptionId;
+}
+
+/** Tell Gitwork, once per subscription, that a business is paying twice. Never throws. */
+async function flagSecondSubscription(event: StripeEventLike, ws: { id: string; stripeSubscriptionId: string | null }): Promise<void> {
+  const extra = eventRefs(event).subscriptionId;
+  const summary = `A second subscription (${extra}) was paid for while ${ws.stripeSubscriptionId} is live: refund or cancel one in Stripe`;
+  console.error("[billing] a second subscription for one business; the first was kept", { event: event.id, workspaceId: ws.id, kept: ws.stripeSubscriptionId, extra });
+  try {
+    if (await prisma.billingEvent.findFirst({ where: { workspaceId: ws.id, summary }, select: { id: true } })) return;
+    await recordBillingEvent({ workspaceId: ws.id, kind: "subscription", summary, data: { event: event.type, kept: ws.stripeSubscriptionId, extra } });
+    const { sendOpsAlert } = await import("@/server/ops-alert");
+    await sendOpsAlert({ key: `billing.second-subscription:${extra}`, title: "A business is paying for two subscriptions", body: `Workspace ${ws.id}: ${summary}.` });
+  } catch (error) {
+    console.error("[billing] could not flag the second subscription", { workspaceId: ws.id, error: error instanceof Error ? error.message : error });
+  }
+}
+
 /**
  * Pure: the update an event makes to a workspace's billing, or null for none. A complimentary
  * workspace is never changed. Exported for tests.
@@ -438,8 +515,9 @@ export function planEventUpdate(
   // A LICENSED business (§422) is paid for by its licence. The subscription it had before is
   // ending at its period end, and its last invoices and its deletion must not take the licence
   // away. Only a new Checkout (the owner chose to pay by card after all) moves it off.
-  if (ws.billingStatus === "LICENSED" && event.type !== "checkout.session.completed") return null;
+  if (ws.billingStatus === "LICENSED" && !isCheckoutCompletion(event.type)) return null;
   const refs = eventRefs(event);
+  if (isStaleSubscriptionEvent(event, ws)) return null;
   const ids = {
     ...(refs.customerId && refs.customerId !== ws.stripeCustomerId ? { stripeCustomerId: refs.customerId } : {}),
     ...(refs.subscriptionId && refs.subscriptionId !== ws.stripeSubscriptionId ? { stripeSubscriptionId: refs.subscriptionId } : {}),
@@ -447,6 +525,10 @@ export function planEventUpdate(
   const active = { billingStatus: "ACTIVE" as const, pastDueSince: null };
   switch (event.type) {
     case "checkout.session.completed":
+    case "checkout.session.async_payment_succeeded":
+      // §430: not paid yet (a delayed method): note the ids, leave the status (and a licence) as
+      // they are until the payment arrives.
+      if (!isPaidCheckout(event)) return ws.billingStatus === "LICENSED" || !Object.keys(ids).length ? null : ids;
       // A LICENSED business that chose to pay by card after all leaves its licence behind.
       return { ...ids, ...active, ...(ws.billingStatus === "LICENSED" ? { licensedUntil: null, billingSeats: null } : {}) };
     case "invoice.paid":
@@ -468,6 +550,41 @@ export function planEventUpdate(
     default:
       return null;
   }
+}
+
+/**
+ * Pure: is this event about a subscription the business has since replaced? A business that
+ * re-subscribes (a LICENSED business going back to card, or a new Checkout after a cancellation)
+ * still gets the old subscription's last events, such as its `customer.subscription.deleted` at
+ * the period end. Those must not overwrite the live subscription's id or mark it CANCELED. Only
+ * a new Checkout or a newly created subscription may replace the id. Exported for tests.
+ */
+export function isStaleSubscriptionEvent(event: StripeEventLike, ws: { stripeSubscriptionId: string | null }): boolean {
+  if (isCheckoutCompletion(event.type) || event.type === "customer.subscription.created") return false;
+  const { subscriptionId } = eventRefs(event);
+  return !!subscriptionId && !!ws.stripeSubscriptionId && subscriptionId !== ws.stripeSubscriptionId;
+}
+
+/**
+ * Thrown for a ledger event that names no business we hold YET, so the webhook answers 500 and
+ * Stripe sends it again. On a card-first sign-up (§422) the invoice and charge events can arrive
+ * before `checkout.session.completed` has made the business; recording them as done would lose
+ * them from the ledger for good. Only for a fresh event (see LEDGER_RETRY_WINDOW_MS), so an
+ * event that will never match anything (another product on the same Stripe account) stops
+ * being retried after a day and is recorded as before.
+ */
+export class StripeEventNotReadyError extends Error {
+  status = 500;
+}
+
+/** How long a ledger event with no business is sent back to Stripe for a retry. */
+export const LEDGER_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Pure: should this unmatched event be retried rather than recorded? Exported for tests. */
+export function shouldRetryUnmatched(event: StripeEventLike, now: Date): boolean {
+  if (!(LEDGER_STRIPE_EVENTS as readonly string[]).includes(event.type)) return false;
+  if (typeof event.created !== "number") return false;
+  return now.getTime() - event.created * 1000 < LEDGER_RETRY_WINDOW_MS;
 }
 
 async function findWorkspaceFor(refs: EventRefs) {
@@ -494,13 +611,19 @@ export type WebhookOutcome = "duplicate" | "ignored" | "no_workspace" | "updated
  */
 async function syncPlanFromEvent(
   event: StripeEventLike,
-  ws: { id: string; planId: string | null; billingStatus: string },
+  ws: { id: string; planId: string | null; billingStatus: string; stripeSubscriptionId: string | null },
 ): Promise<boolean> {
   const fresh = await prisma.workspace.findUnique({ where: { id: ws.id }, select: { billingStatus: true, planId: true } });
   if (!fresh || fresh.billingStatus === "COMPLIMENTARY" || fresh.billingStatus === "LICENSED") return false;
+  // The old subscription's last update must not move the business back onto its old plan.
+  if (isStaleSubscriptionEvent(event, ws)) return false;
   const o = event.data.object;
   let planId: string | null = null;
-  if (isSignupCheckoutEvent(event)) {
+  // Sign-up Checkouts never reach here (handleStripeEvent sends them to provisionCheckoutSignup),
+  // so this is the in-app Checkout from Settings → Billing, whose metadata names the plan chosen.
+  if (isCheckoutCompletion(event.type)) {
+    // §430: the plan moves when the Checkout is paid for, not when an unpaid one completes.
+    if (!isPaidCheckout(event)) return false;
     planId = str(((o.metadata ?? {}) as Record<string, unknown>).planId);
   } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated") {
     const priceId = (((o.items as { data?: { price?: { id?: string } }[] } | undefined)?.data ?? [])[0]?.price?.id) ?? null;
@@ -598,13 +721,31 @@ async function recordRefundFromStripe(workspaceId: string, paymentId: string, re
 }
 
 /**
- * Apply one verified Stripe event. Idempotent: an event id already in StripeEvent is
- * skipped, and the row is written only once the event has been applied, so a failure part
- * way through is retried by Stripe rather than lost. A complimentary workspace is never
- * changed and gets no ledger rows.
+ * Apply one verified Stripe event. Idempotent: the event id is claimed in StripeEvent before it
+ * is applied (§430), so two deliveries at once can't both apply it; the second is a duplicate.
+ * If applying fails the claim is given back, so Stripe's retry runs it rather than it being
+ * lost. A complimentary workspace is never changed and gets no ledger rows.
  */
 export async function handleStripeEvent(event: StripeEventLike, now: Date = new Date()): Promise<WebhookOutcome> {
   if (await prisma.stripeEvent.findUnique({ where: { id: event.id }, select: { id: true } })) return "duplicate";
+  try {
+    await prisma.stripeEvent.create({ data: { id: event.id, type: event.type } });
+  } catch (error) {
+    // A concurrent delivery of the same event claimed it first: it applies it, this one doesn't.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return "duplicate";
+    throw error;
+  }
+  try {
+    return await applyStripeEvent(event, now);
+  } catch (error) {
+    await prisma.stripeEvent.delete({ where: { id: event.id } }).catch((e: unknown) => {
+      console.error("[billing] could not release a failed event's claim; Stripe's retry will be skipped", { event: event.id, error: e });
+    });
+    throw error;
+  }
+}
+
+async function applyStripeEvent(event: StripeEventLike, now: Date): Promise<WebhookOutcome> {
   let outcome: WebhookOutcome = "ignored";
   if (isSignupCheckoutEvent(event)) {
     // A new business bought Foundry (§422). Its client_reference_id is a pending sign-up, never a
@@ -613,12 +754,19 @@ export async function handleStripeEvent(event: StripeEventLike, now: Date = new 
   } else if (HANDLED_STRIPE_EVENTS.includes(event.type)) {
     const ws = (await findWorkspaceFor(eventRefs(event))) ?? (await findWorkspaceByCharge(eventChargeId(event)));
     if (!ws) {
+      // Not recorded as done: Stripe retries it until the business exists (or the window ends).
+      if (shouldRetryUnmatched(event, now)) {
+        throw new StripeEventNotReadyError(`No business holds this ${event.type} yet; Stripe will send it again.`);
+      }
       outcome = "no_workspace";
     } else if (ws.billingStatus === "COMPLIMENTARY") {
       outcome = "unchanged";
     } else {
       outcome = "unchanged";
-      if ((STATUS_STRIPE_EVENTS as readonly string[]).includes(event.type)) {
+      if (isSecondSubscription(event, ws)) {
+        // §430: keep the live subscription; a person decides what happens to the extra one.
+        await flagSecondSubscription(event, ws);
+      } else if ((STATUS_STRIPE_EVENTS as readonly string[]).includes(event.type)) {
         const data = planEventUpdate(event, ws, now);
         if (data) {
           const was = ws.billingStatus;
@@ -633,13 +781,6 @@ export async function handleStripeEvent(event: StripeEventLike, now: Date = new 
       }
       if ((LEDGER_STRIPE_EVENTS as readonly string[]).includes(event.type) && (await applyLedgerEvent(event, ws.id, now))) outcome = "updated";
     }
-  }
-  try {
-    await prisma.stripeEvent.create({ data: { id: event.id, type: event.type } });
-  } catch (error) {
-    // A concurrent delivery of the same event got there first: fine, it was applied once each
-    // and every update above is idempotent.
-    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
   }
   return outcome;
 }

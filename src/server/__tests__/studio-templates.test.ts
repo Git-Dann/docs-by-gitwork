@@ -4,9 +4,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // (the studio permission, the caller's workspace, the client's access).
 
 const db = vi.hoisted(() => ({
-  studioTemplate: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
-  workspaceClient: { findFirst: vi.fn() },
-  user: { findMany: vi.fn() },
+  studioTemplate: {
+    findMany: vi.fn(),
+    findFirst: vi.fn(),
+    findUniqueOrThrow: vi.fn(),
+    create: vi.fn(),
+    update: vi.fn(),
+    updateMany: vi.fn(),
+    delete: vi.fn(),
+  },
+  workspaceClient: { findFirst: vi.fn(), findUnique: vi.fn() },
+  user: { findMany: vi.fn(), findUnique: vi.fn() },
 }));
 const access = vi.hoisted(() => ({ studio: true, assertClientAccess: vi.fn() }));
 
@@ -26,6 +34,8 @@ import {
   deleteStudioTemplate,
   listStudioTemplates,
   parseKind,
+  StudioDesignConflictError,
+  updateStudioTemplate,
   validateTemplateDoc,
 } from "@/server/studio-templates";
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -138,5 +148,27 @@ describe("the walls", () => {
     await expect(deleteStudioTemplate(user, "t-other")).rejects.toThrow(/Template not found/);
     expect(db.studioTemplate.findFirst.mock.calls[0][0].where).toEqual({ id: "t-other", workspaceId: "ws1" });
     expect(db.studioTemplate.delete).not.toHaveBeenCalled();
+  });
+});
+
+describe("updateStudioTemplate with ifUpdatedAt (§430)", () => {
+  const at = "2026-12-22T10:00:00.000Z";
+  const row = { id: "t1", name: "A", kind: "canvas", doc, clientId: null, createdById: null, createdAt: new Date(at), updatedAt: new Date(at) };
+
+  beforeEach(() => {
+    db.studioTemplate.findFirst.mockResolvedValue({ id: "t1", clientId: null });
+    db.studioTemplate.findUniqueOrThrow.mockResolvedValue(row);
+  });
+
+  it("writes only where the row is still at the version read", async () => {
+    db.studioTemplate.updateMany.mockResolvedValue({ count: 1 });
+    await updateStudioTemplate(user, "t1", { doc, ifUpdatedAt: at });
+    expect(db.studioTemplate.updateMany.mock.calls[0][0].where).toEqual({ id: "t1", workspaceId: "ws1", updatedAt: new Date(at) });
+    expect(db.studioTemplate.update).not.toHaveBeenCalled();
+  });
+
+  it("refuses when someone saved in between", async () => {
+    db.studioTemplate.updateMany.mockResolvedValue({ count: 0 });
+    await expect(updateStudioTemplate(user, "t1", { doc, ifUpdatedAt: at })).rejects.toBeInstanceOf(StudioDesignConflictError);
   });
 });

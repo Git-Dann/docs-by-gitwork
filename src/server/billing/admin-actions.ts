@@ -264,7 +264,8 @@ export async function runBillingAction(actorId: string, workspaceId: string, inp
         { name: checked.name, percentOff: checked.percentOff, amountOff: checked.amountOff, currency: checked.currency, duration: "once", maxRedemptions: 1 },
         key("-coupon"),
       );
-      await updateSubscription(sub, { couponId: stripeCoupon.id }, key("-apply"));
+      // On top of any standing coupon, not instead of it: Stripe's discount list replaces.
+      await updateSubscription(sub, { couponId: stripeCoupon.id, keepDiscounts: true }, key("-apply"));
       await prisma.billingCoupon.create({
         data: { ...checked, stripeCouponId: stripeCoupon.id, timesRedeemed: 1, archivedAt: now, createdById: actorId },
       });

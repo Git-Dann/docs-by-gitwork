@@ -12,7 +12,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEntry } from "@/server/audit-log";
-import type { WorkspaceAiFields } from "@/server/ai-provider";
+import { UnreadableAiReplyError, type WorkspaceAiFields } from "@/server/ai-provider";
 import { resolveCuratorConfig } from "./config";
 import { runStartersPass } from "./starters-pass";
 import { runChecksPass } from "./checks-pass";
@@ -74,18 +74,26 @@ export async function runCurator(opts: RunCuratorOptions): Promise<CuratorRunRes
     let proposals: CuratorProposal[] = [];
     let aiModel: string | null = null;
     let aiSkipped = true;
+    // §430: an unreadable AI reply is recorded on the run, not swallowed and not cached; the
+    // deterministic passes above have already run, so their result still stands.
+    let aiError: string | null = null;
 
     // §376: with the AI budget's hard stop in force, the deterministic passes still run.
     if (wantLLM && hasReviewable && !(await skipForAiBudget(ws.id, "curator"))) {
-      const consolidation = await runConsolidation({
-        workspaceId: ws.id,
-        aiFields: ws as WorkspaceAiFields,
-        starters: starters.candidates,
-        checks: checks.candidates,
-      });
-      proposals = consolidation.proposals;
-      aiModel = consolidation.aiModel;
-      aiSkipped = false;
+      try {
+        const consolidation = await runConsolidation({
+          workspaceId: ws.id,
+          aiFields: ws as WorkspaceAiFields,
+          starters: starters.candidates,
+          checks: checks.candidates,
+        });
+        proposals = consolidation.proposals;
+        aiModel = consolidation.aiModel;
+        aiSkipped = false;
+      } catch (error) {
+        if (!(error instanceof UnreadableAiReplyError)) throw error;
+        aiError = error.message;
+      }
     }
 
     const transitions: CuratorTransition[] = starters.transitions;
@@ -111,6 +119,7 @@ export async function runCurator(opts: RunCuratorOptions): Promise<CuratorRunRes
         transitions: transitions as unknown as Prisma.InputJsonValue,
         proposals: proposals as unknown as Prisma.InputJsonValue,
         aiModel,
+        error: aiError,
       },
     });
 

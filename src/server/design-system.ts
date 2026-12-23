@@ -9,6 +9,7 @@ import { driveFolderIdFromUrl } from "@/lib/client-drive";
 import { randomBytes } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { workspaceRefusal } from "@/server/workspaces/gate";
 import { type EffectiveUser, ForbiddenError } from "@/server/auth/effective-user";
 import { assertClientInScope } from "@/server/tasks";
 import { designTokensSchema } from "@/server/validators";
@@ -217,11 +218,13 @@ export async function setDesignSystemGuidelinesEnabled(
 
 /** Public read — no auth. Returns null when the token is unknown, sharing is off, or no tokens. */
 export async function getPublicDesignSystem(token: string): Promise<PublicDesignSystemDTO | null> {
+  // §430: an archived client's share stops with it, and a suspended business serves nothing.
   const row = await prisma.clientDesignSystem.findFirst({
-    where: { shareToken: token, shareEnabled: true },
-    include: { client: { select: { name: true, logoUrl: true } } },
+    where: { shareToken: token, shareEnabled: true, client: { status: { not: "ARCHIVED" } } },
+    include: { client: { select: { name: true, logoUrl: true, workspaceId: true } } },
   });
   if (!row || !row.tokens) return null;
+  if (await workspaceRefusal(row.client.workspaceId, "read")) return null;
   const tokens = row.tokens as unknown as DesignTokens;
   return {
     clientName: tokens?.clientName || row.client.name,
@@ -238,8 +241,15 @@ export async function getPublicDesignSystem(token: string): Promise<PublicDesign
  * `cssVariables`. Emits colour/spacing/radius/shadow/font custom properties.
  */
 export function buildCssVariables(tokens: DesignTokens): string {
-  const slugify = (s: string) =>
-    s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  // Hyphens trimmed by index, not `/^-+|-+$/`, which is polynomial on a long run of them (§430).
+  const slugify = (s: string) => {
+    const dashed = s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    let start = 0;
+    let end = dashed.length;
+    while (start < end && dashed[start] === "-") start++;
+    while (end > start && dashed[end - 1] === "-") end--;
+    return dashed.slice(start, end);
+  };
   const lines: string[] = [":root {"];
   const push = (k: string, v: string) => lines.push(`  ${k}: ${v};`);
 

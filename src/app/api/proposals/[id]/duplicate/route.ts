@@ -9,9 +9,11 @@ import {
   allowedDocTypesForUser,
   assertCan,
   canManageDocs,
+  canViewCosts,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
-import { allocateDocumentNumber } from "@/server/documents";
+import { createWithDocumentNumber } from "@/server/documents";
+import { metadataForCopy } from "@/lib/document-copy";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { documentForViewerWhere } from "@/server/documents-scope";
 
@@ -91,13 +93,6 @@ export async function POST(request: NextRequest, context: RouteContext) {
       body?.clientName && body.clientName.trim() && body.clientName.trim() !== existing.clientName,
     );
 
-    // Duplicate gets its own fresh number — sharing the original's number would break the
-    // unique constraint and confuse anyone tracing the audit trail.
-    const documentNumber = await allocateDocumentNumber(
-      existing.workspaceId,
-      existing.documentType,
-    );
-
     // Carry the section payload from the original, sanitizing any signature payload
     // and signed status so the duplicate copy always starts in a clean, unsigned state.
     const carriedSections = existing.sections.map((section, index) => {
@@ -150,111 +145,117 @@ export async function POST(request: NextRequest, context: RouteContext) {
       actor,
       typeof carriedMetadata?.owner === "string" ? carriedMetadata.owner : null,
     );
+    // `metadataForCopy` drops what belongs to the original alone: sign-offs, the client's
+    // acceptance, and every business-suite fact (template, priced lines, paid/due dates). A copied
+    // invoice that kept `pressSuite` would count as a second invoice in Money (§363).
     const cleanedMetadata = carriedMetadata
-      ? ({
-          ...carriedMetadata,
-          owner: clonedOwner,
-          productSignOff: false,
-          techSignOff: false,
-          approvalChecked: false,
-        } as unknown as Prisma.InputJsonValue)
+      ? (metadataForCopy(carriedMetadata, clonedOwner) as unknown as Prisma.InputJsonValue)
       : clonedOwner
         ? ({ owner: clonedOwner } as unknown as Prisma.InputJsonValue)
         : Prisma.JsonNull;
 
-    const duplicate = await prisma.document.create({
-      data: {
-        workspaceId: existing.workspaceId,
-        ownerId: actor?.id ?? existing.ownerId,
-        templateId: existing.templateId,
-        documentType: existing.documentType,
-        documentNumber,
-        status: "DRAFT",
-        title: cloneTitle,
-        productName: existing.productName,
-        clientName: effectiveClientName,
-        summary: existing.summary,
-        version: existing.version,
-        expiresAt: existing.expiresAt,
-        metadata: cleanedMetadata,
-        // A DECK's content is its slides, not its sections — without this the copy
-        // arrives empty and, because metadata.deckTemplate came along, the Deck app
-        // would helpfully rebuild it FROM THE TEMPLATE on first open. "Duplicate"
-        // would silently hand back a blank starter instead of a copy of the work.
-        deckDoc: (existing.deckDoc as unknown as Prisma.InputJsonValue | null) ?? Prisma.JsonNull,
-        // …and a PRESS document's content is its Word file: without this the copy had no file at
-        // all (§409).
-        pressDoc: existing.pressDoc ?? undefined,
-        exportSettings:
-          (existing.exportSettings as unknown as Prisma.InputJsonValue | null) ?? Prisma.JsonNull,
-        sections: {
-          create: sectionsForClone.map((section, index) => ({
-            key: section.key,
-            title: section.title,
-            description: section.description,
-            sortOrder: index,
-            isVisible: section.isVisible,
-            data: section.data as unknown as Prisma.InputJsonValue,
-          })),
+    // Duplicate gets its own fresh number — sharing the original's number would break the
+    // unique constraint and confuse anyone tracing the audit trail. Retried past a number another
+    // business holds (see `createWithDocumentNumber`).
+    const duplicate = await createWithDocumentNumber(existing.workspaceId, existing.documentType, (documentNumber) =>
+      prisma.document.create({
+        data: {
+          workspaceId: existing.workspaceId,
+          ownerId: actor?.id ?? existing.ownerId,
+          templateId: existing.templateId,
+          documentType: existing.documentType,
+          documentNumber,
+          status: "DRAFT",
+          title: cloneTitle,
+          productName: existing.productName,
+          clientName: effectiveClientName,
+          summary: existing.summary,
+          version: existing.version,
+          expiresAt: existing.expiresAt,
+          metadata: cleanedMetadata,
+          // A DECK's content is its slides, not its sections — without this the copy
+          // arrives empty and, because metadata.deckTemplate came along, the Deck app
+          // would helpfully rebuild it FROM THE TEMPLATE on first open. "Duplicate"
+          // would silently hand back a blank starter instead of a copy of the work.
+          deckDoc: (existing.deckDoc as unknown as Prisma.InputJsonValue | null) ?? Prisma.JsonNull,
+          // …and a PRESS document's content is its Word file: without this the copy had no file at
+          // all (§409).
+          pressDoc: existing.pressDoc ?? undefined,
+          exportSettings:
+            (existing.exportSettings as unknown as Prisma.InputJsonValue | null) ?? Prisma.JsonNull,
+          sections: {
+            create: sectionsForClone.map((section, index) => ({
+              key: section.key,
+              title: section.title,
+              description: section.description,
+              sortOrder: index,
+              isVisible: section.isVisible,
+              data: section.data as unknown as Prisma.InputJsonValue,
+            })),
+          },
+          costLineItems: {
+            create: existing.costLineItems.map((item, index) => ({
+              category: item.category,
+              itemName: item.itemName,
+              description: item.description,
+              quantity: item.quantity,
+              unitCost: item.unitCost,
+              subtotal: item.subtotal,
+              costKind: item.costKind,
+              sortOrder: index,
+            })),
+          },
+          timelinePhases: {
+            create: existing.timelinePhases.map((phase, index) => ({
+              name: phase.name,
+              duration: phase.duration,
+              summary: phase.summary,
+              deliverables: phase.deliverables as unknown as Prisma.InputJsonValue,
+              sortOrder: index,
+              viewMode: phase.viewMode,
+            })),
+          },
+          assets: {
+            create: existing.assets.map((asset, index) => ({
+              type: asset.type,
+              title: asset.title,
+              url: asset.url,
+              altText: asset.altText,
+              placement: asset.placement,
+              caption: asset.caption,
+              size: asset.size,
+              alignment: asset.alignment,
+              sortOrder: index,
+            })),
+          },
+          links: {
+            create: existing.links.map((link, index) => ({
+              label: link.label,
+              url: link.url,
+              type: link.type,
+              notes: link.notes,
+              sortOrder: index,
+            })),
+          },
+          ctas: {
+            create: existing.ctas.map((cta, index) => ({
+              role: cta.role,
+              label: cta.label,
+              destination: cta.destination,
+              destinationType: cta.destinationType,
+              sortOrder: index,
+            })),
+          },
         },
-        costLineItems: {
-          create: existing.costLineItems.map((item, index) => ({
-            category: item.category,
-            itemName: item.itemName,
-            description: item.description,
-            quantity: item.quantity,
-            unitCost: item.unitCost,
-            subtotal: item.subtotal,
-            costKind: item.costKind,
-            sortOrder: index,
-          })),
-        },
-        timelinePhases: {
-          create: existing.timelinePhases.map((phase, index) => ({
-            name: phase.name,
-            duration: phase.duration,
-            summary: phase.summary,
-            deliverables: phase.deliverables as unknown as Prisma.InputJsonValue,
-            sortOrder: index,
-            viewMode: phase.viewMode,
-          })),
-        },
-        assets: {
-          create: existing.assets.map((asset, index) => ({
-            type: asset.type,
-            title: asset.title,
-            url: asset.url,
-            altText: asset.altText,
-            placement: asset.placement,
-            caption: asset.caption,
-            size: asset.size,
-            alignment: asset.alignment,
-            sortOrder: index,
-          })),
-        },
-        links: {
-          create: existing.links.map((link, index) => ({
-            label: link.label,
-            url: link.url,
-            type: link.type,
-            notes: link.notes,
-            sortOrder: index,
-          })),
-        },
-        ctas: {
-          create: existing.ctas.map((cta, index) => ({
-            role: cta.role,
-            label: cta.label,
-            destination: cta.destination,
-            destinationType: cta.destinationType,
-            sortOrder: index,
-          })),
-        },
-      },
-      include: proposalInclude,
-    });
+        include: proposalInclude,
+      }),
+    );
 
-    return apiOk({ proposal: serializeProposal(duplicate) }, { status: 201 });
+    // Costs are blanked for someone without docs.viewCosts, as on every other read (documents-load.ts).
+    return apiOk(
+      { proposal: serializeProposal(duplicate, { canViewCosts: actor ? canViewCosts(actor) : true }) },
+      { status: 201 },
+    );
   } catch (error) {
     return fromError(error);
   }

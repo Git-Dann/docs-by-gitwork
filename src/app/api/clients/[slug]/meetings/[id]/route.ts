@@ -83,7 +83,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
       // Moving it to a client you can't see would hand that client's page your notes, and you
       // couldn't see it afterwards either. Moving it to no client needs nothing more.
       if (body.clientId !== null) await assertClientAccess(user, body.clientId);
-      const updated = await reassignMeetingClient(workspaceId, id, body.clientId);
+      const updated = await reassignMeetingClient(workspaceId, id, body.clientId, user?.id ?? null);
       if (!updated) return apiError("Meeting not found", 404);
     }
 

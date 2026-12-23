@@ -21,9 +21,17 @@ const db = vi.hoisted(() => ({
   deletedItems: [] as string[],
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const prisma = {
+    // Promoting runs in a transaction; the mock runs it against the same mocked client.
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     clientWikiIntakeItem: {
+      updateMany: vi.fn(async (args: { data: Row }) => {
+        db.itemUpdates.push(args.data);
+        Object.assign(db.item!, args.data);
+        return { count: 1 };
+      }),
+      findUniqueOrThrow: vi.fn(async () => ({ ...db.item })),
       findFirst: vi.fn(async () => (db.item ? { ...db.item } : null)),
       findUnique: vi.fn(async () => (db.item ? { ...db.item } : null)),
       update: vi.fn(async (args: { data: Row }) => {
@@ -57,8 +65,9 @@ vi.mock("@/lib/prisma", () => ({
       }),
     },
     clientWiki: { findFirst: vi.fn(async () => ({ id: "w1" })), findUnique: vi.fn(async () => null) },
-  },
-}));
+  };
+  return { prisma };
+});
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("../wiki-intake-webhook", () => ({ deliverIntakeWebhook: vi.fn(async () => {}) }));

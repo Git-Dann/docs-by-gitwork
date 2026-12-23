@@ -8,6 +8,7 @@ import { randomBytes } from "node:crypto";
 import { DocumentType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
+import { highestInSeries } from "@/lib/document-number";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { planChildWrites } from "@/server/documents/child-writes";
 import { planSectionWrites } from "@/server/documents/section-writes";
@@ -114,6 +115,71 @@ export async function allocateDocumentNumber(
   return `${prefix}-${year}-${String(claimed).padStart(3, "0")}`;
 }
 
+// ── Document-number clashes across businesses (stopgap) ──────────────────────
+//
+// ⚠️ `Document.documentNumber` is `@unique` across the WHOLE table, but every allocator counts per
+// workspace. So a second business's first proposal is PROP-2026-001, which Gitwork already holds,
+// and the create fails with P2002. The proper fix is in the schema: replace the column's
+// `@unique` with `@@unique([workspaceId, documentNumber])`. That drops a constraint, so Prisma
+// will refuse it in the deploy's `db push` (CLAUDE.md §2) and it has to be applied by hand first.
+// Until then, every path that allocates a number creates through `createWithDocumentNumber`, which
+// steps past numbers another business already holds and tries again.
+
+/** True when a Prisma error is the unique constraint on `documentNumber`. */
+export function isDocumentNumberClash(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") return false;
+  const target = (error.meta as { target?: unknown } | undefined)?.target;
+  // Postgres reports the columns (["documentNumber"]) or the index name; with neither, a P2002 on
+  // a fresh create can only be the number (the share token is never set at creation).
+  if (target === undefined || target === null) return true;
+  return String(target).includes("documentNumber");
+}
+
+/**
+ * Move a workspace's counter for this type and year past the highest number ANY workspace holds
+ * in the series, so the next `allocateDocumentNumber` returns a number that is free table-wide.
+ */
+export async function skipCounterPastTakenNumbers(
+  workspaceId: string,
+  documentType: DocumentType,
+  now: Date = new Date(),
+): Promise<void> {
+  const year = now.getFullYear();
+  const prefix = TYPE_PREFIX[documentType] ?? "DOC";
+  const rows = await prisma.document.findMany({
+    where: { documentNumber: { startsWith: `${prefix}-${year}-` } },
+    select: { documentNumber: true },
+  });
+  const highest = highestInSeries(rows.map((r) => r.documentNumber), prefix, year);
+  await prisma.documentCounter.updateMany({
+    where: { workspaceId, documentType, year, nextValue: { lte: highest } },
+    data: { nextValue: highest + 1 },
+  });
+}
+
+const NUMBER_ATTEMPTS = 5;
+
+/**
+ * Allocate a number and create the document with it, retrying on a clash with a number another
+ * business holds (see the note above). `create` gets the number to use and must build everything
+ * that carries it (a Press file prints the number on its cover) inside the callback.
+ */
+export async function createWithDocumentNumber<T>(
+  workspaceId: string,
+  documentType: DocumentType,
+  create: (documentNumber: string) => Promise<T>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    const documentNumber = await allocateDocumentNumber(workspaceId, documentType);
+    try {
+      return await create(documentNumber);
+    } catch (error) {
+      if (!isDocumentNumberClash(error) || attempt >= NUMBER_ATTEMPTS - 1) throw error;
+      await skipCounterPastTakenNumbers(workspaceId, documentType);
+    }
+  }
+}
+
 // ── Update ───────────────────────────────────────────────────────────────
 //
 // Extracted from the PATCH /api/proposals/[id] route so the web editor's autosave and the
@@ -197,6 +263,18 @@ export async function updateDocument(
   // public page), an autosave/update carrying a client-derived status must not silently
   // downgrade it back to DRAFT/APPROVED. Only an explicit ARCHIVE may move it out of a terminal
   // state. (Same spirit as the SENT edit-lock above, but content edits stay allowed.)
+  // A client id must be one of this business's clients: linking another business's client would
+  // put the document in that client's library and wiki. Same check as press-suite/create.ts.
+  if (
+    payload.clientId &&
+    !(await prisma.workspaceClient.findFirst({
+      where: { id: payload.clientId, workspaceId: existing.workspaceId },
+      select: { id: true },
+    }))
+  ) {
+    throw Object.assign(new Error("Client not found"), { status: 404 });
+  }
+
   const terminalLocked = existing.status === "ACCEPTED" || existing.status === "DECLINED";
   const nextStatus =
     terminalLocked && payload.status && payload.status !== "ARCHIVED"
@@ -387,7 +465,9 @@ export async function updateDocument(
     throw Object.assign(new Error("Document not found after update"), { status: 404 });
   }
 
-  return serializeProposal(updated);
+  // The saved document goes back to the editor: blank the costs for someone without
+  // docs.viewCosts, exactly as the read does (documents-load.ts).
+  return serializeProposal(updated, { canViewCosts: showCosts });
 }
 
 // ── Share tokens ───────────────────────────────────────────────────────────

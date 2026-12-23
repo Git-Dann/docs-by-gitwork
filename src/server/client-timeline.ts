@@ -8,6 +8,7 @@ import { projectProgress } from "@/lib/wiki-delivery";
 import { releaseLabel, releaseProgress, releaseSpan, releaseStatusCounts, safeReleaseDocUrl, sortReleases } from "@/lib/tasks/releases";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/prisma";
+import { workspaceRefusal } from "@/server/workspaces/gate";
 import { type EffectiveUser, ForbiddenError } from "@/server/auth/effective-user";
 import { assertClientInScope } from "@/server/tasks";
 import { buildTaskStatusCounts } from "@/types/tasks";
@@ -69,11 +70,13 @@ export async function setTimelineShare(
 
 /** Public read — no auth. Returns null when the token is unknown or sharing is off. */
 export async function getPublicTimeline(shareToken: string): Promise<PublicTimelineDTO | null> {
+  // §430: an archived client's share stops with it, and a suspended business serves nothing.
   const client = await prisma.workspaceClient.findFirst({
-    where: { timelineShareToken: shareToken, timelineShareEnabled: true },
-    select: { id: true, name: true },
+    where: { timelineShareToken: shareToken, timelineShareEnabled: true, status: { not: "ARCHIVED" } },
+    select: { id: true, name: true, workspaceId: true },
   });
   if (!client) return null;
+  if (await workspaceRefusal(client.workspaceId, "read")) return null;
 
   const blocks = await prisma.featureBlock.findMany({
     where: { clientId: client.id },

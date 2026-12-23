@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCan, canIssueCountermark, requireAuthedUser } from "@/server/auth/effective-user";
+import { canViewProvenance } from "@/server/provenance/access";
 import { issueCountermark, listCountermarks } from "@/server/provenance/issue";
 import { canSeal } from "@/server/provenance/digest";
 import { listSchedules } from "@/server/provenance/recheck";
@@ -12,6 +13,8 @@ export const dynamic = "force-dynamic";
 export async function GET(request: NextRequest) {
   try {
     const user = await requireAuthedUser(request);
+    // §430: the page's own gate, not just a signed-in user.
+    assertCan(user, canViewProvenance, "view Provenance");
     const [countermarks, schedules] = await Promise.all([
       listCountermarks(user.workspaceId),
       listSchedules(user.workspaceId),

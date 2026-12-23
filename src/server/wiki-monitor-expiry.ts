@@ -14,6 +14,7 @@ import { readCertificate } from "@/server/pulse-checks/tls-certificate";
 import { platformSuffixOf, registrableDomain } from "@/server/pulse-lite/registrable-domain";
 import { alertBlocks } from "@/lib/monitor-alerts";
 import { allMonitorsPath } from "@/server/workspaces/home";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import {
   expiryPhrase,
   expiryTier,
@@ -126,7 +127,8 @@ const OWNER = {
  */
 async function checkCertificates(now: Date): Promise<number> {
   const monitors = await prisma.wikiMonitor.findMany({
-    where: { enabled: true, type: "HTTP", target: { startsWith: "https://" } },
+    // §368: no expiry reads or alerts for a suspended business, as runDueMonitors.
+    where: { enabled: true, type: "HTTP", target: { startsWith: "https://" }, wiki: { client: { workspace: ACTIVE_WORKSPACE } } },
     orderBy: { sslCheckedAt: { sort: "asc", nulls: "first" } },
     select: { id: true, name: true, target: true, type: true, sslAlertedTier: true, sslCheckedAt: true, ...OWNER },
   });
@@ -185,7 +187,8 @@ async function checkCertificates(now: Date): Promise<number> {
 /** Domains: one RDAP lookup per registrable domain not checked in 24 h. */
 async function checkDomains(now: Date): Promise<number> {
   const monitors = await prisma.wikiMonitor.findMany({
-    where: { enabled: true, type: { in: ["HTTP", "TCP"] } },
+    // §368: no expiry reads or alerts for a suspended business, as runDueMonitors.
+    where: { enabled: true, type: { in: ["HTTP", "TCP"] }, wiki: { client: { workspace: ACTIVE_WORKSPACE } } },
     select: { id: true, type: true, target: true, domain: true, domainCheckedAt: true, domainAlertedTier: true, ...OWNER },
   });
   // Group by (workspace, domain): monitors on one domain share a lookup and an alert.

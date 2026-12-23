@@ -9,7 +9,6 @@ import type { AuditLog, WorkflowRule } from "@/types/support";
 import { useCreateWorkflowRule, useDeleteWorkflowRule, useSeedDefaultRules, useSupportAuditLogs, useSupportClients, useSupportConnections, useSupportWorkflowRules, useSyncConnection, useUpdateSupportClient, useUpdateWorkflowRule } from "@/hooks/use-support";
 import { useClientList } from "@/hooks/use-proposals";
 import { usePermissions } from "@/hooks/use-permissions";
-import Link from "next/link";
 import { CareModal, formatShort } from "./care-shared";
 import { CarePanel } from "./care-panel";
 import { careSectionNumbers } from "@/lib/care-sections";

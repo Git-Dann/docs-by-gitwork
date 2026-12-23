@@ -26,7 +26,6 @@ export const PLATFORM_VALIDATION_PROFILES = [
   ["OTHER", "Other surface", "a production-equivalent environment with representative users and failures"],
 ] as const;
 
-type PlatformId = (typeof PLATFORM_VALIDATION_PROFILES)[number][0];
 type Control = { id: string; label: string; source: string; instruction: string };
 const source = (prefix: string, _citation: string, instruction: string, labels: string[]) =>
   labels.map((label, index): Control => ({ id: `${prefix}_${String(index + 1).padStart(2, "0")}`, label, source: "Pulse verification baseline", instruction }));
@@ -228,7 +227,7 @@ export function resolveEvidenceBackedControls(platform: string | undefined, obse
 
 /** Evidence-required selected-surface checks. LOW confidence keeps manual work score-neutral. */
 export function runStandardsVerificationCatalog(platform?: string): PulseScanCheckInput[] {
-  const [id, label, environment] = profileFor(platform);
+  const [, label, environment] = profileFor(platform);
   return PULSE_VERIFICATION_CONTROLS.filter((control) =>
     isStandardsControlApplicable(platform, keyFor(control)),
   ).map((control) => ({
