@@ -27,8 +27,12 @@ export async function GET(request: NextRequest, context: RouteContext) {
     if (await isLeadHiddenFrom(viewer, workspaceId, slug)) {
       return apiError("Client not found", 404);
     }
-    // The viewer cuts the client's documents list to the ones they may see (§279).
-    const client = await getDerivedClientDetail(workspaceId, slug, viewer);
+    // The viewer cuts the client's documents list to the ones they may see (§279). The
+    // retainer, lead value and bank summary are money: they go only to people with
+    // clients.viewFinancials, as on Portal's list (null = trusted API-key caller) (§428, §434).
+    const client = await getDerivedClientDetail(workspaceId, slug, viewer, {
+      includeFinancials: !viewer || canViewClientFinancials(viewer),
+    });
 
     if (!client) {
       return apiError("Client not found", 404);
@@ -38,11 +42,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
     // without this the detail endpoint leaks any client by slug, bypassing the scoped list.
     await assertClientAccessBySlug(viewer, slug);
 
-    // The retainer and lead value are money: Portal's list blanks them without
-    // clients.viewFinancials, and so does this (null = trusted API-key caller).
-    if (viewer && !canViewClientFinancials(viewer)) {
-      return apiOk({ ...client, client: blankClientFinancials(client.client) });
-    }
     return apiOk(client);
   } catch (error) {
     return fromError(error);

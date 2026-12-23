@@ -8755,3 +8755,38 @@ Tests: `src/components/clients/wiki/__tests__/wiki-board-timeline-peek.test.tsx`
 facts, pointing at a bar, clicking, Open card, Esc, the rail, and a task the viewer can't open.
 `src/server/__tests__/wiki-board.test.ts` covers the criteria in the client's copy, a dev
 task's included, without its notes.
+
+## §434 — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked
+
+§428 (item 2) blanked the retainer and the lead value on `GET /api/clients/[slug]`, and §430 gated
+the lead value on Portal's list and the full bank reveal. What this adds, from the same review:
+
+- **The bank summary still went to anyone who could open the client.** The record's `bank` (on
+  file, currency, last four digits of the account) is now in `CLIENT_FINANCIAL_FIELDS`
+  (`src/server/client-financial-fields.ts`), so it is blanked and dropped with the rest.
+- **The blanking lived in one route.** `getDerivedClientDetail` now takes `{ includeFinancials }`
+  and **defaults to false**, so a new caller gets the safe answer. The detail route passes
+  `!viewer || canViewClientFinancials(viewer)` (§428's rule: no identity is a trusted API-key
+  caller) and no longer blanks on its own; it keeps §430's lead check first. MCP `get_client`
+  passes `canViewClientFinancials(user)` (it already put the retainer in its answer only for
+  financial viewers); `list_platforms` and the Starters merge never read these fields and keep the
+  default.
+
+**On the page.** The Retainer block in Edit client (§351) shows only to financial viewers, and the
+payload leaves the retainer out for anyone else; the pending-review checklist's Bank details row is
+left out for them too (it would have said "Not on file"). Everything else already coped with null:
+the Bank details button and modal render only when `bank.onFile`, and the lead card and Lead CRM
+only reach Super Admins.
+
+`src/app/api/clients/__tests__/client-detail-financials.test.ts` drives the real routes and the
+real `getDerivedClientDetail` over a stubbed Prisma: a developer gets nulls, a
+`clients.viewFinancials` holder, a Super Admin and an API key get the figures, a non-financial
+editor's save drops the fields and a financial editor's keeps them, `getDerivedClientDetail` blanks
+by default, and the list blanks `leadValue`. It also covers §430's bank reveal: a non-financial
+manager and a financial viewer without `clients.manage` get 403, no signed-in person gets 401, and
+in each case nothing is decrypted; a financial manager and a Super Admin get the account, and the
+audit entry names them. Checked by putting the old code back: the protective cases fail.
+
+**Not changed.** MCP `update_client` still lets a `clients.manage` holder set the retainer: it is
+an explicit write, not a save that echoes a blanked form. Platform credentials
+(`revealClientPlatform`) are not money and keep their `clients.manage` gate.
