@@ -5,7 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { PROVIDERS, providerInfo, runsOnSchedule } from "@/lib/integrations/providers";
-import { runConnectionSync, runWaiting } from "@/server/integrations/engine";
+import { NUDGE_AFRESH, NUDGE_ALL, runConnectionSync, runWaiting } from "@/server/integrations/engine";
 import { askToBeTold, HOOK_PROVIDERS, HOOK_RENEW_DAYS, hooksPossible } from "@/server/integrations/hooks";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
@@ -46,7 +46,11 @@ export async function runDueSyncs(): Promise<{ connections: number; synced: numb
 
 /** What's waiting on one connection, or all of it when the tool couldn't say which. */
 export async function syncWaiting(connectionId: string): Promise<void> {
-  if ((await runWaiting(connectionId)).status === "everything") await runConnectionSync(connectionId);
+  const found = await runWaiting(connectionId);
+  if (found.status !== "everything") return;
+  const ran = await runConnectionSync(connectionId, { full: found.full });
+  // Something else got in first, which may have started before the change: ask again next minute.
+  if (ran.status === "busy") await prisma.integrationNudge.create({ data: { connectionId, externalId: found.full ? NUDGE_AFRESH : NUDGE_ALL } });
 }
 
 /** A change made here is sent within a minute; one that keeps being turned away waits for the scheduled run. */
@@ -67,7 +71,7 @@ export async function runWaitingSyncs(): Promise<{ connections: number; failed: 
   const due = await prisma.$queryRaw<{ id: string }[]>`
     SELECT c."id" FROM "IntegrationConnection" c
     JOIN "Workspace" w ON w."id" = c."workspaceId" AND w."suspendedAt" IS NULL
-    WHERE c."status" = 'CONNECTED' AND c."scopeKey" IS NOT NULL AND (
+    WHERE c."status" = 'CONNECTED' AND c."scopeKey" IS NOT NULL AND (c."waitUntil" IS NULL OR c."waitUntil" <= ${new Date(started)}) AND (
       EXISTS (SELECT 1 FROM "IntegrationNudge" n WHERE n."connectionId" = c."id")
       OR (c."sendChanges" AND EXISTS (
         SELECT 1 FROM "IntegrationLink" l JOIN "Task" t ON t."id" = l."localId"

@@ -29,7 +29,7 @@ vi.mock("@/server/integrations/credentials", () => ({
 }));
 
 import { disconnectConnection, listClientConnections, setSendChanges } from "@/server/integrations/connections";
-import { runConnectionSync } from "@/server/integrations/engine";
+import { runConnectionSync, runWaiting } from "@/server/integrations/engine";
 import { askToBeTold, HOOK_PROVIDERS, hookInUse, receiveHook } from "@/server/integrations/hooks";
 import { syncWaiting } from "@/server/integrations/sync";
 import { hashToken } from "@/server/integrations/tokens";
@@ -218,6 +218,7 @@ describe.each(TOOLS.map((t) => [t.tool.provider, t] as const))("%s", (_name, t) 
     await syncWaiting("conn1");
     expect(t.tool.see("1").title).toBe("Ours");
     // The call our own change sets off changes nothing.
+    vi.setSystemTime(Date.now() + 6 * 60_000);
     const { body, headers } = t.call("1", secretNow());
     await receiveHook(key, new Headers(headers), body);
     await syncWaiting("conn1");
@@ -241,9 +242,10 @@ describe.each(TOOLS.map((t) => [t.tool.provider, t] as const))("%s", (_name, t) 
     asked = [];
     await setSendChanges({ ...scope, connectionId: "conn1", actorId: "u1", sendChanges: false });
     expect(asked.length).toBeGreaterThan(0);
-    expect(conn()).toMatchObject({ hookId: null, hookKeyHash: null, hookSecret: null, hookAskedAt: null });
+    expect(conn()).toMatchObject({ hookId: null, hookKeyHash: null, hookSecret: null, hookAskedAt: expect.any(Date) });
     expect(await askToBeTold("conn1")).toBe(false);
-    conn().sendChanges = true;
+    await setSendChanges({ ...scope, connectionId: "conn1", actorId: "u1", sendChanges: true });
+    expect(conn().hookAskedAt).toBeNull();
     asked = [];
     expect(await askToBeTold("conn1")).toBe(true);
     asked = [];
@@ -299,6 +301,57 @@ describe("whatever the tool", () => {
     await syncWaiting("conn1");
     expect(card().title).toBe("Found by looking");
     expect(T().nudges).toEqual([]);
+  });
+
+  it("leaves nothing behind when it's disconnected while asking", async () => {
+    const real = t.answer;
+    let n = 0;
+    vi.spyOn(t, "answer").mockImplementation((m, u, b) => {
+      if (m === "POST" && u.pathname.endsWith("/hooks") && !n++) Object.assign(conn(), { hookKeyHash: null, hookId: null, status: "DISCONNECTED" });
+      return real(m, u, b);
+    });
+    asked = [];
+    expect(await askToBeTold("conn1")).toBe(false);
+    vi.restoreAllMocks();
+    expect(asked.map((a) => a.method)).toEqual(["DELETE", "POST", "DELETE"]);
+    expect(conn()).toMatchObject({ hookId: null, hookKeyHash: null });
+  });
+
+  it("asks again in an hour after a bad moment, in a week after a no", async () => {
+    const wait = () => Date.now() - (conn().hookAskedAt as Date).getTime();
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 502, headers: { "retry-after": "3600" } }));
+    await askToBeTold("conn1");
+    expect(wait()).toBe(7 * 86_400_000 - 3_600_000);
+    vi.stubGlobal("fetch", async () => json({}, 403));
+    await askToBeTold("conn1");
+    expect(wait()).toBe(0);
+  });
+
+  it("stops for a while when it's told to slow down, and keeps what's waiting", async () => {
+    await ring();
+    const working = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "3600" } }));
+    await syncWaiting("conn1");
+    expect((conn().waitUntil as Date).getTime()).toBe(Date.now() + 30 * 60_000);
+    vi.stubGlobal("fetch", working);
+    t.tool.client("1", { title: "Later" });
+    await ring();
+    await syncWaiting("conn1");
+    expect(T().nudges).toHaveLength(1);
+    vi.setSystemTime(Date.now() + 31 * 60_000);
+    await syncWaiting("conn1");
+    expect(card().title).toBe("Later");
+  });
+
+  it("reads a Trello board afresh when a list is renamed", async () => {
+    connect(TOOLS[3]);
+    TOOLS[3].tool.put("1");
+    await runConnectionSync("conn1");
+    await askToBeTold("conn1");
+    const k = keyOf(TOOLS[3].address(asked[0].body));
+    await receiveHook(k, new Headers(), JSON.stringify({ action: { type: "updateList", data: { list: { id: "l1", name: "Done" } } } }));
+    expect(T().nudges.map((n) => n.externalId)).toEqual(["**"]);
+    expect(await runWaiting("conn1")).toEqual({ status: "everything", full: true });
   });
 
   it("keeps what arrives during a sync for the next minute", async () => {

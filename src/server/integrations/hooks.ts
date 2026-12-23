@@ -17,6 +17,7 @@ import type { IntegrationProviderId } from "@/lib/integrations/providers";
 import { ADAPTERS } from "@/server/integrations/adapters";
 import type { WriteContext } from "@/server/integrations/adapters/types";
 import { openSecrets } from "@/server/integrations/credentials";
+import { NUDGE_AFRESH, NUDGE_ALL } from "@/server/integrations/engine";
 import { hashToken, looksLikeToken, newToken } from "@/server/integrations/tokens";
 import { appBase, hookUrl } from "@/server/integrations/urls";
 import { assertWithinRateLimit } from "@/server/rate-limit";
@@ -64,12 +65,14 @@ export async function askToBeTold(connectionId: string): Promise<boolean> {
   if (!c || !hooks || c.status !== "CONNECTED" || !c.sendChanges || !c.scopeKey || !hooksPossible()) return false;
   const [key, secret] = [newToken(), newToken()];
   const hookKeyHash = hashToken(key);
-  // Asked first, so two at once can't both do it, and a failure waits its week.
-  const mine = await prisma.integrationConnection.updateMany({ where: { id: c.id, hookAskedAt: c.hookAskedAt, status: "CONNECTED" }, data: { hookAskedAt: new Date() } });
+  // In place before we ask: some call the address, or hand over a secret, before they answer. In
+  // one step with claiming it, so two can't both ask, and nobody can disconnect in between.
+  const mine = await prisma.integrationConnection.updateMany({
+    where: { id: c.id, hookAskedAt: c.hookAskedAt, status: "CONNECTED", sendChanges: true },
+    data: { hookAskedAt: new Date(), hookId: null, hookKeyHash, hookSecret: hooks.handshake ? null : encrypt(secret), hookError: null },
+  });
   if (!mine.count) return false;
   await letGo(c);
-  // In place before we ask: some call the address, or hand over a secret, before they answer.
-  await prisma.integrationConnection.update({ where: { id: c.id }, data: { hookId: null, hookKeyHash, hookSecret: hooks.handshake ? null : encrypt(secret), hookError: null } });
   const still = { id: c.id, hookKeyHash };
   try {
     const made = await hooks.subscribe(contextFor(c), hookUrl(hooks.shared ? SHARED : key), secret);
@@ -78,16 +81,20 @@ export async function askToBeTold(connectionId: string): Promise<boolean> {
     if (!kept.count) await letGo({ ...c, hookId: made.id });
     return kept.count > 0;
   } catch (err) {
-    await prisma.integrationConnection.updateMany({ where: still, data: { hookKeyHash: null, hookSecret: null, hookError: (err as Error).message.slice(0, 500) } });
+    await prisma.integrationConnection.updateMany({ where: still, data: { hookKeyHash: null, hookSecret: null, hookError: (err as Error).message.slice(0, 500), ...(passing(err) ? { hookAskedAt: new Date(Date.now() - HOOK_RENEW_DAYS * 86_400_000 + 3_600_000) } : {}) } });
     return false;
   }
 }
 
+/** A bad moment rather than a no: worth asking again in an hour, not a week. */
+const passing = (err: unknown): boolean => ((err as { status?: number }).status ?? 500) >= 500 || (err as { status?: number }).status === 429;
+
+/** Not asked again until sending is switched on, or somebody reconnects: both clear hookAskedAt. */
 export async function stopBeingTold(where: { id: string; workspaceId: string; clientId: string }): Promise<void> {
   const c = await prisma.integrationConnection.findFirst({ where });
-  if (!c || (!c.hookId && !c.hookKeyHash && !c.hookAskedAt)) return;
+  if (!c || !ADAPTERS[c.provider].hooks) return;
   await letGo(c);
-  await prisma.integrationConnection.updateMany({ where, data: { hookId: null, hookKeyHash: null, hookSecret: null, hookAskedAt: null, hookError: null, hookHeardAt: null } });
+  await prisma.integrationConnection.updateMany({ where, data: { hookId: null, hookKeyHash: null, hookSecret: null, hookAskedAt: new Date(), hookError: null, hookHeardAt: null } });
 }
 
 export interface HookReply {
@@ -155,15 +162,16 @@ export async function receiveHook(key: string, headers: Headers, body: string): 
     if (await workspaceRefusal(c.workspaceId, "write")) continue;
     if (!c.hookHeardAt || Date.now() - c.hookHeardAt.getTime() > HEARD_EVERY_MS) await prisma.integrationConnection.updateMany({ where: { id: c.id }, data: { hookHeardAt: new Date() } });
     let about = ADAPTERS[c.provider].hooks!.about(payload);
-    if (about !== "all" && !about.length) continue;
+    if (!about.length) continue;
     try {
       await assertWithinRateLimit({ bucket: `integration-hook:${c.id}`, max: 300, windowMs: 60_000 });
     } catch {
       // A board being reorganised. One look at everything covers however many more there are.
-      about = "all";
+      if (typeof about !== "string") about = "all";
     }
-    if (about === "all" && (await prisma.integrationNudge.count({ where: { connectionId: c.id, externalId: "*" } }))) continue;
-    const refs = about === "all" ? [{ id: "*", key: null }] : [...new Map(about.map((r) => [r.id, r])).values()].slice(0, 200);
+    const whole = about === "all" ? NUDGE_ALL : about === "afresh" ? NUDGE_AFRESH : null;
+    if (whole && (await prisma.integrationNudge.count({ where: { connectionId: c.id, externalId: whole } }))) continue;
+    const refs = typeof about === "string" ? [{ id: whole!, key: null }] : [...new Map(about.map((r) => [r.id, r])).values()].slice(0, 200);
     await prisma.integrationNudge.createMany({ data: refs.map((r) => ({ connectionId: c.id, externalId: r.id, externalKey: r.key })) });
     look.push(c.id);
   }

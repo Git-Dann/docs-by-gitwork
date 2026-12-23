@@ -7942,6 +7942,8 @@ model IntegrationConnection {
   lastSyncError       String?             @db.Text
   /// When a scheduled run last started reading from the tool: what `every` is counted from (§467).
   lastPulledAt        DateTime?
+  /// Not to be asked about single items before this (§467).
+  waitUntil           DateTime?
   /// Being told of changes at once (§467): the tool's own id for the notification, SHA-256 of the
   /// key in its address, the signing secret (encrypted), when we last asked, why it said no, and
   /// when one last arrived.

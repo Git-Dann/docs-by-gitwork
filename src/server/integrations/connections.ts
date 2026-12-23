@@ -293,7 +293,7 @@ export async function setSendChanges(input: { workspaceId: string; clientId: str
   if (c.sendChanges === input.sendChanges) return toDTO(c);
   const row = await prisma.$transaction(async (tx) => {
     if (input.sendChanges) await tx.integrationLink.updateMany({ where: { connectionId: c.id }, data: { holds: Prisma.DbNull, localSeenAt: null, stuck: false } });
-    return tx.integrationConnection.update({ where: { id: c.id }, data: { sendChanges: input.sendChanges } });
+    return tx.integrationConnection.update({ where: { id: c.id }, data: { sendChanges: input.sendChanges, ...(input.sendChanges ? { hookAskedAt: null } : {}) } });
   });
   // Nothing of ours is left in a tool we've been asked not to change. Back on, the next minute asks again.
   if (!input.sendChanges) await stopBeingTold(where);
@@ -487,6 +487,9 @@ export async function chooseScopeForLink(token: string, input: { groupId: string
         // Ask again, with this key and for this scope (§467).
         hookAskedAt: null,
         hookHeardAt: null,
+        waitUntil: null,
+        // Its number means something else on another site.
+        ...(c.siteId !== scope.groupId ? { hookId: null } : {}),
         // The link is spent: reopening it shows "connected", and it can't approve a second account.
         connectExpiresAt: new Date(),
         // A different project starts from scratch; the same one carries on from where it was.

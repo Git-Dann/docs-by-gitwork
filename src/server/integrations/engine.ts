@@ -230,6 +230,8 @@ interface SyncContext extends BoardTarget {
   placedStatuses: ReadonlyMap<string, FoundryTaskStatus>;
   /** Why changes can't be sent at all, whatever the card (§452). */
   sendBlocked: string | null;
+  /** The tool asked us to slow down. */
+  toldToWait: boolean;
   /** We have asked, and the key can see what's connected. */
   scopeSeen: boolean;
   /** The item just synced is in one of those: come back for it. */
@@ -605,7 +607,10 @@ async function sendAll(ctx: SyncContext, retry: boolean, outOfTime: () => boolea
       ctx.stats.failed++;
       if (ctx.stats.failures.length < 5) ctx.stats.failures.push(`Sending a change to ${ctx.label}: ${e.message.slice(0, 200)}`);
       // Told to slow down: the rest can wait for the next run.
-      if (e.status === 429 || e.status === 503) break;
+      if (e.status === 429 || e.status === 503) {
+        ctx.toldToWait = true;
+        break;
+      }
     }
     await yieldToEventLoop();
   }
@@ -689,6 +694,7 @@ function syncContext(conn: Connection, source: WriteContext, stats: RunStats, no
     releasesFailed: false,
     placedStatuses: parseStatusMap(providerInfo(conn.provider).namedStatuses ? conn.config : null),
     sendBlocked: null,
+    toldToWait: false,
     scopeSeen: false,
     unplaced: false,
     now,
@@ -765,14 +771,23 @@ const WAITING_BUDGET_MS = 45_000;
 /** With more than this waiting it's quicker to ask what changed than to read them one by one. */
 const WAITING_MAX = 100;
 
-export type WaitingOutcome = { status: "busy" | "skipped" | "everything" } | { status: "done"; looked: number; sent: number };
+/** Some tools allow so many calls a day (providers.ts, `every`): theirs are gathered up this long. */
+const GATHER_MS = 5 * 60_000;
+/** After being told to slow down. The scheduled run may need what's left of the allowance. */
+const WAIT_MS = 30 * 60_000;
+
+/** What a nudge says when it isn't about one item: look at what changed, or read it all again. */
+export const NUDGE_ALL = "*";
+export const NUDGE_AFRESH = "**";
+
+export type WaitingOutcome = { status: "busy" | "skipped" } | { status: "everything"; full: boolean } | { status: "done"; looked: number; sent: number };
 
 /**
  * Only what's waiting (§467): the items the tool has said changed, and the cards changed here. It
  * reads those and nothing else, and leaves the scheduled run's place and figures alone, so
  * whatever this misses, that still finds. For the same reason a failure here isn't reported: if
  * something is really wrong, the scheduled run meets it too, and that's the one that says so.
- * "everything": the tool can't say which, or it's too many. The caller should run a whole sync.
+ * "everything": the tool can't say which, or it's too many. The caller should run an ordinary sync.
  */
 export async function runWaiting(connectionId: string, now: () => number = Date.now): Promise<WaitingOutcome> {
   const startedAt = new Date(now());
@@ -781,22 +796,25 @@ export async function runWaiting(connectionId: string, now: () => number = Date.
   try {
     const conn = await prisma.integrationConnection.findUniqueOrThrow({ where: { id: connectionId } });
     const { writer } = ADAPTERS[conn.provider];
-    if (!conn.scopeKey || !writer) return { status: "skipped" };
+    if (!conn.scopeKey || !writer || (conn.waitUntil && conn.waitUntil > startedAt)) return { status: "skipped" };
     const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
     const ctx = syncContext(conn, source, emptyStats(), startedAt);
     const named = providerInfo(conn.provider).namedStatuses === true;
     const parents: { child: string; parent: string }[] = [];
     const epics: EpicChange[] = [];
     let looked = 0;
+    let everything: { full: boolean } | null = null;
     await sendAll(ctx, false, outOfTime);
-    while (!outOfTime()) {
+    while (!outOfTime() && !ctx.toldToWait) {
       const waiting = await prisma.integrationNudge.findMany({ where: { connectionId }, orderBy: { createdAt: "asc" }, take: WAITING_MAX });
       if (!waiting.length) break;
-      // Taken off first: one that arrives while we're reading is about a later change.
-      if (waiting.length === WAITING_MAX || waiting.some((w) => w.externalId === "*")) {
+      const all = waiting.length === WAITING_MAX || waiting.some((w) => w.externalId === NUDGE_ALL || w.externalId === NUDGE_AFRESH);
+      if (all) {
+        everything = { full: (await prisma.integrationNudge.count({ where: { connectionId, externalId: NUDGE_AFRESH } })) > 0 };
         await prisma.integrationNudge.deleteMany({ where: { connectionId } });
-        return { status: "everything" };
+        break;
       }
+      // Taken off first: one that arrives while we're reading is about a later change.
       await prisma.integrationNudge.deleteMany({ where: { id: { in: waiting.map((w) => w.id) } } });
       const refs = new Map(waiting.map((w) => [w.externalId, { id: w.externalId, key: w.externalKey }]));
       for (const ref of refs.values()) {
@@ -811,14 +829,20 @@ export async function runWaiting(connectionId: string, now: () => number = Date.
           if (item.parentId) parents.push({ child: item.id, parent: item.parentId });
         } catch (err) {
           console.warn("[integrations] an item that changed couldn't be read just now", { connectionId, error: (err as Error).message });
-          // Told to slow down: the scheduled run has the rest.
-          if ([429, 503].includes((err as { status?: number }).status ?? 0)) return { status: "done", looked, sent: ctx.stats.sent };
+          if ([429, 503].includes((err as { status?: number }).status ?? 0)) {
+            ctx.toldToWait = true;
+            break;
+          }
         }
         await yieldToEventLoop();
       }
     }
+    // However it ended: these have been read, and no later run would tie them up.
     await linkSubtasks(ctx, parents);
     await linkEpics(ctx, epics);
+    const pause = ctx.toldToWait ? WAIT_MS : providerInfo(conn.provider).every ? GATHER_MS : 0;
+    if (pause) await prisma.integrationConnection.update({ where: { id: connectionId }, data: { waitUntil: new Date(now() + pause) } });
+    if (everything) return { status: "everything", ...everything };
     return { status: "done", looked, sent: ctx.stats.sent };
   } finally {
     await release(connectionId);

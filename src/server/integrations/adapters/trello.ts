@@ -129,8 +129,8 @@ const trelloHooks: ProviderHooks = {
     const data = prop(prop(payload, "action"), "data");
     const card = text(prop(prop(data, "card"), "id"), 100);
     if (card) return [{ id: card, key: null }];
-    // A list or label renamed says something new about every card in it.
-    return prop(data, "list") || prop(data, "label") ? "all" : [];
+    // A list or label renamed says something new about cards that don't count as changed themselves.
+    return prop(data, "list") || prop(data, "label") ? "afresh" : [];
   },
 };
 

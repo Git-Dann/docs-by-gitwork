@@ -192,6 +192,7 @@ const jiraHooks: ProviderHooks = {
     const issue = prop(payload, "issue");
     const id = text(prop(issue, "id"), 100);
     if (id) return [{ id, key: text(prop(issue, "key"), 100) }];
+    // Any project's on the site: Jira doesn't filter these, and names the project only by a number.
     return prop(payload, "version") ? "all" : [];
   },
   shared(payload) {

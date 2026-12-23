@@ -9625,11 +9625,17 @@ an edit here waited as long to be sent.
 - ⚠️ **Jira takes one address for the whole app**, so its calls all come to `/integration-hook/jira`,
   are held to Atlassian's signature, and find their connection by notification id AND site: the ids
   are only unique on one site.
+- **monday.com and Airtable count calls** (200 a day, 1,000 a month on small plans), so theirs are
+  gathered up for five minutes, and any tool that says "slow down" is left alone for 30 (`waitUntil`).
+- An independent read found eight faults, all fixed: an epic move lost when a run stopped early, a
+  notification left behind by disconnecting mid-renewal, a renamed Trello list read but not applied
+  (it needs a full read), one failed renewal costing a week, and Jira's notification id outliving a
+  change of site among them.
 - `every` is counted from the new `lastPulledAt`. It was `updatedAt`, which a minute-by-minute run
   would have kept moving, so monday.com and Airtable would never have been read again.
 - The card says a tool "tells us as things change" only once one has arrived, not on the strength of
   having asked.
-- Schema: `lastPulledAt` and six `hook…` columns on `IntegrationConnection`, and `IntegrationNudge`.
+- Schema: `lastPulledAt`, `waitUntil` and six `hook…` columns on `IntegrationConnection`, and `IntegrationNudge`.
   All additive.
 
 Not built: Notion (its notifications are set up by hand on its own site) and Airtable (each one

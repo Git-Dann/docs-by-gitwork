@@ -36,13 +36,15 @@ a project is picked, the link is spent.
 
 | | Changed here | Changed in the tool |
 |---|---|---|
-| Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp, monday.com | within a minute | seconds, if the tool agrees to tell us; otherwise the regular check |
+| monday.com | within 5 minutes | within 5 minutes, if it agrees to tell us; otherwise 30 |
+| Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp | within a minute | seconds, if the tool agrees to tell us; otherwise the regular check |
 | Notion | within a minute | up to 5 minutes |
-| Airtable | within a minute | up to 3 hours |
+| Airtable | within 5 minutes | up to 3 hours |
 
 The regular check (`/api/cron/integrations-sync`) is every five minutes, monday.com every 30 and
-Airtable every three hours, as those two limit how often they can be asked. It runs whether or not
-the tool tells us, so a lost notification only means waiting for it. **Sync now** doesn't wait. The
+Airtable every three hours, as those two limit how often they can be asked. Theirs are gathered up for
+five minutes for the same reason, and any tool that says "slow down" is left alone for 30. It runs
+whether or not the tool tells us, so a lost notification only means waiting for it. **Sync now** doesn't wait. The
 AI collector runs when you press **Read again**.
 
 A tool is only asked to tell us when **Send changes** is on: otherwise the client has been told

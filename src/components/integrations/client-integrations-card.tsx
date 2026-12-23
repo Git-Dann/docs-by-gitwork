@@ -300,7 +300,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
       {/* Pinned to the foot, like the Projects footnote beside it, so the two cards end level. */}
       {q.data ? (
         <p className="mt-auto border-t border-[var(--border-1)] px-4 py-2.5 text-[11px] text-[var(--text-4)]">
-          Changes made here are sent within a minute. Most tools are checked every 5 minutes, or tell us straight away. When both sides change the same thing, the client&apos;s tool wins.
+          Changes made here are usually sent within a minute. Most tools are checked every 5 minutes, or tell us straight away. When both sides change the same thing, the client&apos;s tool wins.
         </p>
       ) : null}
 

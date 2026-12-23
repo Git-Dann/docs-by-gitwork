@@ -203,7 +203,8 @@ const mondayHooks: ProviderHooks = {
     return { id: ids.join(",") };
   },
   async unsubscribe({ secrets }, id) {
-    for (const one of id.split(",")) await dropMonday(secrets.apiKey, one);
+    // The client may have deleted one of them: that's no reason to leave the rest.
+    for (const one of id.split(",")) await dropMonday(secrets.apiKey, one).catch(() => undefined);
   },
   about(payload) {
     const id = text(prop(prop(payload, "event"), "pulseId"), 100);

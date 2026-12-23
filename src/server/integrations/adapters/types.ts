@@ -97,7 +97,7 @@ export interface ProviderHooks {
   /** A header the tool hands us a secret in, and wants back, before it answers `subscribe`. */
   handshake?: string;
   /** The items it's about; "all" when it could be any of them (a list was renamed, a milestone moved). */
-  about(payload: unknown): ItemRef[] | "all";
+  about(payload: unknown): ItemRef[] | "all" | "afresh";
   /** The tool takes one address for the whole of Foundry, so whose it is comes from what it sent. */
   shared?(payload: unknown): { ids: string[]; from: string };
 }
