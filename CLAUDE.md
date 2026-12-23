@@ -1225,3 +1225,4 @@ be resolved by reading. Do not renumber either one.
 - **§440** — The public timeline share and RoundUp open a task's card too
 - **§441** — A permission-gated element no longer breaks hydration when the account loads first
 - **§442** — The iOS app opens a client's wiki on the web already signed in
+- **§443** — The Foundry OS phone sends its own transcript, and `GET today` feeds its home screen
