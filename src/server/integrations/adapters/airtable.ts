@@ -5,15 +5,19 @@
  */
 
 import { asArray, asObject, prop, text, type ExternalItem } from "@/lib/integrations/item";
-import { FEED_MAX_ITEMS, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
-import { apiJson } from "@/server/integrations/adapters/http";
-import { ProviderError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { columnFor, named, otherDate, FEED_MAX_ITEMS, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
+import { apiJson, orGone } from "@/server/integrations/adapters/http";
+import { ProviderError, RefusedError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { merged, onDay, tableCells, tableLacks, type Column as Cell, type Fallbacks } from "@/server/integrations/adapters/table";
+import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.airtable.com/v0";
 const MAX_BASES = 50;
 const get = (key: string, path: string) => apiJson<unknown>("Airtable", `${API}${path}`, { headers: { Authorization: `Bearer ${key}` } });
 
 interface Column {
+  id: string;
+  options: string[];
   name: string;
   type: string;
 }
@@ -32,10 +36,10 @@ function readTable(t: unknown): Table | null {
   return {
     id,
     name: text(prop(t, "name"), 200) ?? "Untitled table",
-    title: text(prop(primary, "name"), 300),
+    title: named(prop(primary, "name"))[0] ?? null,
     columns: fields.flatMap((f) => {
-      const name = text(prop(f, "name"), 300);
-      return name ? [{ name, type: text(prop(f, "type"), 50) ?? "" }] : [];
+      const [name] = named(prop(f, "name"));
+      return name ? [{ id: text(prop(f, "id"), 100) ?? name, name, type: text(prop(f, "type"), 50) ?? "", options: asArray(prop(prop(f, "options"), "choices")).flatMap((c) => named(prop(c, "name"))) }] : [];
     }),
   };
 }
@@ -54,7 +58,7 @@ export function airtableItem(record: unknown, base: string, table: Table): Exter
   if (!id || !fields) return null;
   const only = (type: string) => {
     const of = table.columns.filter((c) => c.type === type);
-    return of.length === 1 ? cell(prop(fields, of[0].name)) : null;
+    return of.length === 1 && !(type === "date" && otherDate(of[0].name)) ? cell(prop(fields, of[0].name)) : null;
   };
   const row = Object.fromEntries(Object.entries(fields).flatMap(([k, v]) => (k === table.title ? [] : [[k, cell(v)]])));
   return rowItem(row, {
@@ -66,8 +70,84 @@ export function airtableItem(record: unknown, base: string, table: Table): Exter
   });
 }
 
+const KIND: Record<string, Cell["kind"]> = { singleLineText: "text", multilineText: "text", richText: "text", date: "date", dateTime: "date", singleSelect: "choice", checkbox: "tick" };
+
+interface AirtableCell extends Cell {
+  type: string;
+  raw: unknown;
+}
+interface AirtableRow {
+  record: unknown;
+  base: string;
+  table: Table;
+  columns: AirtableCell[];
+  fallback: Fallbacks;
+}
+
+function airtableRow(record: unknown, base: string, table: Table): AirtableRow {
+  const columns = table.columns.filter((c) => c.name !== table.title).map((c): AirtableCell => {
+    const raw = prop(prop(record, "fields"), c.name);
+    return { id: c.id, name: c.name, type: c.type, raw, kind: KIND[c.type] ?? "fixed", value: cell(raw), options: c.options };
+  });
+  const only = (type: string) => {
+    const of = columns.filter((c) => c.type === type);
+    return of.length === 1 ? of : [];
+  };
+  return { record, base, table, columns, fallback: { status: only("singleSelect"), due: only("date") } };
+}
+
+function airtableCell(c: AirtableCell, v: string | boolean | null): unknown {
+  if (c.type !== "dateTime" || v === null) return v;
+  const was = text(c.raw, 40);
+  return was ? onDay(was, String(v)) : `${v}T12:00:00.000Z`;
+}
+
+const path = (base: string, table: string, record?: string) => `/${encodeURIComponent(base)}/${encodeURIComponent(table)}${record ? `/${encodeURIComponent(record)}` : ""}`;
+const change = (key: string, method: string, at: string, fields: Record<string, unknown>) =>
+  apiJson<unknown>("Airtable", `${API}${at}`, { headers: { Authorization: `Bearer ${key}` }, write: true, once: method === "POST", method, body: { fields } });
+const tableOf = async (key: string, base: string, id: string) => (await tablesOf(key, base)).find((t) => t.id === id) ?? null;
+
+const airtableWriter = makeWriter<AirtableRow>({
+  label: "Airtable",
+  async fetch({ secrets, siteId, scopeKey }, ref) {
+    const base = siteId ?? "";
+    const record = await orGone(get(secrets.apiKey, path(base, scopeKey, ref.id)));
+    const table = record ? await tableOf(secrets.apiKey, base, scopeKey) : null;
+    return table && airtableRow(record, base, table);
+  },
+  item: ({ record, base, table }) => airtableItem(record, base, table),
+  description: ({ columns }) => columnFor("description", columns)?.raw,
+  lacks: ({ columns, fallback }, ctx) => tableLacks(columns, fallback, ctx),
+  async change(job) {
+    const { ctx, changes, wants, raw, refuse } = job;
+    const { base, table } = raw;
+    const { fields, body } = merged(tableCells(job, "Airtable", raw.columns, raw.fallback), (c, v) => airtableCell(c as AirtableCell, v));
+    if (wants("title")) {
+      const first = table.columns.find((c) => c.name === table.title);
+      if (!first || KIND[first.type] !== "text") refuse("title", `Airtable works out “${table.title ?? "its first column"}” by itself. Change it there.`);
+      else {
+        body[first.id] = changes.title;
+        fields.push("title");
+      }
+    }
+    if (!fields.length) return raw;
+    // No typecast: with it, Airtable would add an option it hasn't got.
+    const record = await job.attempt(fields, () => change(ctx.secrets.apiKey, "PATCH", path(base, ctx.scopeKey, job.ref.id), body));
+    return record ? airtableRow(record, base, table) : null;
+  },
+  async create({ secrets, siteId, scopeKey }, title) {
+    const base = siteId ?? "";
+    const table = await tableOf(secrets.apiKey, base, scopeKey);
+    const first = table?.columns.find((c) => c.name === table.title);
+    if (!first || KIND[first.type] !== "text") throw new RefusedError("Airtable", "that table's first column isn't one we can write a title in");
+    const id = text(prop(await change(secrets.apiKey, "POST", path(base, scopeKey), { [first.id]: title }), "id"), 100);
+    return id ? { id, key: null } : null;
+  },
+});
+
 export const airtableAdapter: ProviderAdapter = {
   provider: "AIRTABLE",
+  writer: airtableWriter,
   oldestFirst: false,
   // Airtable names a token's owner only with a permission we don't ask for.
   async account() {

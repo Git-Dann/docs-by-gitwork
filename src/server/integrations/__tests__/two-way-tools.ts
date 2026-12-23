@@ -442,3 +442,232 @@ export function clickup(): FakeTool & { tasks: Map<string, Rec>; statuses: Rec[]
   t.reset();
   return t;
 }
+
+// ── Notion ───────────────────────────────────────────────────────────────────────────────────────
+const plainRun = (content: string) => (/[\uD800-\uDBFF]$/.test(content) ? { type: "text", plain_text: "\uFFFD" } : { type: "text", text: { content }, plain_text: content, href: null, annotations: { bold: false, color: "default" } });
+export function notion(): FakeTool & { pages: Map<string, Rec>; schema: Rec; cell(id: string, name: string): Rec } {
+  const opts = (...names: string[]) => names.map((name) => ({ name }));
+  const t = {
+    provider: "NOTION",
+    scopeKey: "d9824bdc-8445-4327-be8b-5b47500af6ce",
+    host: "api.notion.com",
+    words: { todo: "Not started", doing: "In progress", done: "Done", high: "High" },
+    lacks: [],
+    pages: new Map<string, Rec>(),
+    schema: {} as Rec,
+    reset() {
+      t.pages.clear();
+      t.schema = {
+        Task: { id: "title", type: "title", title: {} },
+        Notes: { id: "n%3A1", type: "rich_text", rich_text: {} },
+        Stage: { id: "st", type: "status", status: { options: opts("Not started", "In progress", "Done", "Cancelled") } },
+        Priority: { id: "pr", type: "select", select: { options: opts("High", "Low", "High traffic") } },
+        When: { id: "wh", type: "date", date: {} },
+        Sprint: { id: "sp", type: "select", select: { options: opts("Sprint 4", "Sprint 5") } },
+        Owner: { id: "ow", type: "people", people: {} },
+      };
+    },
+    cell: (id: string, name: string) => (t.pages.get(id)!.properties as Rec)[name] as Rec,
+    put(id: string, title = `Item ${id}`) {
+      const blank: Rec = { title: [], rich_text: [], people: [] };
+      const properties = Object.fromEntries(Object.entries(t.schema).map(([n, s]) => [n, { id: (s as Rec).id, type: (s as Rec).type, [(s as Rec).type as string]: blank[(s as Rec).type as string] ?? null }]));
+      (properties.Task as Rec).title = [plainRun(title)];
+      if (properties.Stage) (properties.Stage as Rec).status = { name: "Not started" };
+      t.pages.set(id, { object: "page", id, url: `https://www.notion.so/${id}`, last_edited_time: stamp(), in_trash: false, parent: { type: "data_source_id", data_source_id: t.scopeKey.replace(/-/g, "") }, properties });
+    },
+    see(id: string) {
+      const words = (v: unknown) => (v as Rec[]).map((r) => r.plain_text).join("");
+      const c = (n: string, k: string) => t.cell(id, n)?.[k] as Rec | null;
+      return { title: words(t.cell(id, "Task").title), description: words(t.cell(id, "Notes")?.rich_text ?? []) || null, status: String(c("Stage", "status")?.name), priority: (c("Priority", "select")?.name as string) ?? null, due: ((c("When", "date")?.end ?? c("When", "date")?.start) as string)?.slice(0, 10) ?? null, release: (c("Sprint", "select")?.name as string) ?? null };
+    },
+    client(id: string, c: Partial<Seen>) {
+      if (c.title) t.cell(id, "Task").title = [plainRun(c.title)];
+      if (c.description) t.cell(id, "Notes").rich_text = [plainRun(c.description)];
+      if (c.status) t.cell(id, "Stage").status = { name: c.status };
+      t.pages.get(id)!.last_edited_time = stamp();
+    },
+    remove: (id: string) => void t.pages.delete(id),
+    count: () => t.pages.size,
+    writes: (m: string, u: URL) => m === "PATCH" || (m === "POST" && u.pathname === "/v1/pages"),
+    denied: () => json({ object: "error", code: "restricted_resource", message: "Insufficient permissions for this endpoint." }, 403),
+    handle(m: string, url: URL, body: Rec) {
+      const p = url.pathname.replace("/v1", "");
+      if (p === `/data_sources/${t.scopeKey}`) return json({ properties: t.schema });
+      if (p === `/data_sources/${t.scopeKey}/query`) return json({ results: [...t.pages.values()], has_more: false });
+      const bad = (message: string) => json({ object: "error", code: "validation_error", message }, 400);
+      let id = /^\/pages\/(\w+)$/.exec(p)?.[1] ?? "";
+      if (p === "/pages") {
+        if ((body.parent as Rec).data_source_id !== t.scopeKey) return bad("no parent");
+        id = String(t.pages.size + 100);
+        t.put(id, "");
+      }
+      if (!t.pages.has(id)) return json({ object: "error", code: "object_not_found", message: "Could not find page" }, 404);
+      for (const [k, v] of Object.entries((body.properties ?? {}) as Rec)) {
+        const name = Object.keys(t.schema).find((n) => n === k || (t.schema[n] as Rec).id === k);
+        if (!name) return bad(`${k} is not a property that exists.`);
+        const type = (t.schema[name] as Rec).type as string;
+        const value = (v as Rec)[type];
+        if (value === undefined) return bad(`${name} is expected to be ${type}.`);
+        if (Array.isArray(value)) {
+          if (value.length > 100 || value.some((r) => r.text.content.length > 2000)) return bad("text.content.length should be ≤ 2000");
+          t.cell(id, name)[type] = value.map((r) => plainRun(r.text.content));
+          continue;
+        }
+        const options = ((t.schema[name] as Rec)[type] as Rec).options as Rec[] | undefined;
+        if (options && value && !options.some((o) => o.name === (value as Rec).name)) {
+          if (type === "status") return bad("Status option does not exist");
+          options.push({ name: (value as Rec).name });
+        }
+        t.cell(id, name)[type] = value;
+      }
+      if (rest(m)) t.pages.get(id)!.last_edited_time = stamp();
+      return json(t.pages.get(id));
+    },
+  };
+  t.reset();
+  return t;
+}
+
+// ── Airtable ─────────────────────────────────────────────────────────────────────────────────────
+export function airtable(): FakeTool & { records: Map<string, Rec>; fields: Rec[] } {
+  const t = {
+    provider: "AIRTABLE",
+    scopeKey: "tbl1",
+    siteId: "app1",
+    host: "api.airtable.com",
+    words: { todo: "To do", doing: "Doing", done: "Done", high: "P1" },
+    lacks: [],
+    records: new Map<string, Rec>(),
+    fields: [] as Rec[],
+    reset() {
+      t.records.clear();
+      const pick = (...names: string[]) => ({ choices: names.map((name) => ({ name })) });
+      t.fields = [
+        { id: "f1", name: "Thing", type: "singleLineText" },
+        { id: "f2", name: "Details", type: "multilineText" },
+        { id: "f3", name: "Status", type: "singleSelect", options: pick("To do", "Doing", "Done") },
+        { id: "f4", name: "Priority", type: "singleSelect", options: pick("P1", "P2", "P3") },
+        { id: "f5", name: "Deadline", type: "date" },
+        { id: "f6", name: "Milestone", type: "singleSelect", options: pick("2.1", "2.2") },
+      ];
+    },
+    put(id: string, title = `Item ${id}`) {
+      t.records.set(id, { id, createdTime: stamp(), fields: { Thing: title, Status: "To do" } });
+    },
+    see(id: string) {
+      const f = t.records.get(id)!.fields as Record<string, string | undefined>;
+      return { title: f.Thing!, description: f.Details || null, status: f.Status ?? "", priority: f.Priority ?? null, due: f.Deadline?.slice(0, 10) ?? null, release: f.Milestone ?? null };
+    },
+    client(id: string, c: Partial<Seen>) {
+      Object.assign(t.records.get(id)!.fields as Rec, { ...(c.title ? { Thing: c.title } : {}), ...(c.description ? { Details: c.description } : {}), ...(c.status ? { Status: c.status } : {}) });
+    },
+    remove: (id: string) => void t.records.delete(id),
+    count: () => t.records.size,
+    writes: rest,
+    denied: () => json({ error: { type: "INVALID_PERMISSIONS", message: "You are not permitted to perform this operation" } }, 403),
+    handle(m: string, url: URL, body: Rec) {
+      const p = url.pathname.replace("/v0", "");
+      if (p === "/meta/bases/app1/tables") return json({ tables: [{ id: "tbl1", name: "Tasks", primaryFieldId: "f1", fields: t.fields }] });
+      if (p === "/app1/tbl1" && m === "GET") return json({ records: [...t.records.values()] });
+      let id = /^\/app1\/tbl1\/(\w+)$/.exec(p)?.[1] ?? "";
+      if (p === "/app1/tbl1") {
+        id = String(t.records.size + 100);
+        t.records.set(id, { id, createdTime: stamp(), fields: {} });
+      }
+      const r = t.records.get(id);
+      if (!r) return json({ error: "NOT_FOUND" }, 404);
+      for (const [k, v] of Object.entries((body.fields ?? {}) as Rec)) {
+        const f = t.fields.find((x) => x.id === k || x.name === k);
+        const bad = (message: string) => json({ error: { type: "INVALID_VALUE_FOR_COLUMN", message } }, 422);
+        if (!f) return bad(`Unknown field name: "${k}"`);
+        if (f.type === "singleSelect" && v !== null && !(f.options as { choices: Rec[] }).choices.some((c) => c.name === v)) return bad(`Insufficient permissions to create new select option "${v}"`);
+        // A blank cell is left out of the record.
+        if (v === null || v === "" || v === false) delete (r.fields as Rec)[f.name as string];
+        else (r.fields as Rec)[f.name as string] = v;
+      }
+      return json(r);
+    },
+  };
+  t.reset();
+  return t;
+}
+
+// ── monday.com ───────────────────────────────────────────────────────────────────────────────────
+export function monday(): FakeTool & { items: Map<string, Rec>; columns: Rec[]; groups: Rec[]; html: string; cell(id: string, column: string): Rec } {
+  const t = {
+    provider: "MONDAY",
+    scopeKey: "555",
+    host: "api.monday.com",
+    words: { todo: "To do", doing: "Working on it", done: "Done", high: "High" },
+    lacks: [],
+    items: new Map<string, Rec>(),
+    html: "<p>Plain</p>",
+    columns: [] as Rec[],
+    groups: [] as Rec[],
+    reset() {
+      t.items.clear();
+      const labels = (...names: string[]) => ({ labels: names.map((label, id) => ({ id, label })) });
+      t.columns = [
+        { id: "c1", title: "Description", type: "long_text", settings: {} },
+        { id: "c2", title: "Status", type: "status", settings: labels("To do", "Working on it", "Done", "Stuck") },
+        { id: "c3", title: "Priority", type: "status", settings: labels("High", "Medium", "Low") },
+        { id: "c4", title: "Due date", type: "date", settings: {} },
+        { id: "c5", title: "Release", type: "status", settings: labels("2.1", "2.2") },
+        { id: "c6", title: "People", type: "people", settings: {} },
+      ];
+      t.groups = [{ id: "g1", title: "To do" }, { id: "g2", title: "Doing" }, { id: "g3", title: "Done" }];
+    },
+    cell: (id: string, column: string) => (t.items.get(id)!.column_values as Rec[]).find((c) => c.id === column)!,
+    put(id: string, name = `Item ${id}`) {
+      t.items.set(id, { id, name, url: `https://acme.monday.com/boards/555/pulses/${id}`, updated_at: stamp(), state: "active", group: t.groups[0], column_values: t.columns.map((c) => ({ id: c.id, type: c.type, text: c.title === "Status" ? "To do" : "", value: null, column: { title: c.title } })) });
+    },
+    see(id: string) {
+      const v = (c: string) => (t.cell(id, c)?.text as string) || null;
+      return { title: String(t.items.get(id)!.name), description: v("c1"), status: v("c2") ?? String((t.items.get(id)!.group as Rec).title), priority: v("c3"), due: v("c4")?.match(/\d{4}-\d\d-\d\d/g)?.at(-1) ?? null, release: v("c5") };
+    },
+    client(id: string, c: Partial<Seen>) {
+      Object.assign(t.items.get(id)!, { ...(c.title ? { name: c.title } : {}), updated_at: stamp() });
+      if (c.description) t.cell(id, "c1").text = c.description;
+      if (c.status) t.cell(id, "c2").text = c.status;
+    },
+    remove: (id: string) => void t.items.delete(id),
+    count: () => t.items.size,
+    writes: (_m: string, _u: URL, b: Rec) => String(b.query).startsWith("mutation"),
+    denied: () => json({ errors: [{ message: "User unauthorized to perform action", extensions: { code: "UserUnauthorizedException" } }] }, 403),
+    handle(_m: string, _u: URL, body: Rec) {
+      const q = String(body.query);
+      const v = body.variables as Record<string, string>;
+      const data = (d: unknown) => json({ data: d });
+      const bad = (code: string, message: string) => json({ data: null, errors: [{ message, extensions: { code } }] });
+      if (q.includes("items_page")) return data({ boards: [{ items_page: { cursor: null, items: [...t.items.values()] } }] });
+      if (q.includes("rich_text")) return data({ items: [{ column_values: [{ rich_text: t.html }] }] });
+      if (q.includes("items(ids")) return data({ items: (v.id as unknown as string[]).flatMap((id): Rec[] => (t.items.has(id) ? [t.items.get(id)!] : [])).map((i) => ({ board: { id: "555", groups: t.groups, columns: t.columns }, ...i })) });
+      if (q.startsWith("mutation Create")) {
+        const id = String(t.items.size + 100);
+        t.put(id, v.name);
+        return data({ create_item: { id } });
+      }
+      const i = t.items.get(v.item)!;
+      if (q.includes("move_item_to_group")) i.group = t.groups.find((g) => g.id === v.group);
+      else {
+        for (const [k, w] of Object.entries(JSON.parse(v.values) as Rec)) {
+          const x = w as Rec | null;
+          if (k === "name") {
+            i.name = w;
+            continue;
+          }
+          const c = t.cell(v.item, k);
+          const labels = (t.columns.find((y) => y.id === k)!.settings as { labels?: Rec[] }).labels;
+          if (labels && x && !labels.some((l) => l.label === x.label)) return bad("ColumnValueException", "This status label doesn't exist");
+          if (c.type === "long_text" && String(x?.text ?? "").length > 2000) return bad("ColumnValueException", "Text is over 2,000 characters");
+          c.value = x && JSON.stringify(x);
+          c.text = !x ? "" : typeof x === "string" ? x : c.type === "timeline" ? `${x.from} - ${x.to}` : c.type === "checkbox" ? "v" : c.type === "date" ? `${x.date}${x.time ? ` ${String(x.time).slice(0, 5)}` : ""}` : (x.label ?? x.text);
+        }
+      }
+      i.updated_at = stamp();
+      return data({ ok: { id: v.item } });
+    },
+  };
+  t.reset();
+  return t;
+}

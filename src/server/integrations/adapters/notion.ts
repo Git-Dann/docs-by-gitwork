@@ -5,9 +5,11 @@
  */
 
 import { asArray, asObject, prop, text, type ExternalItem } from "@/lib/integrations/item";
-import { rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
-import { apiJson } from "@/server/integrations/adapters/http";
+import { columnFor, named, otherDate, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
+import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { merged, onDay, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
+import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.notion.com/v1";
 /** ⚠️ Pinned. From 2026-12-01 a query gives back only the title unless every column is named. */
@@ -15,7 +17,9 @@ const VERSION = "2025-09-03";
 const headers = (key: string) => ({ Authorization: `Bearer ${key}`, "Notion-Version": VERSION });
 const post = (key: string, path: string, body: unknown) => apiJson<unknown>("Notion", `${API}${path}`, { method: "POST", headers: headers(key), body });
 
-const words = (v: unknown): string | null => text(asArray(v).map((t) => text(prop(t, "plain_text"), 5000) ?? "").join(" "), 50_000);
+/** Runs of text, cut wherever the formatting changes: the spaces between them are in them. */
+const joined = (v: unknown): string => asArray(v).flatMap((t) => prop(t, "plain_text")).filter((s) => typeof s === "string").join("");
+const words = (v: unknown): string | null => text(joined(v), 50_000);
 
 /** What a cell says, as text, a number, a date or yes and no. Undefined for a kind we can't read (a relation). */
 export function notionValue(p: unknown): unknown {
@@ -70,7 +74,7 @@ export function notionItem(page: unknown): ExternalItem | null {
       archived: prop(page, "in_trash") === true || prop(page, "archived") === true,
       status: first("status"),
       // One date column can only be the date. Of several, only a name says which.
-      due: dates.length === 1 ? notionValue(dates[0][1]) : null,
+      due: dates.length === 1 && !otherDate(dates[0][0]) ? notionValue(dates[0][1]) : null,
     },
   );
 }
@@ -84,8 +88,103 @@ async function* pages(key: string, path: string, body: Record<string, unknown>):
   } while (cursor);
 }
 
+const KIND: Record<string, Column["kind"]> = { rich_text: "text", date: "date", status: "choice", select: "choice", checkbox: "tick" };
+
+interface NotionColumn extends Column {
+  type: string;
+  raw: unknown;
+}
+interface NotionRow {
+  page: unknown;
+  title: { id: string; runs: unknown } | null;
+  columns: NotionColumn[];
+  fallback: Fallbacks;
+}
+
+function notionRow(page: unknown): NotionRow {
+  const cells = Object.entries(asObject(prop(page, "properties")) ?? {}).map(([name, p]): NotionColumn => {
+    const type = text(prop(p, "type"), 50) ?? "";
+    const raw = prop(p, type);
+    return { id: text(prop(p, "id"), 200) ?? name, name, type, raw, sure: type === "status", kind: KIND[type] ?? "fixed", value: notionValue(p), from: type === "date" && prop(raw, "end") ? (text(prop(raw, "start"), 40)?.slice(0, 10) ?? null) : null };
+  });
+  const title = cells.find((c) => c.type === "title");
+  const columns = cells.filter((c) => c.type !== "title");
+  const dates = columns.filter((c) => c.type === "date");
+  return { page, title: title ? { id: title.id, runs: title.raw } : null, columns, fallback: { status: columns.filter((c) => c.type === "status").slice(0, 1), due: dates.length === 1 ? dates : [] } };
+}
+
+/** Bold, a link, a mention: anything plain words would lose. */
+const styled = (runs: unknown): boolean =>
+  asArray(runs).some((r) => (prop(r, "type") ?? "text") !== "text" || Boolean(prop(r, "href")) || Object.entries(asObject(prop(r, "annotations")) ?? {}).some(([k, v]) => (k === "color" ? v !== "default" : v === true)));
+/** Words as Notion takes them: 2,000 characters to a run, and a hundred runs. */
+const RUN = 2000;
+function runs(s: string) {
+  const out: { type: "text"; text: { content: string } }[] = [];
+  for (let at = 0; at < s.length; ) {
+    // Never through the middle of an emoji.
+    const end = at + RUN < s.length && /[\uD800-\uDBFF]/.test(s[at + RUN - 1]) ? at + RUN - 1 : at + RUN;
+    out.push({ type: "text", text: { content: s.slice(at, end) } });
+    at = end;
+  }
+  return out;
+}
+
+function notionCell(c: NotionColumn, v: string | boolean | null): unknown {
+  if (c.type === "rich_text") return { rich_text: runs(String(v ?? "")) };
+  if (c.type === "checkbox") return { checkbox: v === true };
+  if (c.type !== "date") return { [c.type]: v === null ? null : { name: v } };
+  if (v === null) return { date: null };
+  const at = (key: string) => text(prop(c.raw, key), 40);
+  const moved = c.from ? { start: at("start"), end: onDay(at("end") ?? "", String(v)) } : { start: onDay(at("start") ?? "", String(v)), end: null };
+  return { date: { ...moved, time_zone: prop(c.raw, "time_zone") ?? null } };
+}
+
+const change = (key: string, method: string, path: string, body: unknown) => apiJson<unknown>("Notion", `${API}${path}`, { headers: headers(key), write: true, once: method === "POST", method, body });
+const sameId = (a: unknown, b: string) => text(a, 100)?.replace(/-/g, "") === b.replace(/-/g, "");
+const schema = async (key: string, scopeKey: string) => asObject(prop(await apiJson("Notion", `${API}/data_sources/${encodeURIComponent(scopeKey)}`, { headers: headers(key) }), "properties")) ?? {};
+
+const notionWriter = makeWriter<NotionRow>({
+  label: "Notion",
+  titleMax: RUN,
+  async fetch({ secrets, scopeKey }, ref) {
+    const page = await orGone(apiJson<unknown>("Notion", `${API}/pages/${encodeURIComponent(ref.id)}`, { headers: headers(secrets.apiKey) }));
+    const here = page && sameId(prop(prop(page, "parent"), "data_source_id"), scopeKey) && prop(page, "in_trash") !== true && prop(page, "archived") !== true;
+    return here ? notionRow(page) : null;
+  },
+  item: ({ page }) => notionItem(page),
+  description: ({ columns }) => joined(columnFor("description", columns)?.raw),
+  unsafe: ({ columns }) => (styled(columnFor("description", columns)?.raw) ? "Notion's version has formatting, which ours would remove. Change it in Notion." : null),
+  lacks: ({ columns, fallback }, ctx) => tableLacks(columns, fallback, ctx),
+  async change(job) {
+    const { ctx, changes, wants, raw, refuse } = job;
+    let { columns } = raw;
+    if (["status", "priority", "release"].some(wants)) {
+      const props = await schema(ctx.secrets.apiKey, ctx.scopeKey);
+      columns = columns.map((c) => (c.kind === "choice" ? { ...c, options: asArray(prop(prop(props[c.name], c.type), "options")).flatMap((o) => named(prop(o, "name"))) } : c));
+    }
+    const byId = (list: Column[]) => list.flatMap((c) => columns.find((x) => x.id === c.id) ?? []);
+    const { fields, body } = merged(tableCells(job, "Notion", columns, { status: byId(raw.fallback.status), due: byId(raw.fallback.due) }), (c, v) => notionCell(c as NotionColumn, v));
+    if (wants("title")) {
+      if (!raw.title || styled(raw.title.runs)) refuse("title", "Notion's title has formatting or a mention in it, which ours would remove. Change it in Notion.");
+      else {
+        body[raw.title.id] = { title: runs(String(changes.title)) };
+        fields.push("title");
+      }
+    }
+    if (!fields.length) return raw;
+    const page = await job.attempt(fields, () => change(ctx.secrets.apiKey, "PATCH", `/pages/${encodeURIComponent(job.ref.id)}`, { properties: body }));
+    return page ? notionRow(page) : null;
+  },
+  async create({ secrets, scopeKey }, title) {
+    const name = Object.entries(await schema(secrets.apiKey, scopeKey)).find(([, p]) => prop(p, "type") === "title")?.[0] ?? "Name";
+    const id = text(prop(await change(secrets.apiKey, "POST", "/pages", { parent: { type: "data_source_id", data_source_id: scopeKey }, properties: { [name]: { title: runs(title) } } }), "id"), 100);
+    return id ? { id, key: null } : null;
+  },
+});
+
 export const notionAdapter: ProviderAdapter = {
   provider: "NOTION",
+  writer: notionWriter,
   oldestFirst: true,
   async account({ secrets }) {
     const me = await apiJson("Notion", `${API}/users/me`, { headers: headers(secrets.apiKey) });

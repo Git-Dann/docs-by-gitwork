@@ -78,7 +78,33 @@ export function findRows(doc: unknown): Record<string, unknown>[] {
   return best;
 }
 
-const YES = /^(true|yes|y|1|done|complete|completed|x|✓)$/i;
+export type ColumnField = "description" | "status" | "done" | "priority" | "due" | "release";
+
+/**
+ * The column a field was read from, so a change goes back to the same one: a name we know that has
+ * something in it, then what the tool itself said (`fallback`), then a blank one we could fill in.
+ * Null when the table has no column for it.
+ */
+export function columnFor<C extends { name: string; value: unknown; kind: string }>(field: ColumnField, columns: readonly C[], fallback: readonly C[] = []): C | null {
+  const named = (NAMES[field] as readonly string[]).flatMap((n) => columns.find((c) => squash(c.name) === n) ?? []);
+  const all = [...named, ...fallback];
+  const filled = all.find((c) => {
+    const v = plain(c.value);
+    return v !== undefined && v !== null && v !== "";
+  });
+  return filled ?? all.find((c) => c.kind !== "fixed") ?? all[0] ?? null;
+}
+
+/** A column's or option's name exactly as it's kept: tools match " High" and "High" as two. */
+export const named = (v: unknown): string[] => (typeof v === "string" && v.trim() ? [v] : []);
+
+/** A date column that says it's some other date: never the due date just for being the only one. */
+export const otherDate = (name: string): boolean => /\b(start|starts|started|begin|begins|kick ?off|created|added|updated|modified|opened|sent|received|from|birthday|dob|last)\b/i.test(name.replace(/[_-]+/g, " "));
+
+/** Whether a cell says "done", as rowItem reads it. */
+export const saysDone = (v: unknown): boolean => v === true || YES.test(text(v, 20) ?? "");
+
+const YES = /^(true|yes|y|1|done|complete|completed|x|v|✓)$/i;
 
 /** A short stable id from a title (two 32-bit FNV-1a passes), for rows that have none of their own. */
 export function idFromTitle(title: string): string {

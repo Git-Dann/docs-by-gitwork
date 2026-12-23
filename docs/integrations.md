@@ -98,6 +98,18 @@ Read by name (Status, Stage, Priority, Due date, Deadline, Description, Notes an
 three tools, a single status or date column counts whatever it's called; with several, one needs a
 name we know. Renaming the column there is the fix. There's no screen for choosing columns.
 
+A change goes back to the column it was read from (§453):
+
+- No such column: the field stays on our card. A formula, people or tags column can't be set, and
+  the card says so.
+- Status, priority and release only ever get an option the column already has.
+- The only pick-list is changed as the status only if its options read like one, and the only date
+  only if it isn't called something like Start date. Otherwise the field stays on our card.
+- A date range keeps its start and a time its time of day (it can show an hour out if the clocks
+  change in between). A date before the start is refused.
+- Notion words or a monday.com long text with formatting aren't touched.
+- On a monday.com board with no status column, the group is the status, and the item moves group.
+
 ## When something's wrong
 
 - **Needs reconnecting**: the tool refused the key. Press **Reconnect** and send the new link.
@@ -123,19 +135,20 @@ tracker, `airtable.ts` for a table whose columns are the client's own.
      tool can't list them; `epicId` and `isEpic` if it has epics;
    - `writer` (optional) to send changes back: `makeWriter` (`adapters/writer.ts`) does the reading
      back and the refusing; a tool says how to fetch, change and create one item. Set `writes: true`
-     and add a stand-in to `two-way-tools.ts`: the same tests then run against it.
+     and add a stand-in to `two-way-tools.ts`: the same tests then run against it. For a tool with
+     the client's own columns, `table.ts` decides which column gets what.
 4. A test of its real replies in `adapters.test.ts` or `adapters-tables.test.ts`. The second also
    puts every adapter through nonsense replies and a refused key by itself.
 
 The picker, the connect page, matching, review, releases, the request validation and the MCP tools
 need no change.
 
-## Changes going back to the client's tool (§447, §452)
+## Changes going back to the client's tool (§447, §452, §453)
 
-Two-way: Jira, Linear, GitHub, GitLab, Trello, Asana and ClickUp. Notion, Airtable, monday.com,
-feeds, automations and the AI collector only feed the board: what's changed in Foundry stays there.
+Two-way: Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp, Notion, Airtable and monday.com.
+Feeds, automations and the AI collector only feed the board: what's changed in Foundry stays there.
 
-**What goes back**, within five minutes: a linked card's title, description, status, priority, due
+**What goes back**, within five minutes (monday.com 30, Airtable three hours; **Sync now** is at once): a linked card's title, description, status, priority, due
 date and release, whoever changed them (the team, the client on their wiki board, Dispatch). In the
 tool's history the change is by whoever connected it, which is why a shared user is a good idea.
 
@@ -152,6 +165,7 @@ nobody chose to add. Foundry never makes a list, section, status or label in a c
 | Trello | A list; Done also ticks the card | A priority label if they have one | Yes | No |
 | Asana | A section; Done also ticks the task | No place for it: stays here | Yes | No |
 | ClickUp | A status of the list's | Priority | Yes | No |
+| Notion, Airtable, monday.com | An option in their column, or a Done tick box; a group on a monday.com board without one | An option in their column | Their date column | An option in their column |
 
 - **Add to Jira (Linear, Trello...)**: on a card that isn't linked, an Admin has this button. It's
   the only way a Foundry card gets into a client's tool.
