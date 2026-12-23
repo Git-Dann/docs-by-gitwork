@@ -7,6 +7,7 @@
  */
 
 import type { LibraryKind } from "./library";
+import { stripTags } from "@/lib/strip-tags";
 
 /** A fetched page is capped at 5 MB; a docs page is a few hundred KB. */
 export const WEB_MAX_BYTES = 5 * 1024 * 1024;
@@ -84,22 +85,21 @@ export function htmlToText(html: string): string {
   let body = html.replace(/<!--[\s\S]*?-->/g, " ");
   body = stripElements(body, DROP);
   const main = mainContent(body);
-  body = main && main.replace(/<[^>]+>/g, "").trim().length > 400 ? main : stripElements(body.replace(/<header\b[\s\S]*?<\/header\s*>/gi, " "), CHROME);
+  body = main && stripTags(main).trim().length > 400 ? main : stripElements(body.replace(/<header\b[\s\S]*?<\/header\s*>/gi, " "), CHROME);
   // Each table row becomes one line of cells, whatever markup the cells wrap their text in.
   body = body.replace(/<tr\b[^>]*>([\s\S]*?)<\/tr\s*>/gi, (_, row: string) => {
     const cells = [...row.matchAll(/<(td|th)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)].map((c) => c[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
     const kept = cells.filter(Boolean);
     return kept.length ? `\n| ${kept.join(" | ")} |\n` : "\n";
   });
-  const text = body
+  const text = stripTags(body
     .replace(/<h([1-6])\b[^>]*>/gi, (_, n: string) => `\n\n${"#".repeat(Number(n))} `)
     .replace(/<\/h[1-6]\s*>/gi, "\n\n")
     .replace(/<li\b[^>]*>/gi, "\n- ")
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<pre\b[^>]*>/gi, "\n\n```\n")
     .replace(/<\/pre\s*>/gi, "\n```\n\n")
-    .replace(/<\/?(p|div|section|ul|ol|table|tbody|thead|blockquote|dl|dt|dd|figure|figcaption|hr|main|article|body|html)\b[^>]*>/gi, "\n\n")
-    .replace(/<[^>]+>/g, "");
+    .replace(/<\/?(p|div|section|ul|ol|table|tbody|thead|blockquote|dl|dt|dd|figure|figcaption|hr|main|article|body|html)\b[^>]*>/gi, "\n\n"));
   return decodeEntities(text)
     .split("\n")
     .map((l) => l.replace(/[ \t ]+/g, " ").trim())

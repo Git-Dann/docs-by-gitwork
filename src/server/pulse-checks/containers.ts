@@ -205,6 +205,34 @@ export function nonRootVerdict(df: Dockerfile): NonRootVerdict {
   };
 }
 
+/**
+ * Does an image reference end in a tag: `:` then one or more of `[\w.-]` or a build argument
+ * (`$VAR`, `${VAR}`)? The same answer as `/:(?:[\w.-]|\$\{?\w+\}?)+$/`, read in one pass: that
+ * regex backtracked exponentially on a long `:$a$a$a…!` in a scanned Dockerfile (§435). Only the
+ * last `:` can start a tag, because `:` is not a tag character.
+ */
+export function hasImageTag(ref: string): boolean {
+  const colon = ref.lastIndexOf(":");
+  if (colon === -1 || colon === ref.length - 1) return false;
+  const word = /\w/;
+  let i = colon + 1;
+  while (i < ref.length) {
+    const c = ref[i];
+    if (word.test(c) || c === "." || c === "-") {
+      i++;
+      continue;
+    }
+    if (c !== "$") return false;
+    i++;
+    if (ref[i] === "{") i++;
+    const start = i;
+    while (i < ref.length && word.test(ref[i])) i++;
+    if (i === start) return false;
+    if (ref[i] === "}") i++;
+  }
+  return true;
+}
+
 function quote(items: string[]): string {
   const shown = [...new Set(items)].slice(0, MAX_QUOTED);
   const more = new Set(items).size - shown.length;
@@ -358,7 +386,7 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
     // A tag built from a build argument (`java:0-${VARIANT}`, `node:$NODE_VERSION`) is a
     // tag: the build pins it, Pulse just cannot see the value.
     const unpinned = froms.filter(
-      (f) => !/@sha256:[0-9a-f]{64}/i.test(f.ref) && !/:(?:[\w.-]|\$\{?\w+\}?)+$/.test(f.ref),
+      (f) => !/@sha256:[0-9a-f]{64}/i.test(f.ref) && !hasImageTag(f.ref),
     );
     const latest = froms.filter((f) => /:latest$/i.test(f.ref) || !/[:@]/.test(f.ref));
     add(

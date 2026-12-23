@@ -236,6 +236,29 @@ const nextConfig: NextConfig = {
       // covers older browsers. The app itself is never meant to be framed.
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
       { key: "Content-Security-Policy", value: "frame-ancestors 'self';" },
+      // A full content policy, in REPORT-ONLY mode (§435): it blocks nothing, and a browser's
+      // console names anything that breaks it. Broad on purpose for a first step (inline
+      // scripts, https: sources), with the parts that are safe to hold tight already tight:
+      // no plugins, no <base> hijack, forms post only to us or https. Watch the console across
+      // the app for a while, narrow the https: sources to the hosts actually used, then move it
+      // to Content-Security-Policy. There is no staging to prove an enforced policy on (§2).
+      {
+        key: "Content-Security-Policy-Report-Only",
+        value: [
+          "default-src 'self'",
+          "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
+          "style-src 'self' 'unsafe-inline' https:",
+          "img-src 'self' data: blob: https:",
+          "font-src 'self' data: https:",
+          "connect-src 'self' https: wss:",
+          "media-src 'self' blob: https:",
+          "frame-src 'self' https:",
+          "worker-src 'self' blob:",
+          "object-src 'none'",
+          "base-uri 'self'",
+          "form-action 'self' https:",
+        ].join("; "),
+      },
       // Drop features the web app doesn't use (native iOS handles device capture).
       { key: "Permissions-Policy", value: "geolocation=(), microphone=()" },
       // Cross-origin isolation. COOP severs the opener relationship so a malicious

@@ -25,6 +25,8 @@ vi.mock("@/lib/prisma", () => ({
       }),
     },
     pulseMonitor: {
+      // The run claim (§435): this monitor hasn't run inside the gap, so the claim wins.
+      updateMany: vi.fn(async () => ({ count: 1 })),
       findUnique: vi.fn(async () => ({
         id: "mon-b",
         workspaceId: "b",

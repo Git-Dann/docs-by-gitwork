@@ -13,6 +13,7 @@ import {
   githubRequest as sharedGithubRequest,
   hasGithubToken,
 } from "@/lib/github";
+import { isHostOrSubdomain } from "@/lib/linear-text";
 const ANALYSIS_VERSION = "docs-codeclear-v2"; // v2: measured code health of the top repos (evidence only)
 const MAX_REPOS = 6;
 /** How many of a candidate's repos get their source measured (a clone + parse each). */
@@ -946,7 +947,7 @@ export function parseGitHubRepo(input: string): { owner: string; repo: string } 
   // HTTPS form
   try {
     const url = new URL(trimmed);
-    if (url.hostname.endsWith("github.com")) {
+    if (isHostOrSubdomain(url.hostname, "github.com")) {
       const parts = url.pathname.replace(/^\//, "").split("/");
       if (parts.length >= 2 && parts[0] && parts[1]) {
         return { owner: parts[0], repo: parts[1] };

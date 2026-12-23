@@ -158,8 +158,8 @@ export function formatSlackText(text: string, names: Map<string, string>): strin
   t = t.replace(/<!(here|channel|everyone)>/g, (_m, k: string) => "@" + k);
   // Links: <https://x|label> or <https://x>
   t = t.replace(/<((?:https?|mailto):[^>|]+)(?:\|([^>]+))?>/g, (_m, url: string, label: string) => label || url);
-  // Unescape Slack HTML entities.
-  t = t.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">");
+  // Unescape Slack HTML entities, `&amp;` last so a typed `&lt;` stays `&lt;` (§435).
+  t = t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
   return t;
 }
 

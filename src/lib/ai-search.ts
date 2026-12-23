@@ -131,7 +131,7 @@ export function classifyAiSource(source: string | null | undefined): AiAssistant
  * regex happens to catch (`notchatgpt.com`) is dropped rather than counted.
  */
 export const AI_SOURCE_REGEX = AI_ASSISTANTS.flatMap((a) => a.hosts)
-  .map((h) => h.replace(/\./g, "\\."))
+  .map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"))
   .join("|");
 
 // ─── Shapes ───────────────────────────────────────────────────────────────────

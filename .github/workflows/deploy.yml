@@ -1,9 +1,15 @@
 name: Build, Push & Deploy
 
 on:
-  push:
-    branches:
-      - main
+  # A deploy waits for the Checks workflow to pass on the commit it ships (§435). It used to run on
+  # every push to main in parallel with Checks, so a commit whose tests failed was already live
+  # by the time they did. workflow_run fires once Checks ends; the job `if:` below ships only a
+  # successful run from a push to main. workflow_dispatch stays as the way to redeploy by hand
+  # (a rotated secret, or an urgent fix that can't wait for the tests).
+  workflow_run:
+    workflows: [Checks]
+    types: [completed]
+    branches: [main]
   # Manual re-run, needed because the deploy now syncs secrets into the VPS .env:
   # after adding or rotating a secret there is nothing to push, but the box still
   # needs a deploy to pick it up. Actions tab → this workflow → "Run workflow".
@@ -24,9 +30,19 @@ concurrency:
   group: deploy-production
   cancel-in-progress: false
 
+# The commit being shipped. Under workflow_run, github.sha is main's tip WHEN THIS RUN STARTED,
+# which can be newer than the commit Checks passed; the run's head_sha is the one that passed.
+env:
+  RELEASE_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
 jobs:
   build-and-push:
     runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
     permissions:
       contents: read
       packages: write
@@ -34,6 +50,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_SHA }}
 
       # The hosted runner starts with ~14 GB free, and the image plus its buildx cache outgrew it:
       # "No space left on device" killed the runner mid-build on 9 Dec 2026 (the deploy after
@@ -74,9 +92,9 @@ jobs:
           push: true
           tags: |
             ghcr.io/git-dann/docs-by-gitwork:latest
-            ghcr.io/git-dann/docs-by-gitwork:${{ github.sha }}
+            ghcr.io/git-dann/docs-by-gitwork:${{ env.RELEASE_SHA }}
           build-args: |
-            COMMIT_SHA=${{ github.sha }}
+            COMMIT_SHA=${{ env.RELEASE_SHA }}
             BUILD_TIME=${{ steps.meta.outputs.time }}
             APP_VERSION=${{ steps.meta.outputs.version }}
           cache-from: type=gha
@@ -92,6 +110,7 @@ jobs:
       - name: Checkout (release files only)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.RELEASE_SHA }}
           sparse-checkout: |
             docker-compose.yml
             deploy/compose-history.sha256
@@ -120,7 +139,7 @@ jobs:
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
         env:
           FOUNDRY_RELEASE_B64: ${{ steps.release.outputs.bundle_b64 }}
-          DEPLOY_SHA: ${{ github.sha }}
+          DEPLOY_SHA: ${{ env.RELEASE_SHA }}
           # ── Managed secrets ───────────────────────────────────────────────────
           # Secrets set HERE (repo → Settings → Secrets and variables → Actions) are
           # synced into the VPS `.env` on every deploy, so setting one no longer needs

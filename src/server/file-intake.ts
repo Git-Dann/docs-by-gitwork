@@ -6,6 +6,7 @@
  */
 
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
+import { stripTags } from "@/lib/strip-tags";
 
 export interface FileIntakeInput {
   filename?: string;
@@ -55,7 +56,7 @@ export async function extractIntakeText(input: FileIntakeInput): Promise<Extract
     // Extract text inside Word XML tags <w:t>text</w:t>
     const matches = str.match(/<w:t[^>]*>(.*?)<\/w:t>/g);
     if (matches && matches.length > 0) {
-      rawText = matches.map((m) => m.replace(/<[^>]+>/g, "")).join(" ");
+      rawText = matches.map((m) => stripTags(m)).join(" ");
     } else {
       // Fallback text extraction
       const clean = str.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
