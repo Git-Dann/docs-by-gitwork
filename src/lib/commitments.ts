@@ -11,6 +11,8 @@
  * invent the promise.
  */
 
+import { isHostOrSubdomain } from "@/lib/linear-text";
+
 export const COMMITMENT_STATES = ["suggested", "open", "done", "dismissed"] as const;
 export type CommitmentState = (typeof COMMITMENT_STATES)[number];
 
@@ -255,7 +257,7 @@ export function followUpFromEvent(
   const external = attendees.filter((a) => {
     const email = (a.email ?? "").toLowerCase();
     if (!email || a.self || a.resource) return false;
-    if (email.endsWith("calendar.google.com")) return false;
+    if (isHostOrSubdomain(email.slice(email.lastIndexOf("@") + 1), "calendar.google.com")) return false;
     if (a.responseStatus === "declined") return false;
     if (opts.internalEmails?.has(email)) return false;
     return !internal.has(domainOf(email));

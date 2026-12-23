@@ -8,6 +8,7 @@ import type { SectionField } from "@/lib/sections/field-schema";
 import { defineSection } from "@/lib/sections/types";
 import { renderInline } from "@/lib/markdown";
 import type { VideoEmbedSectionData } from "@/types/proposal";
+import { isHostOrSubdomain } from "@/lib/linear-text";
 
 /** Resolve a paste-friendly URL to an embeddable src. Returns null for unrecognised hosts. */
 function toEmbedSrc(url: string): string | null {
@@ -16,7 +17,7 @@ function toEmbedSrc(url: string): string | null {
   try {
     const u = new URL(trimmed);
     // YouTube — watch / youtu.be / shorts
-    if (u.hostname.includes("youtube.com")) {
+    if (isHostOrSubdomain(u.hostname, "youtube.com")) {
       const id = u.searchParams.get("v") ?? u.pathname.split("/").filter(Boolean).pop();
       return id ? `https://www.youtube.com/embed/${id}` : null;
     }
@@ -25,12 +26,12 @@ function toEmbedSrc(url: string): string | null {
       return id ? `https://www.youtube.com/embed/${id}` : null;
     }
     // Loom — /share/{id}
-    if (u.hostname.includes("loom.com")) {
+    if (isHostOrSubdomain(u.hostname, "loom.com")) {
       const id = u.pathname.split("/").filter(Boolean).pop();
       return id ? `https://www.loom.com/embed/${id}` : null;
     }
     // Vimeo — vimeo.com/{id}
-    if (u.hostname.includes("vimeo.com")) {
+    if (isHostOrSubdomain(u.hostname, "vimeo.com")) {
       const id = u.pathname.split("/").filter(Boolean).pop();
       return id ? `https://player.vimeo.com/video/${id}` : null;
     }

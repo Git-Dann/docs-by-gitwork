@@ -58,6 +58,15 @@ services:
     # before changing it.
     mem_limit: 6g
     memswap_limit: 6g
+    # Health as Docker sees it (§435): `docker ps` and `docker inspect` show "unhealthy" when the
+    # app stops answering, instead of "Up" for a process that is wedged. Node's own fetch, so the
+    # image needs no curl. /api/health is public and reads no database without ?deep=1.
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
     # Rotate container logs. Without this the json-file driver keeps every line until the
     # container is recreated, on the same disk as the database (infra audit, Nov 2026).
     logging:

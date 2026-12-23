@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { expandQuery, deriveKeywords } from "@/server/handbook-search";
+import { trimChars } from "@/lib/linear-text";
 
 // ── Handbook (internal developer knowledgebase) ──────────────────────────────────
 // A global, workspace-level, searchable library of developer standards, playbooks and process —
@@ -106,13 +107,7 @@ function serializeArticle(a: HandbookRow): HandbookRecord {
 
 
 function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "article"
-  );
+  return trimChars(value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-"), "-") || "article";
 }
 
 async function uniqueSlug(base: string, excludeId?: string): Promise<string> {

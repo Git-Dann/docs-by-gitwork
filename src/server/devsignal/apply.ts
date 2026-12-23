@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { scryptSync } from "node:crypto";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { sendWorkspaceEmail } from "@/server/email";
 import { createAssessment } from "./assessment";
@@ -18,10 +18,24 @@ export function accessPassword(): string {
   return process.env.DEVSIGNAL_ACCESS_PASSWORD || "gitwork-devsignal";
 }
 
-/** Opaque cookie value derived from the password — can't be forged without it. */
+/**
+ * Opaque cookie value derived from the password — can't be forged without it. Derived with scrypt, salted
+ * by the server's AUTH_SECRET (§435): a bare sha256 of the password let anyone holding the cookie test
+ * password guesses offline at hash speed. Changing it signs earlier cookies out once; the
+ * password still lets them straight back in.
+ */
 export function accessCookieValue(): string {
-  return createHash("sha256").update(`devsignal:${accessPassword()}`).digest("hex").slice(0, 40);
+  const key = process.env.AUTH_SECRET?.trim() || "devsignal-dev-only";
+  const password = accessPassword();
+  // scrypt, salted with AUTH_SECRET: slow to guess against even for someone who holds both the
+  // cookie and the secret. Worked out once per password and secret, not on every request.
+  if (!cookieCache || cookieCache.password !== password || cookieCache.key !== key) {
+    const value = scryptSync(`devsignal:${password}`, key, 20).toString("hex");
+    cookieCache = { password, key, value };
+  }
+  return cookieCache.value;
 }
+let cookieCache: { password: string; key: string; value: string } | null = null;
 
 export function isPasswordCorrect(input: unknown): boolean {
   return typeof input === "string" && input.length > 0 && input === accessPassword();

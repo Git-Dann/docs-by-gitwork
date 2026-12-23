@@ -9,6 +9,7 @@
 
 import type { PulseScanListItem } from "@/types/pulse";
 import { detectStoreTarget } from "@/lib/pulse-store-url";
+import { trimCharsEnd } from "@/lib/linear-text";
 
 /**
  * One key for "the same thing", used everywhere scans are matched (list, history, diff,
@@ -18,7 +19,7 @@ import { detectStoreTarget } from "@/lib/pulse-store-url";
  */
 export function targetKey(scan: { inputUrl: string | null; inputGithubRepo: string | null; projectName: string }): string {
   if (scan.inputGithubRepo) {
-    return `repo:${scan.inputGithubRepo.trim().toLowerCase().replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, "").replace(/\/+$/, "")}`;
+    return `repo:${trimCharsEnd(scan.inputGithubRepo.trim().toLowerCase().replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, ""), "/")}`;
   }
   if (scan.inputUrl) {
     const raw = scan.inputUrl.trim().toLowerCase();

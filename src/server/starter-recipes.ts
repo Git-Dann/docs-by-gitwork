@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { listStarters, type StarterListItem } from "@/server/starters";
+import { trimChars } from "@/lib/linear-text";
 
 // ── Starter Recipes ──────────────────────────────────────────────────────────────
 // A named, curated bundle of existing Starters ("give me the whole stack for X kind of
@@ -59,13 +60,7 @@ function scopeWhere(workspaceId: string): Prisma.StarterRecipeWhereInput {
 }
 
 function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "recipe"
-  );
+  return trimChars(value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-"), "-") || "recipe";
 }
 
 async function uniqueSlug(base: string, excludeId?: string): Promise<string> {

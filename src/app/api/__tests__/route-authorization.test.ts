@@ -1,6 +1,14 @@
 /**
  * Every API handler is accounted for: it asserts authority itself, or it hands the caller to
- * a server module that does, or it is listed below with the reason it needs neither.
+ * a server function on GATED_CALLEES, or it is listed below with the reason it needs neither.
+ *
+ * ⚠️ "Hands the caller on" is no longer enough by itself (§435). The rule used to be "resolves
+ * the caller and passes it to some server function", which counted the hand-off and never looked
+ * at whether the function checked anything: 226 handlers passed that way, and ~20 of them reached
+ * a function that only scoped to the workspace. Now the function has to be on GATED_CALLEES, the
+ * route has to import it from the file the entry names, and a test below reads that function's
+ * own source and fails unless it asserts authority (or calls another listed function that does).
+ * So the allow-list can't vouch for a function that doesn't gate.
  *
  * CLAUDE.md §57.6 item 2 has recorded "routes that know who you are and never ask what you may
  * do" since October. §135 fixed 37 writes under /api/clients/[slug]; §42.16 fixed eleven in
@@ -57,7 +65,7 @@ const PLUMBING =
 const CARRIES_CALLER =
   /\buser\b|\bactor\b|\bworkspaceId\b|\bwsId\b|\bcaller\b|requireAuthedUser|commitmentsUser|getEffectiveUserOrNull|getRequestUser|requestActor/;
 
-type Handler = { key: string; file: string; method: string; body: string };
+type Handler = { key: string; file: string; method: string; body: string; src: string };
 
 function allHandlers(): Handler[] {
   const out: Handler[] = [];
@@ -68,7 +76,7 @@ function allHandlers(): Handler[] {
     const pre = preamble(src);
     for (const h of handlers(src)) {
       const body = AUTHORITY.test(pre) || IDENTITY.test(pre) ? `${h.body}\n${pre}` : h.body;
-      out.push({ key: `${h.method} ${rel}`, file: rel, method: h.method, body });
+      out.push({ key: `${h.method} ${rel}`, file: rel, method: h.method, body, src });
     }
   }
   return out;
@@ -86,6 +94,221 @@ function unscopedCalls(body: string): string[] {
   return [...new Set(bare)];
 }
 
+
+/**
+ * Server functions verified to assert authority themselves: a permission, a role read from the
+ * database, or a client-scope check. Workspace scoping alone never qualifies (see the header).
+ *
+ * The key is the function's name; when two files export the same name, the second gets a
+ * `@tag` suffix (`updateDocument@hr`), and the route's import decides which one it called.
+ * Non-exported helpers are listed too when they are the link that carries the check, so the
+ * source test below can follow a chain (`listAccessLog` → `loadRecord` → `accessFor`).
+ *
+ * ⚠️ Each `why` names the check and what it refuses — never what the function does.
+ */
+const GATED_CALLEES: Record<string, { file: string; why: string }> = {
+  "deleteAbsence": { file: "src/server/absences.ts", why: "Starts with assertCanApproveBackstage(): only a Backstage approver of the caller's own workspace marks, ends or deletes someone's absence." },
+  "endAbsenceCover": { file: "src/server/absences.ts", why: "Starts with assertCanApproveBackstage(): only a Backstage approver of the caller's own workspace marks, ends or deletes someone's absence." },
+  "markAbsence": { file: "src/server/absences.ts", why: "Starts with assertCanApproveBackstage(): only a Backstage approver of the caller's own workspace marks, ends or deletes someone's absence." },
+  "approveLeaveRequest": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "attachReceipt": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "cancelLeaveRequest": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "createExpense": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "createLeaveRequest": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "deleteExpense": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "getExpense": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "getLeaveAllowance": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "getLeaveRequest": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "getReceiptBytes": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "listExpenses": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "listLeaveRequests": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "rejectLeaveRequest": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "reviewExpense": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "setBackstageApprover": { file: "src/server/backstage.ts", why: "Throws unless an isAtLeast/isSuperAdmin check on the caller's database-read role says Admin or above, before any member row is read." },
+  "setLeaveAllowanceDays": { file: "src/server/backstage.ts", why: "canSetLeaveAllowance(): only an approver or HR who looks after that person may change their allowance, else ForbiddenError." },
+  "updateExpense": { file: "src/server/backstage.ts", why: "canManageExpenses() decides the reach: a member touches only their own expenses; anyone else's, and review, needs the expenses permission (ForbiddenError otherwise)." },
+  "updateLeaveRequest": { file: "src/server/backstage.ts", why: "canApproveBackstage() decides the reach: a member reaches only their own leave; anyone else's, or the team's, needs approver rights (ForbiddenError otherwise)." },
+  "getBoardColumns": { file: "src/server/board-columns.ts", why: "Goes through loadClient(), which runs assertClientInScope: only someone who can work on that client reads or rewrites its columns." },
+  "loadClient": { file: "src/server/board-columns.ts", why: "assertClientInScope on the client named by slug, so a developer off that client is refused before its board is read." },
+  "setBoardColumns": { file: "src/server/board-columns.ts", why: "Goes through loadClient(), which runs assertClientInScope: only someone who can work on that client reads or rewrites its columns." },
+  "listAssignmentsForMember": { file: "src/server/client-assignments.ts", why: "Throws unless an isAtLeast/isSuperAdmin check on the caller's database-read role says Admin: only an Admin reads or sets who is on which client." },
+  "setAssignments": { file: "src/server/client-assignments.ts", why: "Throws unless an isAtLeast/isSuperAdmin check on the caller's database-read role says Admin: only an Admin reads or sets who is on which client." },
+  "loadClientSummaryBoard": { file: "src/server/client-summary.ts", why: "Drops every client the caller is not assigned to unless canSeeAllClients, and blanks money without canViewClientFinancials() (§430)." },
+  "dismissActiveBroadcast": { file: "src/server/desk.ts", why: "assertAtLeastAdmin(): only an Admin posts or takes down the banner every member of the business sees." },
+  "getMyDeskSlack": { file: "src/server/desk.ts", why: "canSeeAllClients() decides whether the caller sees every client's channels or only those of the clients they are assigned to." },
+  "getMyMentions": { file: "src/server/desk.ts", why: "canSeeAllClients() decides whether the caller sees every client's channels or only those of the clients they are assigned to." },
+  "postBroadcast": { file: "src/server/desk.ts", why: "assertAtLeastAdmin(): only an Admin posts or takes down the banner every member of the business sees." },
+  "assertAssistantAvailable": { file: "src/server/dispatch/assistant/access-gate.ts", why: "assistantAvailable() is the Dispatch switch for this person; the assert form throws DispatchAccessError when it says no." },
+  "assistantAvailable": { file: "src/server/dispatch/assistant/access-gate.ts", why: "canUseDispatch() is the Dispatch switch for this person; the assert form throws DispatchAccessError when it says no." },
+  "decideAction": { file: "src/server/dispatch/assistant/actions.ts", why: "Reaches the action only through execute(), which builds the caller's Dispatch scope and refuses anyone Dispatch is off for." },
+  "execute": { file: "src/server/dispatch/assistant/actions.ts", why: "Reaches the action only through openScope(), which builds the caller's Dispatch scope and refuses anyone Dispatch is off for." },
+  "getDispatchBrief": { file: "src/server/dispatch/assistant/brief.ts", why: "Builds the brief inside openScope(), which refuses anyone Dispatch is off for and limits clients to the caller's own." },
+  "draftReadiness": { file: "src/server/dispatch/assistant/draft.ts", why: "assistantAvailable() refuses anyone Dispatch is off for before a draft is read or an AI call is made." },
+  "draftTaskField": { file: "src/server/dispatch/assistant/draft.ts", why: "assertAssistantAvailable() refuses anyone Dispatch is off for before a draft is read or an AI call is made." },
+  "openScope": { file: "src/server/dispatch/assistant/scope.ts", why: "Refuses with DispatchAccessError unless canUseDispatch(); every tool then re-checks the client against the scope it builds." },
+  "loadDocumentForViewer": { file: "src/server/documents-load.ts", why: "documentForViewerWhere (workspace + visibility), then allowedDocTypesForUser (a developer never opens an admin type), then canViewCosts() blanks costs (§430)." },
+  "updateDocument": { file: "src/server/documents.ts", why: "assertCan(actor, canManageDocs) before the write, then only a document the actor can see (§279)." },
+  "deleteDocument": { file: "src/server/documents/delete.ts", why: "assertCan(user, canManageDocs), then canManageDocumentAccess: only the owner or an admin deletes a document (§279)." },
+  "createFeatureBlock": { file: "src/server/feature-blocks.ts", why: "assertClientInScope() on the block's client: only someone who can work on that client reads or changes its categories." },
+  "deleteFeatureBlock": { file: "src/server/feature-blocks.ts", why: "assertClientInScope() on the block's client: only someone who can work on that client reads or changes its categories." },
+  "listFeatureBlocks": { file: "src/server/feature-blocks.ts", why: "assertClientInScope() on the block's client: only someone who can work on that client reads or changes its categories." },
+  "updateFeatureBlock": { file: "src/server/feature-blocks.ts", why: "assertClientInScope() on the block's client: only someone who can work on that client reads or changes its categories." },
+  "createAutomationOnboardingLink": { file: "src/server/foundry-automation.ts", why: "assertCan(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "draftProposalFromMeeting": { file: "src/server/foundry-automation.ts", why: "assertCan(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "getFoundryAutomation": { file: "src/server/foundry-automation.ts", why: "assertCan(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "previewProjectPlanFromProposal": { file: "src/server/foundry-automation.ts", why: "resolveProjectPlanSource(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "previewProposalDraftFromMeeting": { file: "src/server/foundry-automation.ts", why: "assertCan(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "resolveProjectPlanSource": { file: "src/server/foundry-automation.ts", why: "assertCan(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "seedProjectPlanFromProposal": { file: "src/server/foundry-automation.ts", why: "previewProjectPlanFromProposal(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "updateAutomationNudge": { file: "src/server/foundry-automation.ts", why: "assertCan(), which throws for anyone without the Docs or Portal permission the workflow writes through." },
+  "globalSearch": { file: "src/server/global-search.ts", why: "canSeeAllClients() narrows every client hit to the caller's assigned clients, and other sources are gated by their own can* checks." },
+  "setGuidelineOverrides": { file: "src/server/guidelines.ts", why: "assertAtLeastAdmin() before the workspace's guideline overrides are rewritten; reading them is member-wide." },
+  "addHandoverItem": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "createHandover": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "deleteHandover": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "deleteHandoverItem": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "getHandover": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "listHandovers": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "updateHandover": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "updateHandoverItem": { file: "src/server/handover.ts", why: "assertAtLeastAdmin() on entry: Code Handover is Admin-and-above work, so a member gets 403 before any handover row is read." },
+  "getMyHelpThread": { file: "src/server/help/requests.ts", why: "Goes through requestForCaller(), which limits the caller to their own requests unless they are an Admin of the business." },
+  "listMyHelpRequests": { file: "src/server/help/requests.ts", why: "Goes through seesAll(), which limits the caller to their own requests unless they are an Admin of the business." },
+  "replyAsBusiness": { file: "src/server/help/requests.ts", why: "Goes through requestForCaller(), which limits the caller to their own requests unless they are an Admin of the business." },
+  "requestForCaller": { file: "src/server/help/requests.ts", why: "Goes through seesAll(), which limits the caller to their own requests unless they are an Admin of the business." },
+  "seesAll": { file: "src/server/help/requests.ts", why: "an isAtLeast/isSuperAdmin check on the caller's database-read role: an Admin sees the business's help requests, anyone else only their own." },
+  "getHrOverview": { file: "src/server/hr/activity.ts", why: "canManageHr(): staff activity and the HR overview answer only someone with Staff or HR rights." },
+  "getStaffActivity": { file: "src/server/hr/activity.ts", why: "canViewStaff(): staff activity and the HR overview answer only someone with Staff or HR rights." },
+  "addDocumentFile": { file: "src/server/hr/documents.ts", why: "canUploadType(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "addDocumentLink": { file: "src/server/hr/documents.ts", why: "context(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "context": { file: "src/server/hr/documents.ts", why: "canViewStaff(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "deleteDocument@hr": { file: "src/server/hr/documents.ts", why: "loadDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "getDocumentSettings": { file: "src/server/hr/documents.ts", why: "canManageHr(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "listDocuments": { file: "src/server/hr/documents.ts", why: "canSeeDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "loadDocument": { file: "src/server/hr/documents.ts", why: "canSeeDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "openDocument": { file: "src/server/hr/documents.ts", why: "loadDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "replaceDocumentFile": { file: "src/server/hr/documents.ts", why: "loadDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "requestDocument": { file: "src/server/hr/documents.ts", why: "context(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "retryDriveCopy": { file: "src/server/hr/documents.ts", why: "loadDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "updateDocument@hr": { file: "src/server/hr/documents.ts", why: "loadDocument(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "updateDocumentSettings": { file: "src/server/hr/documents.ts", why: "canManageHr(): an HR document is reached only by HR, or by its own person for the types they may see or upload." },
+  "accessFor": { file: "src/server/hr/profile.ts", why: "profileAccess() works out what this caller may see of this record (directory, employment, sensitive) from their own permissions." },
+  "deleteRecord": { file: "src/server/hr/profile.ts", why: "loadRecord() decides what the caller may see of a staff record before any field is returned or changed." },
+  "getSensitive": { file: "src/server/hr/profile.ts", why: "loadRecord() decides what the caller may see of a staff record before any field is returned or changed." },
+  "getStaffProfile": { file: "src/server/hr/profile.ts", why: "canEditPublicPage() decides what the caller may see of a staff record before any field is returned or changed." },
+  "listAccessLog": { file: "src/server/hr/profile.ts", why: "loadRecord() decides what the caller may see of a staff record before any field is returned or changed." },
+  "loadRecord": { file: "src/server/hr/profile.ts", why: "Loads the record and its access through accessFor(); callers then refuse when the access they need is false." },
+  "mergeRecords": { file: "src/server/hr/profile.ts", why: "canMergeRecords() decides what the caller may see of a staff record before any field is returned or changed." },
+  "setRecordArchived": { file: "src/server/hr/profile.ts", why: "loadRecord() decides what the caller may see of a staff record before any field is returned or changed." },
+  "updateEmployment": { file: "src/server/hr/profile.ts", why: "loadRecord() decides what the caller may see of a staff record before any field is returned or changed." },
+  "updateSensitive": { file: "src/server/hr/profile.ts", why: "loadRecord() decides what the caller may see of a staff record before any field is returned or changed." },
+  "listConnectionsForWorkspace": { file: "src/server/mcp/admin.ts", why: "assertSuperAdmin(): MCP connections and the MCP switch are Super Admin settings, refused before anything is read." },
+  "revokeConnectionByAdmin": { file: "src/server/mcp/admin.ts", why: "assertSuperAdmin(): MCP connections and the MCP switch are Super Admin settings, refused before anything is read." },
+  "setMcpEnabled": { file: "src/server/mcp/admin.ts", why: "assertSuperAdmin(): MCP connections and the MCP switch are Super Admin settings, refused before anything is read." },
+  "createMilestone": { file: "src/server/milestones.ts", why: "assertClientInScope() on the milestone's client: only someone who can work on that client reads or changes its milestones." },
+  "deleteMilestone": { file: "src/server/milestones.ts", why: "assertClientInScope() on the milestone's client: only someone who can work on that client reads or changes its milestones." },
+  "listMilestones": { file: "src/server/milestones.ts", why: "assertClientInScope() on the milestone's client: only someone who can work on that client reads or changes its milestones." },
+  "updateMilestone": { file: "src/server/milestones.ts", why: "assertClientInScope() on the milestone's client: only someone who can work on that client reads or changes its milestones." },
+  "loadNeedsYou": { file: "src/server/needs-you.ts", why: "canSeeAllClients() decides whether the inbox covers every client or only the caller's assigned ones; the rest is the caller's own." },
+  "editableRecord": { file: "src/server/public-profile.ts", why: "canEditPublicPage(): only someone who may edit that person's public page reads or saves it." },
+  "getPublicProfileForRecord": { file: "src/server/public-profile.ts", why: "editableRecord(): only someone who may edit that person's public page reads or saves it." },
+  "savePublicProfileForRecord": { file: "src/server/public-profile.ts", why: "editableRecord(): only someone who may edit that person's public page reads or saves it." },
+  "createRelease": { file: "src/server/releases.ts", why: "assertClientInScope() on the release's client: only someone who can work on that client reads or changes its releases." },
+  "deleteRelease": { file: "src/server/releases.ts", why: "Loads the release through findOwnRelease(), which runs assertClientInScope on its client before any change." },
+  "findOwnRelease": { file: "src/server/releases.ts", why: "assertClientInScope() on the release's client: only someone who can work on that client reads or changes its releases." },
+  "getReleasesUseChangelog": { file: "src/server/releases.ts", why: "assertClientInScope() on the release's client: only someone who can work on that client reads or changes its releases." },
+  "listReleases": { file: "src/server/releases.ts", why: "assertClientInScope() on the release's client: only someone who can work on that client reads or changes its releases." },
+  "setReleasesUseChangelog": { file: "src/server/releases.ts", why: "assertClientInScope() on the release's client: only someone who can work on that client reads or changes its releases." },
+  "updateRelease": { file: "src/server/releases.ts", why: "Loads the release through findOwnRelease(), which runs assertClientInScope on its client before any change." },
+  "getPurgeAttention": { file: "src/server/retention/purge.ts", why: "canReviewPurges() or an empty answer: only someone who may review purges learns what is waiting to be deleted." },
+  "broadcastUpdate": { file: "src/server/slack-updates.ts", why: "assertCanPublishTaskRollup() before anything is posted to a client's Slack channel." },
+  "pushProjectUpdate": { file: "src/server/slack-updates.ts", why: "assertClientInScope() before anything is posted to a client's Slack channel." },
+  "assertStudio": { file: "src/server/studio-brand.ts", why: "Throws unless canUseStudio(): the Studio module permission, granted per person." },
+  "saveStudioFilesToDrive": { file: "src/server/studio-drive.ts", why: "canUseStudio(): Studio is a module permission, refused before anything is sent to Drive." },
+  "createStudioTemplate": { file: "src/server/studio-templates.ts", why: "assertStudio(): every Studio template call checks the Studio permission first." },
+  "deleteStudioTemplate": { file: "src/server/studio-templates.ts", why: "assertStudio(): every Studio template call checks the Studio permission first." },
+  "listStudioTemplates": { file: "src/server/studio-templates.ts", why: "assertStudio(): every Studio template call checks the Studio permission first." },
+  "renameStudioTemplate": { file: "src/server/studio-templates.ts", why: "assertStudio(): every Studio template call checks the Studio permission first." },
+  "assertBusinessSuperAdmin": { file: "src/server/support-access/grants.ts", why: "Refuses support itself, anyone previewing, and anyone but a Super Admin (an isAtLeast/isSuperAdmin check on the caller's database-read role), and never Gitwork." },
+  "grantSupportAccess": { file: "src/server/support-access/grants.ts", why: "assertBusinessSuperAdmin(): only a Super Admin of the business, never support or a preview, gives or takes back support access." },
+  "revokeSupportAccess": { file: "src/server/support-access/grants.ts", why: "assertBusinessSuperAdmin(): only a Super Admin of the business, never support or a preview, gives or takes back support access." },
+  "getMyDay": { file: "src/server/tasks-standup.ts", why: "Reads tasks only through listTasks(), which runs assertClientInScope, and posts only the caller's own day." },
+  "getRollupRoster": { file: "src/server/tasks-standup.ts", why: "assertCanPublishTaskRollup(): only a lead who may publish roll-ups previews or posts them." },
+  "previewDailyUpdates": { file: "src/server/tasks-standup.ts", why: "assertCanPublishTaskRollup(): only a lead who may publish roll-ups previews or posts them." },
+  "publishDailyUpdates": { file: "src/server/tasks-standup.ts", why: "assertCanPublishTaskRollup(): only a lead who may publish roll-ups previews or posts them." },
+  "publishRollup": { file: "src/server/tasks-standup.ts", why: "assertCanPublishTaskRollup(): only a lead who may publish roll-ups previews or posts them." },
+  "pushDailyUpdate": { file: "src/server/tasks-standup.ts", why: "Reads tasks only through listTasks(), which runs assertClientInScope, and posts only the caller's own day." },
+  "addTaskAttachment": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "addTaskComment": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "batchCreateTasks": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "batchDeleteTasks": { file: "src/server/tasks.ts", why: "loadTasksInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "batchUpdateTasks": { file: "src/server/tasks.ts", why: "loadTasksInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "clientScopeWhere": { file: "src/server/tasks.ts", why: "canSeeAllClients(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "createTask": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "deleteTask": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "deleteTaskAttachment": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "getClientTaskSummary": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "getTask": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "getTaskAttachmentBytes": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "getTaskAttention": { file: "src/server/tasks.ts", why: "clientScopeWhere(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "getWorkspaceTaskCounts": { file: "src/server/tasks.ts", why: "clientScopeWhere(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "listCardLinks": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "listTaskComments": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "listTasks": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "loadTasksInScope": { file: "src/server/tasks.ts", why: "canSeeAllClients(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "moveTask": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "updateTask": { file: "src/server/tasks.ts", why: "assertClientInScope(): a developer reaches only tasks on clients they are assigned to, refused before any row is read." },
+  "listSentTeamMessages": { file: "src/server/team-messages.ts", why: "assertAtLeastAdmin(): only an Admin sends a team message or reads the sent list with its receipts." },
+  "sendTeamMessage": { file: "src/server/team-messages.ts", why: "assertAtLeastAdmin(): only an Admin sends a team message or reads the sent list with its receipts." },
+  "listTaskFeedbackForTeam": { file: "src/server/wiki-board.ts", why: "assertClientInScope() on the task's client before the client's feedback is read or answered." },
+  "replyToTaskFeedback": { file: "src/server/wiki-board.ts", why: "assertClientInScope() on the task's client before the client's feedback is read or answered." },
+};
+
+/** Strip the `@tag` that disambiguates two functions with one name. */
+const calleeName = (key: string): string => key.split("@")[0];
+
+/** `@/server/x` → `src/server/x`, and the files that path can mean. */
+function moduleFiles(spec: string): string[] {
+  if (!spec.startsWith("@/")) return [];
+  const base = `src/${spec.slice(2)}`;
+  return [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`];
+}
+
+/** Local name → the file it was imported from, for every named import in a route. */
+function importsOf(src: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const m of src.matchAll(/import\s+(?:type\s+)?\{([^}]*)\}\s*from\s*["']([^"']+)["']/g)) {
+    for (const part of m[1].split(",")) {
+      const [orig, local] = part.replace(/^\s*type\s+/, "").split(/\s+as\s+/).map((x) => x.trim());
+      if (orig) out.set(local || orig, moduleFiles(m[2]));
+    }
+  }
+  return out;
+}
+
+/** The GATED_CALLEES entries this handler really calls, imported from the file each one names. */
+function gatedCallsOf(h: Handler): string[] {
+  const imported = importsOf(h.src);
+  return Object.entries(GATED_CALLEES)
+    .filter(([key, { file }]) => {
+      const name = calleeName(key);
+      return new RegExp(`\\b${name}\\s*\\(`).test(h.body) && (imported.get(name) ?? []).includes(file);
+    })
+    .map(([key]) => key);
+}
+
+/**
+ * The source of one top-level function, from its declaration to the next top-level line.
+ * Not a parser: the bodies here close with `}` at column 0, which is what Prettier writes.
+ */
+function functionSource(file: string, name: string): string | null {
+  const lines = readSource(file).split("\n");
+  const decl = new RegExp(`^(export )?(async )?function ${name}\\b|^(export )?const ${name}\\s*=`);
+  const start = lines.findIndex((l) => decl.test(l));
+  if (start === -1) return null;
+  let end = start + 1;
+  while (end < lines.length && !/^(export |\}|function |async function |const )/.test(lines[end])) end++;
+  return lines.slice(start, end + 1).join("\n");
+}
 
 /**
  * Families whose credential is in the URL or the signature, not in a session.
@@ -243,6 +466,11 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
   },
 ];
 
+/** One verdict for several handlers that are safe for the same reason. Keys stay per handler. */
+function each(keys: string[], why: string): Record<string, string> {
+  return Object.fromEntries(keys.map((k) => [k, why]));
+}
+
 /**
  * The rest, one by one. ⚠️ Each line says why the handler is safe WITHOUT a gate — never what
  * it does. An exemption that describes the job is how /api/support/discord/channels sat
@@ -319,6 +547,146 @@ const VERDICTS: Record<string, string> = {
   "GET codeclear/tech-stacks/route.ts":
     "A global technology-name catalogue (React, Swift). No workspaceId on the model, no customer data in it, and the POST beside it is Admin-gated.",
 
+  // --- The caller's own rows, and nobody else's (§435). ---
+  // ⚠️ These need no permission because every query is keyed on the caller's own id (or their
+  // own membership), so the only person they can reach is the one asking. A handler that ever
+  // takes another person's id from the request does not belong here.
+  ...each(
+    [
+      "GET account/route.ts",
+      "PATCH account/route.ts",
+      "POST account/password/route.ts",
+      "POST account/terms/route.ts",
+      "GET account/workspaces/route.ts",
+      "PATCH account/crm-mailbox/route.ts",
+      "PUT account/dashboard/route.ts",
+    ],
+    "The signed-in person's own account: their profile, password, terms acceptance, their own memberships, mailbox switch and dashboard layout, each read or written by their own user or membership id. No route here takes another person's id.",
+  ),
+  ...each(
+    ["GET account/privacy/export/route.ts", "GET account/privacy/requests/route.ts", "POST account/privacy/requests/route.ts"],
+    "A person's data rights over their own data (§425): the export is built from user.id, the list is listOwnPrivacyRequests(user.id), and a deletion request is for the caller's own account. Anyone may exercise their own rights.",
+  ),
+  ...each(
+    [
+      "GET notifications/route.ts",
+      "GET notifications/unread-count/route.ts",
+      "POST notifications/read/route.ts",
+      "GET notifications/preferences/route.ts",
+      "PATCH notifications/preferences/route.ts",
+      "POST notifications/test-push/route.ts",
+      "POST push/subscribe/route.ts",
+      "DELETE push/subscribe/route.ts",
+      "POST devices/register/route.ts",
+      "DELETE devices/me/route.ts",
+    ],
+    "The caller's own bell, preferences and push devices. notifications.ts's ownScope() is workspaceId + userId on every query, preferences and devices are keyed on the caller's user id, and the test push goes only to their own devices.",
+  ),
+  ...each(
+    [
+      "GET messages/[id]/route.ts",
+      "DELETE messages/[id]/route.ts",
+      "POST messages/[id]/read/route.ts",
+      "DELETE messages/[id]/read/route.ts",
+      "POST messages/[id]/dismiss/route.ts",
+      "POST messages/read-all/route.ts",
+    ],
+    "A team message the caller wrote or was sent: getTeamMessage matches authorId or a recipient row for user.id, read/unread/dismiss touch only the caller's recipient row, and delete is authorId = user.id. Sending is the Admin-gated part.",
+  ),
+  ...each(
+    [
+      "GET my-work/route.ts",
+      "POST my-work/items/route.ts",
+      "PATCH my-work/items/[id]/route.ts",
+      "DELETE my-work/items/[id]/route.ts",
+      "POST my-work/items/from-commitment/route.ts",
+      "POST my-work/lists/route.ts",
+      "PATCH my-work/lists/[id]/route.ts",
+      "DELETE my-work/lists/[id]/route.ts",
+    ],
+    "My work is private to its owner (§282): every query in my-work.ts is scoped to userId + workspaceId, and a test fails if any other file reads its tables. There is no one else's list to reach.",
+  ),
+  ...each(
+    [
+      "GET backstage/commitments/route.ts",
+      "POST backstage/commitments/route.ts",
+      "PATCH backstage/commitments/[id]/route.ts",
+      "DELETE backstage/commitments/[id]/route.ts",
+      "GET backstage/commitments/lists/route.ts",
+      "POST backstage/commitments/lists/route.ts",
+      "PATCH backstage/commitments/lists/[id]/route.ts",
+      "DELETE backstage/commitments/lists/[id]/route.ts",
+      "POST backstage/commitments/reorder/route.ts",
+      "GET backstage/commitments/settings/route.ts",
+      "PUT backstage/commitments/settings/route.ts",
+      "POST backstage/commitments/sync/route.ts",
+    ],
+    "The caller's own commitments and Mac to-dos (§115, §370): commitments.ts's mine() is userId + workspaceId on every row, the Mac to-dos are My work's, and sync reads only the caller's own Slack, client-scoped by canSeeAllClients.",
+  ),
+  ...each(
+    [
+      "GET desk/reminders/route.ts",
+      "POST desk/reminders/route.ts",
+      "PATCH desk/reminders/[id]/route.ts",
+      "DELETE desk/reminders/[id]/route.ts",
+      "GET desk/action-items/route.ts",
+      "GET desk/lead-actions/route.ts",
+      "POST hq/needs-you/state/route.ts",
+      "GET tasks/broadcast/route.ts",
+      "GET tasks/push-prefs/route.ts",
+      "PATCH tasks/push-prefs/route.ts",
+      "DELETE tasks/standup/route.ts",
+      "GET me/achievements/route.ts",
+    ],
+    "The caller's own Desk and HQ state: reminders, meeting actions assigned to them, leads they own, Needs-you snoozes, their own Slack posts and prefs, their own stand-up and achievements. Every query is keyed on user.id or user.membershipId.",
+  ),
+  ...each(
+    [
+      "GET staff/me/route.ts",
+      "POST staff/me/route.ts",
+      "GET staff/me/developer/route.ts",
+      "PATCH staff/me/developer/route.ts",
+      "GET staff/me/public-profile/route.ts",
+      "PATCH staff/me/public-profile/route.ts",
+    ],
+    "The caller's own Staff record, developer details and public profile, all looked up by user.membershipId. Reaching anyone else's goes through staff/[id], which is gated by profileAccess.",
+  ),
+  ...each(
+    ["DELETE dispatch/conversations/[id]/route.ts"],
+    "deleteOwnConversation calls getOwnConversation first, which matches userId and workspaceId, so only the caller's own chat goes. Left open when Dispatch is off so a person can always delete what they said to it.",
+  ),
+  ...each(
+    [
+      "GET backstage/calendar/events/route.ts",
+      "GET backstage/mail/inbox/route.ts",
+      "GET integrations/calendar/route.ts",
+      "GET integrations/gmail/route.ts",
+      "GET integrations/gmail/connect/route.ts",
+      "POST integrations/gmail/disconnect/route.ts",
+      "GET integrations/google/connect/route.ts",
+      "POST integrations/google/disconnect/route.ts",
+    ],
+    "The caller's own Google account: calendar and mail are read with the caller's own refresh token, and connect/disconnect write only the caller's own User row (§273). Nothing of anyone else's is reachable through a token they don't hold.",
+  ),
+  ...each(
+    ["GET help/session/route.ts", "POST help/session/route.ts", "DELETE help/session/route.ts"],
+    "The caller's own support-view session (§420): the cookie is HMAC-signed for user.id, resolveSupportView checks the grant is live, and the handlers only record or end that one session. A forged or someone else's token resolves to nothing.",
+  ),
+
+  // --- Any member may read their own workspace's own settings (§435). ---
+  "GET guidelines/route.ts":
+    "The workspace's brand-guideline overrides, which /guidelines renders for every member. Scoped to user.workspaceId; the PUT beside it is Admin-gated by setGuidelineOverrides.",
+  "GET backstage/availability-settings/route.ts":
+    "Which Slack channel the availability digest posts to, scoped to the caller's workspace. A channel name is not a secret; the PATCH beside it is Admin-gated.",
+  "GET settings/seasonal-theme/route.ts":
+    "Whether the workspace's seasonal theme is on, which every member's shell needs to draw. The PUT beside it is Admin-gated.",
+  "GET desk/broadcast/route.ts":
+    "The banner an Admin posted for the whole business, scoped to the caller's workspace. Everyone is meant to see it; posting and dismissing it are Admin-gated.",
+  "GET desk/holidays/route.ts":
+    "Upcoming public holidays from a static calendar in code. It reads nothing from the database, so there is nothing to gate.",
+  "GET avatars/[id]/route.ts":
+    "A person's avatar image by their unguessable user id, for any signed-in session. It serves only a sniffed raster image (or a redirect to their photo URL), nothing else about the user, and the same picture is shown on client wikis and public profiles.",
+
   // --- A signed link is the credential. ---
   "GET workspace-export/[token]/route.ts":
     "A business waiting to be deleted downloads its own export (§420). The token is HMAC-signed with AUTH_SECRET for this purpose only, names one business and when its deletion was asked for, and stops working when it is restored, asked again, or its day passes. Its people can't sign in, because it is suspended.",
@@ -335,15 +703,55 @@ describe("every API handler is accounted for", () => {
       if (VERDICTS[h.key] || VERDICTS[h.file]) continue;
       const fam = PUBLIC_FAMILIES.find((f) => h.file.startsWith(f.prefix));
       if (fam && fam.proof.test(h.body)) continue;
-      if (IDENTITY.test(h.body) && unscopedCalls(h.body).length === 0) continue;
+      // ⚠️ Handing the caller on counts only when it is handed to a function that is known to
+      // check it. "Some server function got the user" was the old rule, and it waved through
+      // ~20 handlers whose function only scoped to the workspace (§435).
+      const bare = unscopedCalls(h.body);
+      if (IDENTITY.test(h.body) && bare.length === 0 && gatedCallsOf(h).length > 0) continue;
       const why = IDENTITY.test(h.body)
-        ? `calls ${unscopedCalls(h.body).join(", ")} without the caller`
+        ? bare.length > 0
+          ? `calls ${bare.join(", ")} without the caller`
+          : "hands the caller on, but to nothing on GATED_CALLEES"
         : SCOPE.test(h.body)
           ? "scoped to a workspace but never gated"
           : "no identity, no authority";
       unaccounted.push(`${h.key}  — ${why}`);
     }
     expect(unaccounted, `handlers with no gate and no verdict:\n${unaccounted.join("\n")}`).toEqual([]);
+  });
+
+  it("every GATED_CALLEES entry really asserts authority in its own source", () => {
+    const names = new Set(Object.keys(GATED_CALLEES).map(calleeName));
+    const lying: string[] = [];
+    for (const [key, { file, why }] of Object.entries(GATED_CALLEES)) {
+      expect(why.length, `${key}: "${why}" is too short to be an argument`).toBeGreaterThan(40);
+      const src = functionSource(file, calleeName(key));
+      if (!src) {
+        lying.push(`${key} — no function ${calleeName(key)} in ${file}`);
+        continue;
+      }
+      // The declaration line is left out, so a function can't vouch for itself by its own name.
+      const body = src.slice(src.indexOf("\n") + 1);
+      if (AUTHORITY.test(body) || ROLE_ON_DB_USER.test(body)) continue;
+      const chained = [...names].some((n) => n !== calleeName(key) && new RegExp(`\\b${n}\\s*\\(`).test(body));
+      if (chained) continue;
+      lying.push(`${key} — ${file} asserts nothing and calls no other listed function`);
+    }
+    expect(lying, `GATED_CALLEES entries that do not gate:\n${lying.join("\n")}`).toEqual([]);
+  });
+
+  it("every GATED_CALLEES entry is still called by a handler, or links a chain", () => {
+    const hs2 = allHandlers();
+    const used = new Set(hs2.flatMap((h) => gatedCallsOf(h)));
+    const chained = new Set<string>();
+    for (const [key, { file }] of Object.entries(GATED_CALLEES)) {
+      const body = functionSource(file, calleeName(key)) ?? "";
+      for (const n of Object.keys(GATED_CALLEES)) {
+        if (n !== key && new RegExp(`\\b${calleeName(n)}\\s*\\(`).test(body)) chained.add(n);
+      }
+    }
+    const stale = Object.keys(GATED_CALLEES).filter((k) => !used.has(k) && !chained.has(k));
+    expect(stale, `GATED_CALLEES entries nothing reaches any more:\n${stale.join("\n")}`).toEqual([]);
   });
 
   it("every public family is one middleware really treats as public", () => {

@@ -13,6 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { documentVisibleWhere, type DocsViewer } from "@/lib/document-access";
 import { bytesForPrisma } from "@/lib/prisma-bytes";
 import { enableDocumentShare } from "@/server/documents";
+import { isHostOrSubdomain } from "@/lib/linear-text";
 
 export interface WikiDocumentDTO {
   id: string;
@@ -47,7 +48,7 @@ function hostOf(url: string): string | null {
 function deriveLinkKind(url: string): WikiDocumentKind {
   try {
     const u = new URL(url);
-    if (u.host.toLowerCase().endsWith("gitwork.co.uk") && u.pathname.includes("/docs/")) {
+    if (isHostOrSubdomain(u.hostname, "gitwork.co.uk") && u.pathname.includes("/docs/")) {
       return "FOUNDRY";
     }
   } catch {
