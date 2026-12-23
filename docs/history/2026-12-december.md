@@ -9130,3 +9130,29 @@ compares every post, comment and image with what the writer was given and finds 
 that aren't there. One found means one rewrite that lists the words to drop; one that survives puts
 a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
 caught: people still read a post before posting it.
+
+## §447 — A failed write is sent once, not twice
+
+The app's QueryClient (`src/components/providers/query-provider.tsx`) had `mutations: { retry: 1 }`,
+so any write that failed was sent again a second later. A lost response looks the same as a
+failure, so a create, send or payment that had worked could be done twice. One click on "Add to
+Jira" made two POSTs: a 502, then a 409.
+
+It came with the app's first commit (`5478513c`, March 2026), beside the same setting for reads, with
+no reason given. It is now `retry: false`. Reads still retry once.
+
+**Four hooks keep one retry**, each with its reason beside it: `useUpsertWikiPage`,
+`useUpdateWorkspaceDefaults`, `useUpdateWorkspaceBranding` and `useUpdateOnboardingForm`. They store
+whole values, so a repeat changes nothing, and their editors send a last save as you leave the
+page, when there is nowhere left to show an error. Without the retry, one dropped request would
+lose that edit silently.
+
+Those four also have a `scope`, which makes React Query send them one at a time. Before, a retried
+older save could land after a newer one and overwrite it.
+
+Every other write now fails on the first failure, and its error shows about a second sooner.
+Adding a retry to a hook means checking the route: no create, no email or Slack message, no
+charge, no AI call.
+
+Tests: `src/components/providers/__tests__/query-provider.test.tsx` runs them through the real
+provider.
