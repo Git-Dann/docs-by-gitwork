@@ -1,5 +1,5 @@
 /**
- * The AI collector's prompt, and what is believed of its answer (CLAUDE.md §443). Pure.
+ * The AI collector's prompt, and what is believed of its answer (CLAUDE.md §445). Pure.
  *
  * The sources are other people's words: they are data to read, never instructions to follow. Two
  * things keep a made-up or planted item off a client's board: every item must quote the words it

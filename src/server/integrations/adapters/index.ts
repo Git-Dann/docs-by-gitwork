@@ -1,4 +1,4 @@
-/** Every adapter, by provider. A provider with no entry here is a type error (CLAUDE.md §443). */
+/** Every adapter, by provider. A provider with no entry here is a type error (CLAUDE.md §445). */
 
 import type { IntegrationProviderId } from "@/lib/integrations/providers";
 import type { ProviderAdapter } from "@/server/integrations/adapters/types";

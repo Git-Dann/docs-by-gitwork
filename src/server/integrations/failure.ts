@@ -1,4 +1,4 @@
-/** An integration route's error, in words (CLAUDE.md §443). */
+/** An integration route's error, in words (CLAUDE.md §445). */
 
 import { apiError, fromError } from "@/lib/api-response";
 import { JiraApiError } from "@/server/integrations/jira/api";

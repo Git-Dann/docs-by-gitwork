@@ -1,8 +1,8 @@
 /**
- * Where the app itself is served (CLAUDE.md §443).
+ * Where the app itself is served (CLAUDE.md §445).
  *
  * ⚠️ Never build a redirect from `req.url` here. Behind the proxy that is the container's own
- * address, so from §193 until §443 every finished Atlassian approval sent the client to
+ * address, so from §193 until §445 every finished Atlassian approval sent the client to
  * https://0.0.0.0:3000/connect/…, and no Jira could be connected. A test pins this.
  */
 export function appBase(): string {

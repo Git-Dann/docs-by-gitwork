@@ -92,6 +92,8 @@ export type SideIds = {
   reminder: string;
   myWorkList: string;
   myWorkItem: string;
+  socialPost: string;
+  socialPhoto: string;
   /** A commitment suggestion that "Make it a to-do" turns into a My work item (§365). */
   commitment: string;
   message: string;
@@ -182,6 +184,8 @@ export function idsFor(side: Side): SideIds {
     reminder: id(side, "reminder"),
     myWorkList: id(side, "my-work-list"),
     myWorkItem: id(side, "my-work-item"),
+    socialPost: id(side, "social-post"),
+    socialPhoto: id(side, "social-photo"),
     commitment: id(side, "commitment"),
     message: id(side, "message"),
     notification: id(side, "notification"),
@@ -395,6 +399,9 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.deskReminder.create({ data: { id: i.reminder, workspaceId: i.workspace, userId: i.user, body: m(side, "reminder") } });
   await db.myWorkList.create({ data: { id: i.myWorkList, workspaceId: i.workspace, userId: i.user, name: m(side, "my-work-list") } });
   await db.myWorkItem.create({ data: { id: i.myWorkItem, workspaceId: i.workspace, userId: i.user, listId: i.myWorkList, title: m(side, "my-work-item"), note: m(side, "my-work-note") } });
+  await db.socialPost.create({ data: { id: i.socialPost, workspaceId: i.workspace, userId: i.user, text: m(side, "social-post"), comment: m(side, "social-comment"), slides: json([{ kind: "say", brand: "house", tone: 0, head: m(side, "social-head"), items: [] }]) } });
+  await db.socialProfile.create({ data: { workspaceId: i.workspace, userId: i.user, facts: m(side, "social-facts") } });
+  await db.socialPhoto.create({ data: { id: i.socialPhoto, workspaceId: i.workspace, userId: i.user, name: m(side, "social-photo"), mime: "image/png", data: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) } });
   await db.commitment.create({ data: { id: i.commitment, workspaceId: i.workspace, userId: i.user, title: m(side, "commitment"), state: "suggested", source: "gmail" } });
   await db.teamMessage.create({ data: { id: i.message, workspaceId: i.workspace, authorId: i.user, subject: m(side, "team-message"), body: m(side, "team-message-body") } });
   await db.notification.create({ data: { id: i.notification, workspaceId: i.workspace, userId: i.user, event: "iso", title: m(side, "notification"), groupKey: `iso-${side}` } });
@@ -415,7 +422,7 @@ export async function seedSide(db: PrismaClient, side: Side) {
       connectExpiresAt: new Date(now.getTime() + 86_400_000),
     },
   });
-  // An item from it waiting for a person (§443).
+  // An item from it waiting for a person (§445).
   await db.integrationReview.create({
     data: { id: i.integrationReview, connectionId: i.integrationConnection, externalId: "iso-1", title: m(side, "integration-review"), reason: "Not on the board yet", fields: { title: m(side, "integration-review") }, candidates: [] },
   });

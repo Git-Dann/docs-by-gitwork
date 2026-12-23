@@ -1,4 +1,4 @@
-/** Trello: a board's cards, with a key and token (CLAUDE.md §443). A card's list is its status. */
+/** Trello: a board's cards, with a key and token (CLAUDE.md §445). A card's list is its status. */
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { apiJson } from "@/server/integrations/adapters/http";

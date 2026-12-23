@@ -1,5 +1,5 @@
 /**
- * What a provider has to do to feed a client's board (CLAUDE.md §443). An adapter only reads its
+ * What a provider has to do to feed a client's board (CLAUDE.md §445). An adapter only reads its
  * tool and hands back plain items; matching, merging, writing and pacing are the engine's
  * (src/server/integrations/engine.ts), so every tool behaves the same.
  */

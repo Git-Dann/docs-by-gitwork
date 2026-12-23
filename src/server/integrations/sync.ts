@@ -1,5 +1,5 @@
 /**
- * Which connections sync, and when (CLAUDE.md §193, §443). The cron calls `runDueSyncs` every five
+ * Which connections sync, and when (CLAUDE.md §193, §445). The cron calls `runDueSyncs` every five
  * minutes; "Sync now" and a just-completed connect link call `runConnectionSync` directly.
  */
 

@@ -1,5 +1,5 @@
 /**
- * The client pasted their key on their connect link (CLAUDE.md §443). It is tried against the tool
+ * The client pasted their key on their connect link (CLAUDE.md §445). It is tried against the tool
  * first and kept, encrypted, only if it works. It is never sent back.
  */
 import { NextRequest } from "next/server";

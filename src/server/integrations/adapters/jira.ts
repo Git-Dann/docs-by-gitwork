@@ -1,4 +1,4 @@
-/** Jira as an adapter (CLAUDE.md §193, §443): its own OAuth and REST client, mapped to plain items. */
+/** Jira as an adapter (CLAUDE.md §193, §445): its own OAuth and REST client, mapped to plain items. */
 
 import { jiraIssueFields, jiraIssueMeta, jiraParentId, parseJiraConfig, type JiraIssue } from "@/lib/integrations/jira-map";
 import { moment, prop, type ExternalItem } from "@/lib/integrations/item";

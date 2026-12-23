@@ -1,5 +1,5 @@
 /**
- * What a sync wouldn't decide on its own (CLAUDE.md §443): items that look like a card already on
+ * What a sync wouldn't decide on its own (CLAUDE.md §445): items that look like a card already on
  * the board, and everything the AI collected. A person links each to a card, makes a new one, or
  * skips it. Skipping is remembered, so the next sync doesn't ask again.
  */

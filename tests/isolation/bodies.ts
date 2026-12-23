@@ -58,7 +58,7 @@ export const BODIES: Record<string, Make> = {
 
   // ── Clients, CRM, the client page ─────────────────────────────────────────
   "PATCH /api/clients/[slug]": () => json({ name: TITLE }),
-  // Integrations (§443)
+  // Integrations (§445)
   "POST /api/clients/[slug]/integrations": () => json({ provider: "LINEAR" }),
   "POST /api/clients/[slug]/integrations/[id]/reviews": (_attacker, victim) => json({ decisions: [{ id: victim.integrationReview, action: "create" }] }),
   "POST /api/integration-connect/[token]/credentials": () => json({ fields: { apiKey: "iso-key" } }),
@@ -122,6 +122,7 @@ export const BODIES: Record<string, Make> = {
   // ── My work, Needs you's actions, the Desk ────────────────────────────────
   "PATCH /api/my-work/items/[id]": () => json({ title: TITLE, status: "DONE" }),
   "PATCH /api/my-work/lists/[id]": () => json({ name: TITLE }),
+  "PATCH /api/social/posts/[id]": () => json({ text: TITLE }),
   "PATCH /api/desk/reminders/[id]": () => json({ done: true }),
   "POST /api/backstage/expenses/[id]/review": () => json({ status: "APPROVED", note: TITLE }),
   "POST /api/backstage/expenses/[id]/receipt": () => png(),

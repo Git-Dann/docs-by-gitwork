@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Items waiting for a person (CLAUDE.md §443): each is linked to a card already on the board, made
+ * Items waiting for a person (CLAUDE.md §445): each is linked to a card already on the board, made
  * into a new one, or skipped. The suggestion is filled in, and nothing happens until Save.
  */
 

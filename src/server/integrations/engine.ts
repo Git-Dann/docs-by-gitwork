@@ -1,5 +1,5 @@
 /**
- * The one sync engine behind every integration (CLAUDE.md §193, §443). An adapter hands it plain
+ * The one sync engine behind every integration (CLAUDE.md §193, §445). An adapter hands it plain
  * items; for each one it decides:
  *
  *   - linked already        → the three-way compare (src/lib/integrations/three-way.ts): a field
@@ -42,7 +42,7 @@ const TASK_FIELDS = { id: true, title: true, description: true, status: true, pr
 
 export type SyncOutcome = { status: "synced"; stats: IntegrationSyncStats } | { status: "busy" } | { status: "skipped"; reason: string };
 
-/** Every count, where a stored run from before §443 may lack some. */
+/** Every count, where a stored run from before §445 may lack some. */
 type RunStats = Required<IntegrationSyncStats>;
 
 export function emptyStats(): RunStats {

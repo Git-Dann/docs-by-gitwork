@@ -1,4 +1,4 @@
-/** GitHub: a repository's issues, with a fine-grained token (CLAUDE.md §443). Pull requests are left out. */
+/** GitHub: a repository's issues, with a fine-grained token (CLAUDE.md §445). Pull requests are left out. */
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { apiJson } from "@/server/integrations/adapters/http";

@@ -1,5 +1,5 @@
 /**
- * The sync engine (CLAUDE.md §193, §443) on an in-memory database: what it may write to a client's
+ * The sync engine (CLAUDE.md §193, §445) on an in-memory database: what it may write to a client's
  * board, and what it must leave alone.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

@@ -1,5 +1,5 @@
 /**
- * Is this incoming item already a card on the board? (CLAUDE.md §443). Pure.
+ * Is this incoming item already a card on the board? (CLAUDE.md §445). Pure.
  *
  * The comparison is the importer's (src/lib/forge-import/match.ts), whose rules were checked by
  * hand on real pairs. Only one exact title is ever acted on without a person: two cards with the

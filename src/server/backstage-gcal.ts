@@ -72,8 +72,17 @@ export async function getTeamCalendarEvents(
   year: number,
   month: number,
 ): Promise<TeamCalendarEvent[]> {
+  return getCalendarEventsBetween(user, userIds, monthGridRange(year, month));
+}
+
+/** The same, over any window. `onUnread` hears about a member whose calendar couldn't be read. */
+export async function getCalendarEventsBetween(
+  user: EffectiveUser,
+  userIds: string[],
+  { from, to }: { from: Date; to: Date },
+  onUnread?: (userId: string) => void,
+): Promise<TeamCalendarEvent[]> {
   if (userIds.length === 0) return [];
-  const { from, to } = monthGridRange(year, month);
 
   const gitwork = await isGitworkWorkspace(user.workspaceId);
   const members = await prisma.workspaceMember.findMany({
@@ -152,6 +161,7 @@ export async function getTeamCalendarEvents(
         return out;
       } catch {
         // Token revoked/expired or API error — skip this member rather than failing the whole grid.
+        onUnread?.(m.user.id);
         return [];
       }
     }),

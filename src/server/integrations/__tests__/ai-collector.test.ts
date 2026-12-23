@@ -1,4 +1,4 @@
-/** The AI collector end to end, with the web and the model faked (CLAUDE.md §443). */
+/** The AI collector end to end, with the web and the model faked (CLAUDE.md §445). */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { FetchContext } from "@/server/integrations/adapters/types";
 

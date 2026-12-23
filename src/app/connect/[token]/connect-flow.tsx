@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The client's side of connecting one of their tools (CLAUDE.md §193, §443): sign in (approve on
+ * The client's side of connecting one of their tools (CLAUDE.md §193, §445): sign in (approve on
  * the tool's own screen, or paste a key), pick what to share, done. Written for someone who has
  * never heard of Foundry.
  */

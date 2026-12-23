@@ -77,7 +77,7 @@ export async function accessTokenFor(connectionId: string, opts: { force?: boole
   }
 }
 
-// ── Pasted keys (§443) ──────────────────────────────────────────────────────────────────────────
+// ── Pasted keys (§445) ──────────────────────────────────────────────────────────────────────────
 
 /** The fields a person pasted, encrypted together. Never returned to a browser. */
 export function sealSecrets(fields: Record<string, string>): string {

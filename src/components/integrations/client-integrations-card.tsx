@@ -2,7 +2,7 @@
 
 /**
  * The Integrations card, on the Portal client page and in Edit client (CLAUDE.md §193, §394,
- * §443): the client's tools feeding this board. Admin+ only; the API enforces it. Beside Projects
+ * §445): the client's tools feeding this board. Admin+ only; the API enforces it. Beside Projects
  * it FILLS the row height Projects sets and scrolls inside, so it can never grow the row (§129.1,
  * §193.1); on its own or on a phone it stops at 420px and scrolls too. A tool shows by its own logo and what it is connected to; nothing here is written
  * for one tool.

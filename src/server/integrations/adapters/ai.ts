@@ -1,5 +1,5 @@
 /**
- * The AI collector (CLAUDE.md §443): goes to the links it was given, reads them with any pasted
+ * The AI collector (CLAUDE.md §445): goes to the links it was given, reads them with any pasted
  * text, and comes back with the work they describe. Links go through Dispatch's reader (SSRF
  * guard, public pages only, PDFs and Office files included). The model never chooses where to go.
  * Reading the same sources again costs nothing: the answer is cached against their content.

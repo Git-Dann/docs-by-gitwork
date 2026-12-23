@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Add an integration (CLAUDE.md §443): pick a tool, then either get the link the client opens to
+ * Add an integration (CLAUDE.md §445): pick a tool, then either get the link the client opens to
  * connect it, or, for the AI collector, say what to read.
  */
 

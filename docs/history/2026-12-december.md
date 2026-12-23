@@ -9024,7 +9024,62 @@ The app clears the Safari view's cookies when someone signs out of it.
 
 New table, additive only. Spent codes are swept with the reset links (`privacy-retention`).
 
-## §443 — Integrations: any tool, matched to the board, and an AI that reads links
+---
+
+## §443 — The phone sends its own transcript, and gets a home screen's worth of the day
+
+Foundry OS now transcribes on the phone, so a recording no longer has to wait for the server's
+worker (still held for its capacity benchmark). Two additive routes under `/api/os/v1`, no schema
+change.
+
+- **`POST uploads/{id}/transcript`** (`submitPhoneTranscript`, `src/server/os/worker.ts`) takes the
+  same body as the worker's route and shares its write and analysis (`storeTranscript`). It is a
+  compare-and-set from QUEUED or FAILED, so the worker and the phone can't both win: a claimed or
+  finished upload is a 409 and stays as it is. FAILED is allowed on purpose: the phone's copy
+  rescues a recording the worker gave up on, and the old `summaryError` is cleared.
+- **No words is a 422, not NO_TRANSCRIPT.** The phone's model is English only, so silence from it
+  may just be another language. The worker decides.
+- **`GET today`** (`src/server/os/today.ts`): the caller's own events, dated tasks
+  (`listMyDueTasks`, the `getTaskAttention` scope) and open action items from their recordings.
+  A calendar that is connected but couldn't be read says `unavailable`, never an empty day.
+- `getCalendarEventsBetween` came out of `getTeamCalendarEvents`, which now calls it with the
+  month grid. The team calendar is unchanged.
+- Tests: `phone-transcript.test.ts`, `today.test.ts`.
+
+## §444 — Social: a LinkedIn planner for each person, with images and carousels
+
+`/app/social`, a card in HQ's header and in ⌘K. Everyone inside the business has their own planner;
+Admins can open a colleague's and write for them. **Foundry never posts anything**: it hands over
+the words and the images, and the person posts.
+
+- **Write**: pick a topic, how many, and one image or a carousel. Each post is its own light call
+  (`writePost`, `src/server/social-writer.ts`), so the first shows while the rest are being written
+  and one failure doesn't lose the others. Needs `ai.generate`, and counts towards the AI budget
+  under the new `SOCIAL` module.
+- **What the writer may say** is only what is on the person's profile ("Voice and facts"), plus the
+  business's own topics. It never reads My work, meetings or client facts, because a post is public.
+  `cleanPost` (`src/lib/social/clean.ts`) then checks the reply: a price is always "from", dashes go,
+  and an unknown picture or brand falls back to a safe one.
+- **Drafts** stay in the browser (`src/lib/social/drafts.ts`, 30 at most) until "Save to planner".
+- **Images are never stored.** A post keeps a few words per page (about 1KB), and the browser draws
+  1200×1500 PNGs from them (`src/components/social/draw.ts`), in Gitwork's or a client's own brand
+  colours, typeface and logo. Only photos someone uploads are kept (`SocialPhoto`, shrunk first).
+- **One image or a carousel**: the switch keeps the first page and builds the rest from the post's
+  own points (`carouselFrom`). LinkedIn takes a carousel as a PDF, so that is what "Carousel"
+  downloads; the pages also come as separate PNGs.
+- **Getting it out**: Copy post, Copy image, and Open in LinkedIn, which copies or downloads the
+  image and opens LinkedIn with the post already typed in. On a phone it uses the share sheet.
+  Safari only allows a copy inside the click, so the image is drawn before anyone asks for it.
+
+⚠️ This repo is public. The built-in facts and photos are only what gitwork.co.uk already shows;
+people's own facts and unposted drafts belong in the database.
+
+⚠️ LinkedIn's `?shareActive=true&text=` address is not documented. It worked when checked on
+23 December 2026. If it stops, the post is still on the clipboard.
+
+New tables, additive only: `SocialPost`, `SocialProfile`, `SocialPhoto`, and `AiModule.SOCIAL`.
+
+## §445 — Integrations: any tool, matched to the board, and an AI that reads links
 
 The Integrations card had one button, "Connect Jira". It now says **Add**, names no tool, and
 opens a picker. Everything behind it became one sync engine with an adapter per tool, so the next

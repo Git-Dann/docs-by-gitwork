@@ -1,5 +1,5 @@
 /**
- * The connect link's last step (CLAUDE.md §193, §443). GET lists what the signed-in account can
+ * The connect link's last step (CLAUDE.md §193, §445). GET lists what the signed-in account can
  * see (projects, teams, boards…); POST { groupId, scopeId } connects one and starts the first sync.
  */
 import { NextRequest, after } from "next/server";

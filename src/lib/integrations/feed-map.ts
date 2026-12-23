@@ -1,5 +1,5 @@
 /**
- * Reading work items out of JSON or CSV nobody designed for us (CLAUDE.md §443). Pure.
+ * Reading work items out of JSON or CSV nobody designed for us (CLAUDE.md §445). Pure.
  *
  * The list is the biggest array of objects in the document, and each field is found by the names
  * real exports use. A row with no title is skipped; no id means the title stands in for one.

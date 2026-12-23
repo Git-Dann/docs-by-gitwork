@@ -1,7 +1,7 @@
 /**
  * Switch off one of a client's integrations (CLAUDE.md §193). Its cards stay, still linked, so
  * connecting again picks up where it left off. With ?remove=1 the connection goes altogether
- * (§443); its cards stay on the board, no longer linked.
+ * (§445); its cards stay on the board, no longer linked.
  */
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";

@@ -1,5 +1,5 @@
 /**
- * JSON over HTTPS to a tool's own API (CLAUDE.md §443): a timeout, a wait when it asks us to slow
+ * JSON over HTTPS to a tool's own API (CLAUDE.md §445): a timeout, a wait when it asks us to slow
  * down, and errors in words. The host is always one this code names, never one a person typed
  * (that is the feed adapter's job, behind the SSRF guard). Keys go in headers, never in an
  * address, and never into an error message.

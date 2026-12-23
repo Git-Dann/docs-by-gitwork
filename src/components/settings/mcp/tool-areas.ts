@@ -28,7 +28,7 @@ export const TOOL_AREAS: ToolArea[] = [
     label: "People and HR",
     match: /^(?!.*staffing_alerts).*(staff|employment|hr_overview|supplier|public_profile|developer_details)/,
   },
-  // §443: a client's own tools, feeding their board.
+  // §445: a client's own tools, feeding their board.
   { id: "integrations", label: "Integrations", match: /integration|collect_work_items/ },
   // "draft_task_with_dispatch" and "list_dispatch_conversations" are Dispatch's, so Tasks and Care skip "dispatch" (§345).
   { id: "dispatch", label: "Dispatch", match: /dispatch/ },

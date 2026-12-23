@@ -1,5 +1,5 @@
 /**
- * MCP tools for a client's integrations (§443): what's connected, syncing, adding one, the AI
+ * MCP tools for a client's integrations (§445): what's connected, syncing, adding one, the AI
  * collector, and the items waiting for a person. Through these, Dispatch does the same for an
  * Admin (tools-foundry.ts): "go through this doc and bring back the work for Acme" becomes a
  * Confirm card, then collect_work_items.

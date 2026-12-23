@@ -1,4 +1,4 @@
-/** ClickUp: a list's tasks, with a personal API token (CLAUDE.md §443). */
+/** ClickUp: a list's tasks, with a personal API token (CLAUDE.md §445). */
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { apiJson } from "@/server/integrations/adapters/http";

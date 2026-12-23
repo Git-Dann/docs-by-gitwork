@@ -1,5 +1,5 @@
 /**
- * Every tool a client's board can be fed from (CLAUDE.md §443). One entry per provider: what it
+ * Every tool a client's board can be fed from (CLAUDE.md §445). One entry per provider: what it
  * is called, what it asks for, and the words the connect page and the Portal card use. Client-safe
  * and pure: the code that talks to each tool is its adapter (src/server/integrations/adapters/).
  *

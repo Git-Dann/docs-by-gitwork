@@ -1,5 +1,5 @@
 /**
- * One work item from any outside tool, in the shape the sync engine works on (CLAUDE.md §443).
+ * One work item from any outside tool, in the shape the sync engine works on (CLAUDE.md §445).
  * Pure. Every value comes from someone else's system, so the readers here take unknown and cap it.
  */
 

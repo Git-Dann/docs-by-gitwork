@@ -6,10 +6,12 @@
 // Auth: `Authorization: Bearer $OS_WORKER_SECRET`. Unset secret → every worker call is refused.
 
 import { timingSafeEqual } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { readStoredUpload } from "@/server/blob-storage";
 import { summaryRetryDue, SUMMARY_RETRY_MAX } from "@/lib/meeting-summary";
 import { analyseOsMeeting } from "@/server/os/analysis";
+import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { flattenTranscript, mergeSpeakers, type SpeakerTurn, type WhisperSegment } from "@/server/os/transcript";
@@ -155,18 +157,43 @@ export async function submitTranscript(uploadId: string, body: TranscriptSubmiss
   const upload = await claimed(uploadId, claimToken);
   const meetingId = upload.meetingId;
   if (!meetingId) throw new OsIngestError("Upload has no meeting.", 409);
+  // If it was retaken since `claimed()`, nothing is written and the meeting is left to the new claim (§430).
+  return storeTranscript(meetingId, body, sameClaim(upload), "This claim has been taken again.");
+}
+
+/**
+ * The phone's own transcript (§443). It is taken while the upload waits for the worker, or once
+ * the worker has given up on it. A claimed upload is left to the worker, and a finished one is
+ * never overwritten: both are a 409, which tells the phone to stop offering it.
+ */
+export async function submitPhoneTranscript(actor: OsActor, uploadId: string, body: TranscriptSubmission) {
+  const upload = await prisma.osUpload.findFirst({
+    where: { id: uploadId, userId: actor.userId, workspaceId: actor.workspaceId },
+    select: { id: true, status: true, meetingId: true },
+  });
+  if (!upload) throw new OsIngestError("Unknown upload.", 404);
+  if (!upload.meetingId || (upload.status !== "QUEUED" && upload.status !== "FAILED")) {
+    throw new OsIngestError("This recording isn't waiting for a transcript.", 409);
+  }
+  // An empty one may only mean the phone's English model couldn't follow it: the worker decides.
+  if (!body.segments.some((s) => s.text.trim())) throw new OsIngestError("The transcript has no words in it.", 422);
+  return storeTranscript(upload.meetingId, body, { id: upload.id, status: upload.status }, "This recording has just been claimed.");
+}
+
+/** Writes the transcript only while the upload still matches `expect`, then runs the analysis. */
+async function storeTranscript(meetingId: string, body: TranscriptSubmission, expect: Prisma.OsUploadWhereInput, taken: string) {
   const entries = mergeSpeakers(body.segments, body.turns);
   await prisma.$transaction(async (tx) => {
-    // The upload first, as a compare-and-set on the claim (§430): if it was retaken since
-    // `claimed()`, nothing is written and the meeting is left to the new claim.
-    const done = await tx.osUpload.updateMany({ where: sameClaim(upload), data: { status: "COMPLETED", error: null } });
-    if (done.count !== 1) throw new OsIngestError("This claim has been taken again.", 409);
+    // The upload first, as a compare-and-set.
+    const done = await tx.osUpload.updateMany({ where: expect, data: { status: "COMPLETED", error: null } });
+    if (done.count !== 1) throw new OsIngestError(taken, 409);
     await tx.meeting.update({
       where: { id: meetingId },
       data: {
         transcriptData: entries as unknown as object,
         transcriptText: entries.length ? flattenTranscript(entries) : null,
         status: entries.length ? "TRANSCRIBED" : "NO_TRANSCRIPT",
+        summaryError: null, // a failed upload left its reason here
       },
     });
   });

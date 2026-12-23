@@ -1,5 +1,5 @@
 /**
- * Any JSON or CSV address (CLAUDE.md §443). A person typed this one, so it goes through the same
+ * Any JSON or CSV address (CLAUDE.md §445). A person typed this one, so it goes through the same
  * SSRF guard as Pulse and Dispatch's links: public addresses only, every redirect re-checked, and
  * with a header attached, never to another host.
  */

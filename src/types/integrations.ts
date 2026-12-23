@@ -1,4 +1,4 @@
-/** Integrations (CLAUDE.md §193, §443): what the API hands the Portal card and the connect page. */
+/** Integrations (CLAUDE.md §193, §445): what the API hands the Portal card and the connect page. */
 
 import type { CredentialField, IntegrationProviderId } from "@/lib/integrations/providers";
 import type { MatchCandidate } from "@/lib/integrations/board-match";
@@ -19,7 +19,7 @@ export interface IntegrationSyncStats {
   /** Items that couldn't be read, with the first few reasons. */
   failed: number;
   failures: string[];
-  /** Linked to a card that was already on the board. Absent on runs from before §443, as are the rest. */
+  /** Linked to a card that was already on the board. Absent on runs from before §445, as are the rest. */
   matched?: number;
   /** New questions for a person. */
   toReview?: number;

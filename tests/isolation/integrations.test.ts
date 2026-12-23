@@ -1,5 +1,5 @@
 /**
- * Integrations on a real Postgres (§443): the parts an in-memory stand-in can't prove. Two runs, or
+ * Integrations on a real Postgres (§445): the parts an in-memory stand-in can't prove. Two runs, or
  * a run and a person, must never make the same card twice, and one business's board is never matched
  * to another's.
  */

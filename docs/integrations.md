@@ -1,7 +1,7 @@
 # Integrations
 
 A client's own tools, feeding their Foundry board. Where: a client's page in Portal, **Edit client →
-Integrations → Add**. Admins and Super Admins only. History: §193 and §443.
+Integrations → Add**. Admins and Super Admins only. History: §193 and §445.
 
 ## What can be added
 

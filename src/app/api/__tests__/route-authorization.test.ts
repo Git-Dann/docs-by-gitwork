@@ -620,6 +620,21 @@ const VERDICTS: Record<string, string> = {
   ),
   ...each(
     [
+      "GET social/route.ts",
+      "POST social/posts/route.ts",
+      "PATCH social/posts/[id]/route.ts",
+      "DELETE social/posts/[id]/route.ts",
+      "PUT social/profile/route.ts",
+      "POST social/photos/route.ts",
+      "GET social/photos/[id]/route.ts",
+      "DELETE social/photos/[id]/route.ts",
+      "GET social/brands/[slug]/route.ts",
+      "POST social/generate/route.ts",
+    ],
+    "A person's own Social planner (§444). These DO take another person's id (`for`), and plannerOwner() in social.ts decides it for every one of them: your own, or for an Admin a colleague's in the same business; anyone else gets a 404 and a guest a 403. generate also needs canGenerateAi, and brands only serves clients the caller can see or that planner already uses. src/server/__tests__/social.test.ts holds it.",
+  ),
+  ...each(
+    [
       "GET backstage/commitments/route.ts",
       "POST backstage/commitments/route.ts",
       "PATCH backstage/commitments/[id]/route.ts",

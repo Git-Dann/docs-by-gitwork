@@ -1,4 +1,4 @@
-/** Asana: a project's tasks, with a personal access token (CLAUDE.md §443). A task's section is its status. */
+/** Asana: a project's tasks, with a personal access token (CLAUDE.md §445). A task's section is its status. */
 
 import { asArray, httpUrl, itemFields, moment, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { apiJson } from "@/server/integrations/adapters/http";

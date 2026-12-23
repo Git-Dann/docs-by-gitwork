@@ -1,4 +1,4 @@
-/** Linear: a team's issues, over its GraphQL API with a personal key (CLAUDE.md §443). */
+/** Linear: a team's issues, over its GraphQL API with a personal key (CLAUDE.md §445). */
 
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { apiJson } from "@/server/integrations/adapters/http";

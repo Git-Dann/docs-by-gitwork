@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { integrationCreateSchema, integrationCredentialsSchema, integrationDecisionsSchema, integrationScopeSchema } from "@/server/validators";
 import { PROVIDERS } from "@/lib/integrations/providers";
 
-describe("integration request validation (CLAUDE.md §193, §443)", () => {
+describe("integration request validation (CLAUDE.md §193, §445)", () => {
   it("takes every provider there is, and no other", () => {
     for (const p of PROVIDERS) expect(integrationCreateSchema.safeParse({ provider: p.id }).success, p.id).toBe(true);
     for (const bad of [{ provider: "MONDAY" }, {}, { provider: "LINEAR", clientId: "x" }, { provider: "LINEAR", links: ["https://a.test"] }]) expect(integrationCreateSchema.safeParse(bad).success).toBe(false);

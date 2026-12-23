@@ -1,6 +1,6 @@
 /**
  * Integration connections: made by an Admin, completed by the client through a connect link
- * (docs/jira-sync-plan.md, CLAUDE.md §193, §443).
+ * (docs/jira-sync-plan.md, CLAUDE.md §193, §445).
  *
  *   admin: Add → a tool     → a PENDING connection + a link /connect/<token> (14 days)
  *   client: opens the link  → approves on the tool's own screen (OAuth), or pastes a key

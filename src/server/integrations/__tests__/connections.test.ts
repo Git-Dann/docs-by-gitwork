@@ -1,5 +1,5 @@
 /**
- * Connecting a tool, from Add to live (CLAUDE.md §193, §443), on an in-memory database: what a
+ * Connecting a tool, from Add to live (CLAUDE.md §193, §445), on an in-memory database: what a
  * link can and can't do, and what is kept.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -216,7 +216,7 @@ describe("Atlassian's round trip", () => {
   const req = (path: string, cookie?: string) => new NextRequest(`${INTERNAL}${path}`, cookie ? { headers: { cookie: `foundry_connect=${cookie}` } } : undefined);
   const go = (token: string) => start(req(`/api/integration-connect/${token}/start`), { params: Promise.resolve({ token }) });
 
-  it("always comes back to the site, never the container's own address (it did, from §193 to §443)", async () => {
+  it("always comes back to the site, never the container's own address (it did, from §193 to §445)", async () => {
     const token = tokenOf((await createConnectLink({ ...who, provider: "JIRA" })).connectUrl);
     const out = await go(token);
     const to = new URL(out.headers.get("location")!);

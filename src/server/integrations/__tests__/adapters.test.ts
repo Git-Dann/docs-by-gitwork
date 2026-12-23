@@ -1,5 +1,5 @@
 /**
- * Each tool's adapter (CLAUDE.md §443) against replies shaped like the real API's: what is asked
+ * Each tool's adapter (CLAUDE.md §445) against replies shaped like the real API's: what is asked
  * for, how pages are followed, and what each item becomes. No key ever travels in an address.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";

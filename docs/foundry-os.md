@@ -41,6 +41,8 @@ Contract: `docs/api/foundry-os-ingest-v1.openapi.yaml` in the Android repo. Hand
 | `PUT uploads/{id}/segments/{i}` | One WAV segment. Body SHA-256 must equal `X-Content-SHA256` and the manifest (422 otherwise). 201 stored, 200 already held. Over 50 MB → 413 before the body is read |
 | `POST uploads/{id}/complete` | 409 until every segment is held, then creates the meeting. Idempotent (202, same `jobId`) |
 | `GET jobs/{id}` | `queued` (retry in 5 min), `processing`, `completed` with the result, or `failed` |
+| `POST uploads/{id}/transcript` | A transcript the phone made itself (§443), in the worker's shape. Taken while the upload is QUEUED or FAILED, then analysed as usual. 409 once it is claimed or done, 422 with no words |
+| `GET today` | The phone's home screen (§443): the caller's own calendar (yesterday to the day after tomorrow, for the phone to cut in its own timezone), dated tasks, and open action items from their recordings |
 
 - **Private by default.** The meeting is `source: FOUNDRY_OS`, owned by the recorder, with no
   client, so Portal (which lists a client's meetings) never shows it.

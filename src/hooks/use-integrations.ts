@@ -1,6 +1,6 @@
 "use client";
 
-/** A client's integrations (CLAUDE.md §193, §443). */
+/** A client's integrations (CLAUDE.md §193, §445). */
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {

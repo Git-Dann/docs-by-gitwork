@@ -1,5 +1,5 @@
 /**
- * A client's integrations (CLAUDE.md §193, §443). GET lists them and what can be added. POST makes
+ * A client's integrations (CLAUDE.md §193, §445). GET lists them and what can be added. POST makes
  * (or refreshes) the client's connect link for a tool, or sets up the AI collector. Admin+ with
  * access to the client.
  */

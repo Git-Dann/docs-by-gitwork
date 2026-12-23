@@ -1,4 +1,4 @@
-/** The integration tools (§443): who may use them, on whose client, and that no key goes through. */
+/** The integration tools (§445): who may use them, on whose client, and that no key goes through. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 

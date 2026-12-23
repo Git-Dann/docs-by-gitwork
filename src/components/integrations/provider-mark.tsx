@@ -1,6 +1,6 @@
 "use client";
 
-/** A tool's own logo on the neutral tile, or an outline icon for the two that aren't a tool (§443). */
+/** A tool's own logo on the neutral tile, or an outline icon for the two that aren't a tool (§445). */
 
 import { RssIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import { PlatformMark } from "@/lib/platform-icons";

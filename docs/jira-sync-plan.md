@@ -1,6 +1,6 @@
 # Jira two-way sync: design plan
 
-> **Status (Dec 2026, §443).** Phase 1 is live, on the shared engine every tool now uses: see
+> **Status (Dec 2026, §445).** Phase 1 is live, on the shared engine every tool now uses: see
 > [`integrations.md`](integrations.md). Writing back to Jira (phase 2) is not built.
 
 > Status: **phase 1 built** (2 Dec 2026, CLAUDE.md §193): the Atlassian app, connect link and live
