@@ -337,7 +337,7 @@ Anything else gets an entry point, not a namespace:
 | Styling | Tailwind CSS v4 (CSS-first, no tailwind.config.js) |
 | Database | Self-hosted **PostgreSQL** (Docker container, pgvector) · Prisma ORM. *Was Neon — migrated July 2026, §23; Neon kept for rollback* |
 | AI | Anthropic SDK (`@anthropic-ai/sdk`) + OpenAI-compatible SDK for multi-provider |
-| Data fetching | TanStack React Query v5 — hooks in `src/hooks/` |
+| Data fetching | TanStack React Query v5 — hooks in `src/hooks/`. Failed reads retry once, failed writes never do unless the hook says why (§463) |
 | Validation | Zod — all schemas in `src/server/validators.ts` |
 | Drag & drop | @dnd-kit/core + @dnd-kit/sortable |
 | PDF | pdf-lib |
@@ -1232,6 +1232,7 @@ be resolved by reading. Do not renumber either one.
 - **§445** — Integrations: any tool, matched to the board, and an AI that reads links
 - **§446** — Social: a post that names someone not in the facts is rewritten, then flagged
 - **§447** — Jira is two-way: a change made in Foundry is made in Jira
+- **§463** — A failed write is sent once, not twice
 - **§448** — Integrations: releases, timelines and epics come across, and any platform can be linked
 
 - **§449** — Recordings: your phone's voice notes on the web, and filing one under a client

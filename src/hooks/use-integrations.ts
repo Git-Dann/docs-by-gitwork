@@ -72,8 +72,6 @@ export function useAddCardToTool(taskId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (connectionId: string) => addCardToTool(taskId, connectionId),
-    // Never by itself: the app retries a failed save once, and here that could be a second issue.
-    retry: false,
     onSettled: () => void qc.invalidateQueries({ queryKey: ["tasks"] }),
   });
 }
