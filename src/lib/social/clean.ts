@@ -11,7 +11,7 @@ export const MAX_TEXT = 3000;
 /** House style: no em or en dashes. Leading arrows and line breaks are kept. */
 export function noDashes(v: unknown): string {
   return String(v ?? "")
-    .replace(/[ \t]*[—–][ \t]*/g, ", ")
+    .replace(/[ \t]{0,4}[—–][ \t]{0,4}/g, ", ")
     .trim();
 }
 
@@ -42,7 +42,7 @@ function cleanArt(raw: unknown, o: CleanOptions): SocialArt {
   const kind: SceneKind = isSceneKind(a.kind) && o.covers.includes(a.kind) ? a.kind : "say";
   const price = o.price ?? ((s: string) => s);
   const items = (Array.isArray(a.items) ? a.items : [])
-    .map((s) => (kind === "code" ? String(s).replace(/[—–]/g, "-").replace(/\s+$/, "") : price(noDashes(s))))
+    .map((s) => (kind === "code" ? String(s).replace(/[—–]/g, "-").trimEnd() : price(noDashes(s))))
     .filter(Boolean)
     .slice(0, MAX_ITEMS)
     .map((s) => s.slice(0, 120));

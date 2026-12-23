@@ -28,7 +28,8 @@ import { ProfileDialog } from "./profile-dialog";
 import { SocialCalendar, type CalendarPost } from "./social-calendar";
 import { WritePanel, type WriteAsk } from "./write-panel";
 
-const CARDS = "grid gap-4 sm:grid-cols-2 lg:grid-cols-3";
+// Three across only from xl: at lg the sidebar leaves too little for a card's two buttons.
+const CARDS = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
 
 const fieldsOf = ({ date, about, strength, text, comment, check, carousel, slides }: SocialPostFields): SocialPostFields => ({ date, about, strength, text, comment, check, carousel, slides });
 

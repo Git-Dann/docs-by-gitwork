@@ -280,3 +280,10 @@ describe("draft store", () => {
     }
   });
 });
+
+it("cleans a post full of tabs quickly", () => {
+  const t = performance.now();
+  expect(noDashes("a — b – c")).toBe("a, b, c");
+  noDashes("\t".repeat(60_000));
+  expect(performance.now() - t).toBeLessThan(500);
+});
