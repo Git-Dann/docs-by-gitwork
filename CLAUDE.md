@@ -1224,8 +1224,9 @@ be resolved by reading. Do not renumber either one.
 - **§437** — Production, CI and the engines move to Node 26 together, and the component tests run on it
 - **§438** — The content security policy reports what it would block, and scripts are narrowed to what the app loads
 - **§439** — A task on the wiki Timeline's Gantt opens its card too
-- **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§440** — The public timeline share and RoundUp open a task's card too
+- **§441** — A permission-gated element no longer breaks hydration when the account loads first
+- **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§443** — The Foundry OS phone sends its own transcript, and `GET today` feeds its home screen
 - **§444** — Social: a LinkedIn planner for each person, with images and carousels
 - **§445** — Integrations: any tool, matched to the board, and an AI that reads links
