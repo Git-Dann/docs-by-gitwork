@@ -111,6 +111,9 @@ const PUBLIC_API_PATHS = [
   "/api/public/heartbeat",
   // Second check location for monitors: its own shared-secret check (wiki-monitors/remote.ts).
   "/api/monitor-probe",
+  // Content-Security-Policy violation reports (§438). Browsers send them with no credentials;
+  // the handler stores nothing, reads no workspace data, and limits each address in memory.
+  "/api/csp-report",
   // Public webhook ingest — per-connection token in the URL path is the auth.
   "/api/support/webhook",
   // Inbound GitHub webhook for Pulse monitors — per-monitor HMAC signature is the auth.

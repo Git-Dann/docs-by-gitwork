@@ -8927,3 +8927,24 @@ No tool needed fixing. The workspace gate (§368) was confirmed on every way int
 **For Dan:** the wiki's own `GET .../wiki/costs`, `/comparisons`, `/estimates` and `/insights`
 routes need Manage clients, but the whole-wiki route serves the same sections to anyone who can
 see the client. Whether to tighten the whole-wiki route is a product call.
+
+## §438 — The content security policy reports what it would block, and scripts are narrowed to what the app loads
+
+§435 added a `Content-Security-Policy-Report-Only` header but gave it nowhere to report, so the
+only way to learn what it would block was to open the browser console on each page. Browsers now
+post violations to `/api/csp-report` (`report-uri`, plus the Reporting API's `report-to csp` and a
+`Reporting-Endpoints` header). The route stores nothing and reads no workspace data: each
+violation becomes one log line, `docker logs foundry | grep csp-violation`, holding only the
+directive, the blocked origin (or `inline` / `eval` / `data`) and the page's path, with any
+segment of 20+ characters collapsed to `:id` so a share token never lands in a log. At most 20
+violations are read from one post, and each address gets 30 posts a minute, counted in memory
+(`src/lib/csp-report.ts`). It is in `PUBLIC_API_PATHS`, since browsers send reports with no
+credentials, and has a verdict in the route guard test.
+
+`script-src` is narrowed to what the app's code loads: itself, Next's inline bootstrap, and
+Cloudflare Turnstile (`challenges.cloudflare.com`, for the public scanner and sign-up). `eval` is
+gone; a report will show if anything still needs it. Pictures, frames, fonts, styles and
+connections stay broad: clients' logos, embeds and brand fonts come from hosts the code can't
+list, so those wait for the reports. **To enforce it:** after a week or two of normal use, read
+the log, narrow each directive to the hosts it shows, then rename the header to
+`Content-Security-Policy`.
