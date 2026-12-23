@@ -759,6 +759,34 @@ export async function getTaskAttention(
   };
 }
 
+/**
+ * One person's own open tasks with a date: overdue first, then the next 7 days (§443, the phone's
+ * home screen). Same scope as `getTaskAttention`, in the few fields a list needs.
+ */
+export async function listMyDueTasks(user: EffectiveUser, take = 12) {
+  const now = new Date();
+  const startToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const in7 = new Date(startToday);
+  in7.setUTCDate(in7.getUTCDate() + 7);
+  const mine: Prisma.TaskWhereInput = {
+    ...(await clientScopeWhere(user)),
+    parentId: null,
+    archivedAt: null,
+    status: { not: "DONE" },
+    OR: [{ assignees: { some: { id: user.id } } }, { assigneeId: user.id }],
+  };
+  const [tasks, overdue] = await Promise.all([
+    prisma.task.findMany({
+      where: { ...mine, dueDate: { lt: in7 } },
+      orderBy: { dueDate: "asc" },
+      take,
+      select: { id: true, title: true, dueDate: true, client: { select: { name: true, slug: true } } },
+    }),
+    prisma.task.count({ where: { ...mine, dueDate: { lt: startToday } } }),
+  ]);
+  return { tasks, overdue };
+}
+
 // ─── Write ─────────────────────────────────────────────────────────────────
 
 /** Ensure a feature block exists under the given client + workspace. */
