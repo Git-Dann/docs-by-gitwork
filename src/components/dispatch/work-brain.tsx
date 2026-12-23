@@ -43,10 +43,23 @@ const monthLabel = (value: string) =>
   });
 function Chart({ report: r, mail = false }: { report: Report; mail?: boolean }) {
   const m = r.months;
+  const hasMail = m.some((x) => x.mail !== null);
   const peak = Math.max(1, ...m.map((x) => (mail ? (x.mail ?? 0) : Math.max(x.created, x.done))));
   const max = Math.ceil(peak / 4) * 4;
   const width = 600 / m.length;
   const first = m.findIndex((x) => x.created + x.done > 0);
+  if (mail && !hasMail) {
+    return (
+      <section className={card}>
+        <h2 className="text-base font-semibold">Incoming work email</h2>
+        <p className="my-4 text-sm">Mail counts unavailable</p>
+        <p className={muted}>
+          Received counts appear when the Work Mac and Gmail are connected. No messages or sender
+          details appear here.
+        </p>
+      </section>
+    );
+  }
   const title = mail ? "Incoming work email" : "Recorded task flow";
   return (
     <section className={card}>
@@ -121,6 +134,72 @@ function Chart({ report: r, mail = false }: { report: Report; mail?: boolean }) 
   );
 }
 
+function Comparison({ report: r }: { report: Report }) {
+  const full = r.months.filter(
+    (m) => m.start.endsWith("-01") && m.until.endsWith("-01") && m.until <= r.through,
+  );
+  const a = full[full.length - 2],
+    b = full[full.length - 1];
+  if (!a || !b) return null;
+  const first = r.months.find((m) => m.created + m.done > 0);
+  const observed = !!first && a.start >= first.start;
+  const label = (v: string) =>
+    new Date(v + "T12:00Z").toLocaleDateString("en-GB", {
+      month: "long",
+      year: "numeric",
+      timeZone: "Europe/London",
+    });
+  const metrics = [
+    ["Tasks in", observed ? a.created : null, observed ? b.created : null],
+    ["Tasks done", observed ? a.done : null, observed ? b.done : null],
+    ["Active clients", observed ? a.clients : null, observed ? b.clients : null],
+    ["Email received", a.mail, b.mail],
+  ] as const;
+  return (
+    <section className={card}>
+      <h2 className="font-semibold">What changed</h2>
+      <p className={muted}>
+        {label(b.start)} compared with {label(a.start)} · Full months
+      </p>
+      <dl className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-4">
+        {metrics.map(([name, old, now]) => (
+          <div key={name}>
+            <dt className={muted}>{name}</dt>
+            <dd className="mt-1 text-sm tabular-nums">
+              {old === null || now === null ? (
+                "Unavailable"
+              ) : (
+                <>
+                  <span>
+                    {fmt(old)} → {fmt(now)}
+                  </span>
+                  <span className="mt-1 block font-semibold">
+                    {now === old
+                      ? "No change"
+                      : (now > old ? "+" : "") +
+                        fmt(now - old) +
+                        (old ? " (" + (((now - old) * 100) / old).toFixed(1) + "%)" : "")}
+                  </span>
+                </>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {observed && (
+        <p className="mt-4 border-t border-[var(--border-2)] pt-3 text-sm">
+          {b.created === b.done
+            ? "The team completed as many tasks as came in."
+            : b.created > b.done
+              ? fmt(b.created - b.done) + " more tasks came in than were completed."
+              : fmt(b.done - b.created) + " more tasks were completed than came in."}{" "}
+          Counts exclude subtasks. They measure volume only.
+        </p>
+      )}
+    </section>
+  );
+}
+
 export function Activity({ report: r }: { report: Report }) {
   const sum = (key: "mail" | "created" | "done") =>
     r.months.some((m) => m[key] == null) ? null : r.months.reduce((n, m) => n + (m[key] ?? 0), 0);
@@ -148,13 +227,17 @@ export function Activity({ report: r }: { report: Report }) {
         ))}
       </div>
       <p className={muted}>
-        {r.partial} boards with incomplete history · {r.missing} unavailable. Figures cover recorded
-        work. The first and last months can be partial.
+        Top-level tasks on active boards in Foundry. Completed counts use tasks still marked done.
+        The first and last months can be partial.{" "}
+        {r.partial || r.missing
+          ? r.partial + " incomplete boards · " + r.missing + " unavailable."
+          : ""}
       </p>
       <div className="grid gap-4 xl:grid-cols-2">
         <Chart report={r} />
         <Chart report={r} mail />
       </div>
+      <Comparison report={r} />
       <details className={card}>
         <summary className="cursor-pointer text-sm font-semibold">Monthly figures</summary>
         <div className="max-h-80 overflow-auto">
@@ -281,8 +364,8 @@ function Clients({ data: d }: { data: Directory }) {
       <section className={card}>
         <h2 className="font-semibold">How the figures are built</h2>
         <p className="mt-2 text-sm">
-          The Work Mac groups incoming email counts and task activity by month. Client records are
-          unavailable for this session.
+          Foundry counts tasks by month. The Work Mac supplies email totals when available. Client
+          records are unavailable for this session.
         </p>
       </section>
     );
@@ -419,6 +502,7 @@ export function WorkBrain() {
     };
     document.addEventListener("visibilitychange", hide);
     async function load() {
+      let showFlow = false;
       setData(undefined);
       setReport(undefined);
       setMessage("Checking your Foundry access…");
@@ -426,13 +510,11 @@ export function WorkBrain() {
         const r = await post({ action: "directory" }, ctl.signal);
         if (r.state !== "directory" || ctl.signal.aborted) return;
         setData(r);
-        if (!r.online) {
-          setMessage("The Mac is offline. Showing client activity from Foundry.");
-          return;
-        }
+        showFlow = r.online;
+
         setMessage("Reading the last 12 months…");
         const signal = AbortSignal.any([ctl.signal, AbortSignal.timeout(105000)]);
-        let result = await post({ action: "year" }, signal);
+        let result = await post({ action: r.online ? "year" : "flow" }, signal);
         if (result.state === "waiting") {
           id = result.id;
           if (!id) throw Error();
@@ -445,11 +527,20 @@ export function WorkBrain() {
         signal.throwIfAborted();
         if (result.state !== "ready" || !("year" in result)) throw Error();
         setReport(result.year);
-        setMessage("");
+        setMessage(r.online ? "" : "Work Mac offline · Showing Foundry task activity.");
         id = undefined;
       } catch {
         if (!ctl.signal.aborted) {
           cancel();
+          if (showFlow) {
+            const backup = await post({ action: "flow" }, ctl.signal).catch(() => null);
+            if (ctl.signal.aborted) return;
+            if (backup?.state === "ready" && "year" in backup) {
+              setReport(backup.year);
+              setMessage("Mac figures unavailable · Showing Foundry task activity.");
+              return;
+            }
+          }
           setMessage("Work figures unavailable. Check access or retry shortly.");
         }
       }

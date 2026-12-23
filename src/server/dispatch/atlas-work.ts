@@ -124,3 +124,72 @@ export async function folder(user: EffectiveUser, clientId: string, target: stri
     }),
   };
 }
+
+// Staff-wide business counts only. Never select a task title, a person's identity,
+// a client name or any evidence. Group on UK civil dates, including summer time.
+export async function workFlow(workspaceId: string, now = new Date()) {
+  const fmt = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/London" });
+  const through = fmt.format(now);
+  const end = new Date(Date.parse(through + "T12:00Z") + 86400000).toISOString().slice(0, 10);
+  const first =
+    String(Number(end.slice(0, 4)) - 1) + "-" + (end.slice(5) === "02-29" ? "02-28" : end.slice(5));
+  const clients = await prisma.workspaceClient.findMany({
+    where: { workspaceId, status: "ACTIVE" },
+    select: { id: true },
+    take: 1001,
+  });
+  check(clients.length > 0 && clients.length <= 1000);
+  const range = { gte: new Date(Date.parse(first + "T00:00:00Z") - 3600000), lte: now };
+  const rows = await prisma.task.findMany({
+    where: {
+      workspaceId,
+      clientId: { in: clients.map((c) => c.id) },
+      parentId: null,
+      OR: [{ createdAt: range }, { status: "DONE", completedAt: range }],
+    },
+    select: { clientId: true, createdAt: true, completedAt: true, status: true },
+    take: 20001,
+  });
+  check(rows.length <= 20000);
+  const groups = new Map<
+    string,
+    { start: string; until: string; created: number; done: number; ids: Set<string> }
+  >();
+  for (let start = first; start < end;) {
+    const next = new Date(Date.UTC(Number(start.slice(0, 4)), Number(start.slice(5, 7)), 1))
+      .toISOString()
+      .slice(0, 10);
+    const until = next < end ? next : end;
+    groups.set(start.slice(0, 7), { start, until, created: 0, done: 0, ids: new Set() });
+    start = until;
+  }
+  const allowed = new Set(clients.map((c) => c.id));
+  function count(id: string, at: Date | null, key: "created" | "done") {
+    if (!at || at > now) return;
+    const day = fmt.format(at);
+    if (day < first || day >= end) return;
+    const bucket = groups.get(day.slice(0, 7));
+    check(bucket && allowed.has(id));
+    bucket[key]++;
+    bucket.ids.add(id);
+  }
+  for (const t of rows) {
+    count(t.clientId, t.createdAt, "created");
+    if (t.status === "DONE") count(t.clientId, t.completedAt, "done");
+  }
+  return {
+    version: 1,
+    timeZone: "Europe/London",
+    first,
+    through,
+    checked: now.getTime(),
+    boards: clients.length,
+    partial: 0,
+    missing: 0,
+    months: [...groups.values()].map(({ ids, ...m }) => ({
+      ...m,
+      clients: ids.size,
+      mail: null as number | null,
+    })),
+  };
+}

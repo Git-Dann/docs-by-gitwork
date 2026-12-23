@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   workspace: vi.fn(),
   folder: vi.fn(),
   directory: vi.fn(),
+  flow: vi.fn(),
   markers: vi.fn(),
   chunks: vi.fn(),
   gate: vi.fn(),
@@ -45,7 +46,11 @@ vi.mock("@/server/rate-limit", () => ({
   RateLimitedError: class extends Error {},
 }));
 vi.mock("../atlas-pair", () => ({ pairedMode: () => false }));
-vi.mock("../atlas-work", () => ({ directory: mocks.directory, folder: mocks.folder }));
+vi.mock("../atlas-work", () => ({
+  directory: mocks.directory,
+  folder: mocks.folder,
+  workFlow: mocks.flow,
+}));
 vi.mock("../atlas-sources", () => ({ columns: { id: true }, project: mocks.project }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -134,6 +139,10 @@ beforeEach(() => {
     enabledModules: [],
     dispatchConfig: {},
   });
+  mocks.flow.mockImplementation(async () => {
+    const y = sampleYear();
+    return { ...y, partial: 0, months: y.months.map((m) => ({ ...m, mail: null, created: 9 })) };
+  });
   mocks.session.mockResolvedValue({ user: { ...user, sessionVersion: 11 } });
   mocks.member.mockResolvedValue(user);
   mocks.caller.mockResolvedValue(user);
@@ -221,7 +230,8 @@ it("allows staff to read the same aggregate year over mobile with mail counts on
   expect((await relay({ action: "finish", id, result })).status).toBe(200);
   expect(await (await send({ action: "result", id }, mobile)).json()).toEqual({
     state: "ready",
-    year: result,
+    origin: "foundry",
+    year: { ...result, partial: 0, months: result.months.map((m) => ({ ...m, created: 9 })) },
   });
   expect((await send({ action: "figures", period: "today", daily: true }, mobile)).status).toBe(
     403,
@@ -348,4 +358,15 @@ it("withholds all mailbox counts when Gmail was switched off mid-request", async
   mocks.workspace.mockResolvedValue({ dispatchConfig: { disabledSources: ["gmail"] } });
   const reply = await (await send({ action: "result", id })).json();
   expect(reply.year.months.map((m: { mail: null }) => m.mail)).toEqual(Array(12).fill(null));
+});
+
+it("keeps recorded flow available without a relay and never invents mail counts", async () => {
+  mocks.markers.mockResolvedValue({});
+  const r = await (await send({ action: "year" })).json();
+  expect(r.year.months[0]).toMatchObject({ mail: null, created: 9, done: 2 });
+  expect(mocks.flow).toHaveBeenCalledWith("sample");
+  expect(mocks.slots.create).not.toHaveBeenCalled();
+  expect((await send({ action: "flow", workspaceId: "other" })).status).toBe(403);
+  mocks.member.mockResolvedValueOnce(user).mockResolvedValueOnce(null);
+  expect((await send({ action: "flow" })).status).toBe(403);
 });

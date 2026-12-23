@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { vi, beforeEach, afterEach, expect, it } from "vitest";
 import { POST as device } from "@/app/api/mcp/work/route";
 import { POST as web } from "@/app/api/v1/atlas/pair/route";
-import { pairedConfig } from "../atlas-pair";
+import { pairedConfig, nativeConfig } from "../atlas-pair";
 import { digest } from "@/server/dispatch/local-pilot";
 
 const m = vi.hoisted(() => ({
@@ -34,7 +34,7 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/auth", () => ({ auth: m.auth }));
 vi.mock("@/auth.config", () => ({ SESSION_VERSION: 5 }));
 vi.mock("@/server/connections/oauth-state", () => ({ appBase: () => "https://example.invalid" }));
-vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "workspace" }));
+vi.mock("@/lib/workspace-identity", () => ({ isGitworkSlug: (s: string) => s === "workspace" }));
 vi.mock("@/server/audit-log", () => ({ recordAuditEntry: m.audit }));
 vi.mock("@/server/rate-limit", () => ({ assertWithinRateLimit: m.rate }));
 vi.mock("@/server/platform/admin", () => ({
@@ -92,7 +92,7 @@ beforeEach(() => {
   vi.stubEnv("ENCRYPTION_KEY", randomBytes(32).toString("base64"));
   m.auth.mockResolvedValue({ user: { ...user, sessionVersion: 5 } });
   for (const mock of [m.actor, m.admin]) mock.mockResolvedValue(user);
-  m.workspace.mockResolvedValue({ id: user.workspaceId, mcpEnabled: true });
+  m.workspace.mockResolvedValue({ id: user.workspaceId, slug: "workspace", mcpEnabled: true });
   m.privilege.mockResolvedValue(true);
   m.grant.mockResolvedValue({ user, scope: ["mcp"], oauthClientId: "registration" });
   m.link.mockResolvedValue(link);
@@ -200,7 +200,7 @@ it("honours explicit deployment switches, tenant isolation and MCP revocation", 
   await machine(request);
   await browser(approval);
   await expect(pairedConfig("another")).rejects.toThrow();
-  m.workspace.mockResolvedValueOnce({ id: user.workspaceId, mcpEnabled: false });
+  m.workspace.mockResolvedValueOnce({ id: user.workspaceId, slug: "workspace", mcpEnabled: false });
   expect((await claim()).status).toBe(403);
   m.privilege.mockResolvedValueOnce(false);
   expect((await claim()).status).toBe(403);
@@ -223,4 +223,38 @@ it("fails if the code expires before confirmation or a concurrent request consum
     where: expect.objectContaining({ stateHash: worker, expiresAt: { gt: expect.any(Date) } }),
   });
   expect(m.save).not.toHaveBeenCalled();
+});
+
+it("keeps native totals in the home workspace only and honours the deployment switch", async () => {
+  m.workspace.mockResolvedValue({
+    id: "example",
+    slug: "workspace",
+    modulesRestricted: false,
+    enabledModules: [],
+    disabledModules: [],
+    mcpEnabled: false,
+  });
+  expect(await nativeConfig("example")).toMatchObject({ workspaceId: "example", worker: "" });
+  await expect(nativeConfig("other")).rejects.toThrow();
+  vi.stubEnv("ATLAS_ENABLED", "0");
+  await expect(nativeConfig("example")).rejects.toThrow();
+});
+
+it("looks up the exact signed-in workspace and refuses another business at that same id", async () => {
+  m.workspace.mockResolvedValue({
+    id: user.workspaceId,
+    slug: "other",
+    modulesRestricted: false,
+    enabledModules: [],
+    disabledModules: [],
+    mcpEnabled: true,
+  });
+  await expect(nativeConfig(user.workspaceId)).rejects.toThrow();
+  expect(m.workspace).toHaveBeenCalledWith(
+    expect.objectContaining({ where: { id: user.workspaceId } }),
+  );
+  expect((await machine(request)).status).toBe(403);
+  expect((await browser({ action: "status" })).status).toBe(403);
+  expect(m.save).not.toHaveBeenCalled();
+  expect(m.tickets.upsert).not.toHaveBeenCalled();
 });

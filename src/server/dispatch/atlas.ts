@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { auth } from "@/auth";
 import { SESSION_VERSION } from "@/auth.config";
-import { directory, folder } from "./atlas-work";
+import { directory, folder, workFlow } from "./atlas-work";
 import { prisma } from "@/lib/prisma";
 import { encrypt, decrypt } from "@/lib/encryption";
 import { workspaceHasModule, resolveWorkspaceModules } from "@/lib/workspace-modules";
@@ -31,7 +31,7 @@ import {
 import { markSystem, readSystemMarkers } from "@/server/system-markers";
 import { assertWithinRateLimit, RateLimitedError } from "@/server/rate-limit";
 import { COMPANY_SLUG } from "@/lib/dispatch/company";
-import { pairedConfig, pairedMode } from "./atlas-pair";
+import { nativeConfig, pairedConfig, pairedMode } from "./atlas-pair";
 import { columns, project } from "./atlas-sources";
 
 export function envConfig() {
@@ -357,15 +357,31 @@ const match = (s: Slot) => ({
 });
 const marker = (c: Config) => "atlas-" + digest(c.subject + c.worker);
 async function online(c: Config) {
+  if (!c.worker) return false;
   const k = marker(c),
     at = (await readSystemMarkers([k]))[k]?.getTime() ?? 0;
   return at <= Date.now() + 5000 && at > Date.now() - 75000;
 }
 const offline = () => json({ error: "offline" }, 503);
 export async function application(req: Request, b: Dict, user: EffectiveUser) {
-  const c = pairedMode() ? await pairedConfig(user.workspaceId) : envConfig(),
-    u = await caller(req, c, user),
-    workspaceId = c.workspaceId;
+  const paired = pairedMode();
+  const local = paired ? await nativeConfig(user.workspaceId) : envConfig();
+  const u = await caller(req, local, user),
+    workspaceId = local.workspaceId;
+  const c = paired ? await pairedConfig(workspaceId).catch(() => local) : local;
+  // This path never reads a worker queue or previously cached Work answers.
+  if (b.action === "flow" || (b.action === "year" && !(await online(c)))) {
+    exact(b, "action");
+    await assertWithinRateLimit({
+      bucket: "atlas-flow:" + digest(workspaceId + "|" + u.id),
+      max: 12,
+      windowMs: 60000,
+    });
+    const report = await workFlow(workspaceId);
+    const live = await staff(u.id, c);
+    check(live.membershipId === u.membershipId);
+    return json({ state: "ready", year: year(report), origin: "foundry" });
+  }
   if (b.action === "directory") {
     exact(b, "action");
     const access = await member(u.id, c).catch(() => null);
@@ -416,6 +432,7 @@ export async function application(req: Request, b: Dict, user: EffectiveUser) {
     }
     return json({ state: "access", business: true, online: await online(c) });
   }
+  if (!c.worker) return offline();
   if (b.action === "cancel") {
     exact(b, "action id");
     jobId(b.id);
@@ -449,14 +466,18 @@ export async function application(req: Request, b: Dict, user: EffectiveUser) {
       });
       check(ws);
       const off = disabledSources((ws.dispatchConfig as Dict | null)?.disabledSources);
-      if (off.includes("gmail")) {
-        check(Array.isArray(report.months));
-        return json({
-          state: "ready",
-          year: { ...report, months: report.months.map((m) => ({ ...m, mail: null })) },
-        });
+      // Always count task flow at the source. The connector can have capped board history.
+      const flow = await workFlow(workspaceId);
+      check(Array.isArray(report.months) && flow.months.length === report.months.length);
+      const mailByDate = new Map(report.months.map((m) => [m.start, m.mail]));
+      for (const m of flow.months) {
+        const count = mailByDate.get(m.start);
+        check(count === null || typeof count === "number");
+        m.mail = off.includes("gmail") ? null : count;
       }
-      return json({ state: "ready", year: report });
+      const live = await staff(u.id, c);
+      check(live.membershipId === u.membershipId);
+      return json({ state: "ready", year: year(flow), origin: "foundry" });
     }
     if (job.action === "figures")
       return json({ state: "ready", figures: figures(result, job.period, job.daily) });

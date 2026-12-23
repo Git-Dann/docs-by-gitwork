@@ -1,8 +1,9 @@
+import { workspaceHasModule, resolveWorkspaceModules } from "@/lib/workspace-modules";
 import { prisma } from "@/lib/prisma";
 import { encrypt, decrypt } from "@/lib/encryption";
 import { isPlatformAdminUserId } from "@/server/platform/admin";
 import { resolveMcpActor } from "@/server/mcp/auth";
-import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
+import { isGitworkSlug } from "@/lib/workspace-identity";
 import { appBase } from "@/server/connections/oauth-state";
 import { validateAccessToken } from "@/server/oauth";
 import { assertWithinRateLimit } from "@/server/rate-limit";
@@ -38,13 +39,37 @@ function origin() {
   check(pairedMode() && process.env.ENCRYPTION_KEY && /^https:\/\/[a-z0-9.-]+$/.test(base));
   return base;
 }
-async function workspace() {
+// The native report is available in this workspace without enrolling a machine.
+// Explicit overrides and the off switch cannot take this path.
+export async function nativeConfig(workspaceId: string) {
+  const base = appBase();
+  check(pairedMode() && /^https:\/\/[a-z0-9.-]+$/.test(base));
+  const ws = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: {
+      id: true,
+      slug: true,
+      modulesRestricted: true,
+      enabledModules: true,
+      disabledModules: true,
+    },
+  });
+  check(
+    ws &&
+      ws.id === workspaceId &&
+      isGitworkSlug(ws.slug) &&
+      workspaceHasModule("clients", resolveWorkspaceModules(ws)),
+  );
+  return { workspaceId, origin: base, userId: "", worker: "", subject: "" };
+}
+
+async function workspace(workspaceId: string) {
   origin();
   const ws = await prisma.workspace.findUnique({
-    where: { slug: DEFAULT_WORKSPACE_SLUG },
-    select: { id: true, mcpEnabled: true },
+    where: { id: workspaceId },
+    select: { id: true, slug: true, mcpEnabled: true },
   });
-  check(ws?.mcpEnabled);
+  check(ws?.mcpEnabled && ws.id === workspaceId && isGitworkSlug(ws.slug));
   return ws.id;
 }
 async function owner(userId: string, workspaceId: string): Promise<Owner> {
@@ -124,7 +149,7 @@ function config(b: Binding) {
   };
 }
 export async function pairedConfig(workspaceId: string) {
-  check(workspaceId === (await workspace()));
+  await workspace(workspaceId);
   const b = await active(workspaceId);
   bound(b, await owner(b.userId, workspaceId));
   check(b.connection === (await link(b, b.registration)));
@@ -141,7 +166,14 @@ export async function canUseWorkConnection(req: Request) {
   check(raw);
   const identity = await validateAccessToken(raw);
   check(identity && identity.scope.length === 1 && identity.scope[0] === "mcp");
-  const o = await owner(identity.user.id, await workspace());
+  const registered = await prisma.mcpConnection.findUnique({
+    where: {
+      userId_oauthClientId: { userId: identity.user.id, oauthClientId: identity.oauthClientId },
+    },
+    select: { workspaceId: true, revokedAt: true },
+  });
+  check(registered && !registered.revokedAt);
+  const o = await owner(identity.user.id, await workspace(registered.workspaceId));
   const registration = identity.oauthClientId;
   const connection = await link(o, registration);
   return { ...o, registration, connection };
@@ -204,7 +236,7 @@ export async function pairing(req: Request, user: EffectiveUser, input: Dict) {
       !user.previewedBy &&
       !user.supportGrantId &&
       user.role === "SUPER_ADMIN" &&
-      user.workspaceId === (await workspace()),
+      user.workspaceId === (await workspace(user.workspaceId)),
   );
   const o = await owner(user.id, user.workspaceId);
   check(o.membershipId === user.membershipId);
