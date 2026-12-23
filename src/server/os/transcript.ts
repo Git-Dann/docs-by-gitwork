@@ -4,7 +4,7 @@
 
 export type WhisperSegment = { start: number; end: number; text: string }; // seconds
 export type SpeakerTurn = { start: number; end: number; speaker: string }; // pyannote label, e.g. SPEAKER_00
-export type TranscriptEntry = { speaker: string; text: string; startTime: number; endTime: number };
+export type TranscriptEntry = { speaker: string; text: string; startTime: number; endTime: number; voice?: string };
 
 /** SPEAKER_00 → Speaker 1, in order of first appearance, so labels read naturally. */
 function friendlyLabels(turns: SpeakerTurn[]): Map<string, string> {
@@ -19,6 +19,7 @@ export function mergeSpeakers(segments: WhisperSegment[], turns: SpeakerTurn[]):
   const labels = friendlyLabels(turns);
   const out: TranscriptEntry[] = [];
   let previous = "Speaker 1";
+  let voice = "SPEAKER_00";
   for (const s of [...segments].sort((a, b) => a.start - b.start)) {
     const text = s.text.trim();
     if (!text) continue;
@@ -33,13 +34,14 @@ export function mergeSpeakers(segments: WhisperSegment[], turns: SpeakerTurn[]):
     }
     const speaker = best ? labels.get(best)! : previous;
     previous = speaker;
+    voice = best ?? voice;
     const last = out[out.length - 1];
     // Consecutive lines from one speaker read as one paragraph.
     if (last && last.speaker === speaker && s.start - last.endTime < 2) {
       last.text = `${last.text} ${text}`;
       last.endTime = s.end;
     } else {
-      out.push({ speaker, text, startTime: s.start, endTime: s.end });
+      out.push({ speaker, voice, text, startTime: s.start, endTime: s.end });
     }
   }
   return out;

@@ -319,10 +319,24 @@ export function OwnerActionGroups<T extends { owner: string | null; done?: boole
  * A transcript with speaker labels: who spoke and how much (as profile tiles), then each turn
  * under the speaker's avatar. Long transcripts show the first 40 turns, then a button.
  */
-export function TranscriptView({ turns, resolve, client }: { turns: TranscriptTurn[]; resolve: (name: string) => PersonInfo; client?: MeetingClient | null }) {
+export function TranscriptView({
+  turns,
+  resolve,
+  client,
+  onPlay,
+  playing = -1,
+}: {
+  turns: TranscriptTurn[];
+  resolve: (name: string) => PersonInfo;
+  client?: MeetingClient | null;
+  /** Where there's sound: hear it from this turn. */
+  onPlay?: (turn: number) => void;
+  /** The turn being heard now. */
+  playing?: number;
+}) {
   const [all, setAll] = useState(false);
   const shares = speakerShare(turns);
-  const shown = all ? turns : turns.slice(0, 40);
+  const shown = all || playing >= 40 ? turns : turns.slice(0, 40);
   return (
     <div className="space-y-4">
       <div className="grid gap-2 sm:grid-cols-3">
@@ -344,7 +358,7 @@ export function TranscriptView({ turns, resolve, client }: { turns: TranscriptTu
       </div>
       <ol className="space-y-3">
         {shown.map((t, i) => {
-          const same = i > 0 && shown[i - 1].speaker === t.speaker;
+          const same = !onPlay && i > 0 && shown[i - 1].speaker === t.speaker; // with sound, every turn keeps its time to press
           const p = resolve(t.speaker);
           return (
             <li key={i} className={cn("flex gap-2.5", same && "-mt-1.5")}>
@@ -353,10 +367,16 @@ export function TranscriptView({ turns, resolve, client }: { turns: TranscriptTu
                 {same ? null : (
                   <p className="text-[11px] text-[var(--text-4)]">
                     <span className="font-semibold text-[var(--text-2)]">{p.name}</span>
-                    {t.at ? <span className="ml-1.5" style={{ fontFamily: MONO }}>{t.at}</span> : null}
+                    {t.at && onPlay ? (
+                      <button type="button" onClick={() => onPlay(i)} aria-label={`Play from ${t.at}`} className="ml-1 rounded-[4px] px-1 py-0.5 text-[var(--accent)] hover:bg-[var(--surface-1)] hover:underline" style={{ fontFamily: MONO }}>
+                        {t.at}
+                      </button>
+                    ) : t.at ? (
+                      <span className="ml-1.5" style={{ fontFamily: MONO }}>{t.at}</span>
+                    ) : null}
                   </p>
                 )}
-                <p className="break-words text-[13px] leading-relaxed text-[var(--text-1)]">{t.text}</p>
+                <p className={cn("break-words text-[13px] leading-relaxed transition-colors", i === playing ? "text-[var(--accent)]" : "text-[var(--text-1)]")}>{t.text}</p>
               </div>
             </li>
           );
