@@ -14,6 +14,7 @@ import { analyseOsMeeting } from "@/server/os/analysis";
 import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { nameVoices } from "@/lib/speakers";
 import { flattenTranscript, mergeSpeakers, type SpeakerTurn, type WhisperSegment } from "@/server/os/transcript";
 
 export const OS_MAX_ATTEMPTS = 3;
@@ -151,6 +152,8 @@ export type TranscriptSubmission = {
   language?: string | null;
   segments: WhisperSegment[];
   turns: SpeakerTurn[];
+  /** Voices the person has already named on the phone (§465). */
+  names?: Record<string, string>;
 };
 
 export async function submitTranscript(uploadId: string, body: TranscriptSubmission, claimToken: string | null = null) {
@@ -182,7 +185,7 @@ export async function submitPhoneTranscript(actor: OsActor, uploadId: string, bo
 
 /** Writes the transcript only while the upload still matches `expect`, then runs the analysis. */
 async function storeTranscript(meetingId: string, body: TranscriptSubmission, expect: Prisma.OsUploadWhereInput, taken: string) {
-  const entries = mergeSpeakers(body.segments, body.turns);
+  const entries = nameVoices(mergeSpeakers(body.segments, body.turns), body.names ?? {});
   await prisma.$transaction(async (tx) => {
     // The upload first, as a compare-and-set.
     const done = await tx.osUpload.updateMany({ where: expect, data: { status: "COMPLETED", error: null } });
@@ -213,8 +216,31 @@ export async function failUpload(uploadId: string, error: string, claimToken: st
   return { final };
 }
 
-/** Called by the worker when idle: retry analyses that failed, backed off like Scribe's. */
+/** Longer than any summary takes: one still "being written" was cut off, by a deploy most likely. */
+const CUT_OFF_MS = 20 * 60_000;
+let retrying = false;
+
+/**
+ * Write the summaries that failed, backed off like Scribe's, and those cut off part way (§465).
+ * Run every minute by the job worker, and by the transcription worker when idle: until then only
+ * the second did, so with no worker running nothing was ever retried, whatever the page said.
+ */
 export async function retryOsAnalyses(now = new Date()) {
+  if (retrying) return { due: 0, analysed: 0 }; // a summary can outlast the minute between runs
+  retrying = true;
+  try {
+    return await retryDueAnalyses(now);
+  } finally {
+    retrying = false;
+  }
+}
+
+async function retryDueAnalyses(now: Date) {
+  // Counts as a failed try, so one that is cut off every time still ends.
+  await prisma.meeting.updateMany({
+    where: { source: "FOUNDRY_OS", status: "TRANSCRIBED", transcriptText: { not: null }, updatedAt: { lt: new Date(now.getTime() - CUT_OFF_MS) } },
+    data: { status: "ERROR", summaryError: "Writing the summary was interrupted. It will be retried.", summaryAttempts: { increment: 1 }, summaryAttemptedAt: new Date(now.getTime() - CUT_OFF_MS) },
+  });
   const failed = await prisma.meeting.findMany({
     where: {
       source: "FOUNDRY_OS",

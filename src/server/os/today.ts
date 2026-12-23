@@ -12,7 +12,7 @@ import { listMyDueTasks } from "@/server/tasks";
 const DAY_MS = 24 * 60 * 60_000;
 
 export async function osToday(actor: OsActor, now = new Date()) {
-  const [calendar, due, actionItems] = await Promise.all([ownCalendar(actor, now), listMyDueTasks(actor.user), openActionItems(actor, now)]);
+  const [calendar, due, actionItems] = await Promise.all([ownCalendar(actor, now, 2), listMyDueTasks(actor.user), openActionItems(actor, now)]);
   return {
     ...calendar,
     overdue: due.overdue,
@@ -28,20 +28,25 @@ export async function osToday(actor: OsActor, now = new Date()) {
 }
 
 /**
- * Yesterday to the day after tomorrow, so "today" and "tomorrow" are whole days wherever the
+ * From yesterday to `days` ahead (2 for the home screen), so "today" and "tomorrow" are whole days wherever the
  * phone is: it picks them out in its own timezone. "unavailable" is a calendar that is connected
  * but couldn't be read, which must not look like an empty day.
  */
-async function ownCalendar(actor: OsActor, now: Date) {
+async function ownCalendar(actor: OsActor, now: Date, days: number) {
   const { selfConnected } = await listCalendarConnections(actor.user);
   if (!selfConnected) return { calendar: "not_connected" as const, events: [] };
   let unread = false;
-  const window = { from: new Date(now.getTime() - DAY_MS), to: new Date(now.getTime() + 2 * DAY_MS) };
+  const window = { from: new Date(now.getTime() - DAY_MS), to: new Date(now.getTime() + days * DAY_MS) };
   const found = await getCalendarEventsBetween(actor.user, [actor.userId], window, () => (unread = true));
   return {
     calendar: unread ? ("unavailable" as const) : ("connected" as const),
     events: found.map((e) => ({ id: e.id, title: e.summary, start: e.start, end: e.end, allDay: e.allDay, joinUrl: e.meetLink, outOfOffice: e.outOfOffice })),
   };
+}
+
+/** The phone's calendar screen: the same, for the next fortnight. */
+export async function osCalendar(actor: OsActor, now = new Date()) {
+  return ownCalendar(actor, now, 15);
 }
 
 /** From the last 30 days: older ones that nobody ticked off are history, not today. */

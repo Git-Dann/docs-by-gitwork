@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { editedStarterSlugs } from "@/server/starters-edited";
 import type { StarterType, StarterContent } from "@/server/starters";
 import PROMPT_STARTERS from "@/data/prompt-starters.json";
 
@@ -2002,12 +2003,13 @@ function sourceFor(slug: string): { sourceLabel?: string; sourceUrl?: string } {
  */
 export async function seedBuiltInStarters(workspaceId: string): Promise<number> {
   const slugs = STARTER_BUILT_INS.map((s) => s.slug);
+  const edited = await editedStarterSlugs(slugs);
   for (const s of STARTER_BUILT_INS) {
     // Merge in the public source reference derived from the internal _buildRef.
     const content = { ...s.content, ...sourceFor(s.slug) } as unknown as Prisma.InputJsonValue;
     await prisma.starter.upsert({
       where: { slug: s.slug },
-      update: {
+      update: edited.has(s.slug) ? {} : {
         name: s.name,
         summary: s.summary,
         description: s.description,
@@ -2017,7 +2019,6 @@ export async function seedBuiltInStarters(workspaceId: string): Promise<number> 
         // Only promote to featured from the catalog — never un-feature, so user favourites persist.
         ...(s.featured ? { featured: true } : {}),
         isDefault: true,
-        isArchived: false,
       },
       create: {
         workspaceId,

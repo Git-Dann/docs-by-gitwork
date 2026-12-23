@@ -117,6 +117,11 @@ describe("planEventUpdate", () => {
       pastDueSince: null,
     });
     expect(planEventUpdate(event("e", "customer.subscription.deleted", { id: "sub_1", customer: "cus_1" }), ws({ stripeSubscriptionId: "sub_1" }), NOW)).toEqual({ billingStatus: "CANCELED" });
+    // Settling an old invoice after that doesn't start it again (§467); while past due it does.
+    const settled = event("e", "invoice.paid", { customer: "cus_1", subscription: "sub_1" });
+    const known = { stripeSubscriptionId: "sub_1", stripeCustomerId: "cus_1" };
+    expect(planEventUpdate(settled, ws({ ...known, billingStatus: "CANCELED" }), NOW)).toBeNull();
+    expect(planEventUpdate(settled, ws({ ...known, billingStatus: "PAST_DUE" }), NOW)).toMatchObject({ billingStatus: "ACTIVE" });
   });
 });
 

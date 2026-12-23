@@ -123,14 +123,10 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
                         <button
                           type="button"
                           onClick={() => {
-                            api.loadDoc(tpl.doc);
-                            onClose();
-                          }}
-                          onDoubleClick={() => {
                             setRenamingId(tpl.id);
                             setDraft(tpl.name);
                           }}
-                          title="Double-click to rename"
+                          title="Rename"
                           className="min-w-0 flex-1 truncate text-left text-[12px] font-medium text-[var(--text-1)]"
                         >
                           {tpl.name}

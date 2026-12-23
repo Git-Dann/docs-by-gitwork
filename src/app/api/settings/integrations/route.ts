@@ -265,8 +265,8 @@ export async function PUT(request: NextRequest) {
     if (body.emailProvider !== undefined) data.emailProvider = body.emailProvider;
     if (body.emailApiKey) data.emailApiKey = storeSecret(body.emailApiKey);
     if (body.emailFromAddress) data.emailFromAddress = body.emailFromAddress;
-    if (body.emailFromName) data.emailFromName = body.emailFromName;
-    if (body.emailReplyTo) data.emailReplyTo = body.emailReplyTo;
+    if (body.emailFromName !== undefined) data.emailFromName = body.emailFromName || null;
+    if (body.emailReplyTo !== undefined) data.emailReplyTo = body.emailReplyTo || null;
     if (body.emailSmtpHost) data.emailSmtpHost = body.emailSmtpHost;
     if (body.emailSmtpPort !== undefined) data.emailSmtpPort = body.emailSmtpPort;
     if (body.emailSmtpUser) data.emailSmtpUser = body.emailSmtpUser;

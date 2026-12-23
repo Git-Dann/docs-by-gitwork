@@ -110,7 +110,9 @@ describe("the middleware does not gate the public files", () => {
   it("the gated prefixes it checks are still /app, /deck, /canvas, /guidelines and /api/", () => {
     // If a new gate is added, this list (and the assertion below) must be reconsidered.
     expect(middleware).toContain('const isAppPage = pathname === "/app" || pathname.startsWith("/app/")');
-    expect(middleware).toMatch(/return NextResponse\.next\(\);\s*\}\);\s*$/m);
+    // Anything no gate claimed is passed on (§466: with identity headers dropped, see pass()).
+    expect(middleware).toContain("const pass = () => NextResponse.next({ request: { headers: cleaned } });");
+    expect(middleware).toMatch(/return pass\(\);\s*\}\);\s*$/m);
   });
 
   it("none of the public files falls under a gated prefix", () => {

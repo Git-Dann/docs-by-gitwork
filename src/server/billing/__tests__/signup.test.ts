@@ -68,9 +68,9 @@ vi.mock("@/lib/prisma", () => ({
         db.rows.push({ id: `s${db.rows.length + 1}`, usedAt: null, ...data });
       }),
       findMany: vi.fn(async ({ where }: { where: { email: string } }) => db.rows.filter((r) => r.usedAt === null && r.email === where.email)),
-      updateMany: vi.fn(async ({ where, data }: { where: { id?: string | { in: string[] }; email?: string }; data: { usedAt: Date } }) => {
+      updateMany: vi.fn(async ({ where, data }: { where: { id?: string | { in: string[] }; email?: string; usedAt?: null }; data: { usedAt: Date | null } }) => {
         const idMatch = (id: string) => (typeof where.id === "object" ? where.id.in.includes(id) : id === where.id);
-        const hit = db.rows.filter((r) => r.usedAt === null && (where.id ? idMatch(r.id) : r.email === where.email));
+        const hit = db.rows.filter((r) => ("usedAt" in where ? r.usedAt === null : true) && (where.id ? idMatch(r.id) : r.email === where.email));
         hit.forEach((r) => (r.usedAt = data.usedAt));
         return { count: hit.length };
       }),
@@ -166,6 +166,14 @@ describe("the sign-up flow", () => {
     expect(db.welcomed).toEqual([
       { workspaceId: "w-new", to: "ada@acme.test", ownerName: "Ada Owner", trialEndsAt: new Date(now.getTime() + 21 * 86_400_000) },
     ]);
+  });
+
+  it("gives the link back when making the business fails, so trying again works (§467)", async () => {
+    const { createBusinessWorkspace } = await import("@/server/platform/workspaces");
+    await requestSignup(FORM);
+    vi.mocked(createBusinessWorkspace).mockRejectedValueOnce(new Error("database went away"));
+    await expect(completeSignup(tokenFromEmail(), FORM.password)).rejects.toThrow("database went away");
+    expect(await completeSignup(tokenFromEmail(), FORM.password)).toMatchObject({ ok: true });
   });
 
   it("refuses the wrong password, then still accepts the right one", async () => {

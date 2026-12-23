@@ -2,8 +2,7 @@ import type { Metadata } from "next";
 import { sessionClientName } from "@/server/session-client-name";
 import { pageMetadataTitle } from "@/lib/page-title";
 import { prisma } from "@/lib/prisma";
-import { headers } from "next/headers";
-import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { pageUser } from "@/server/auth/page-user";
 import { WikiWorkspace } from "@/components/clients/wiki/wiki-workspace";
 import { notFound } from "next/navigation";
 
@@ -27,10 +26,11 @@ export default async function WikiPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const workspaceId = await workspaceIdForRequest(new Request("http://foundry.local", { headers: await headers() }));
+  const user = await pageUser();
+  if (!user) return null; // a link preview: the page's title and image, and nothing in it
 
   const client = await prisma.workspaceClient.findUnique({
-    where: { workspaceId_slug: { workspaceId, slug } },
+    where: { workspaceId_slug: { workspaceId: user.workspaceId, slug } },
     select: { name: true },
   });
 

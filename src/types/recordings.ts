@@ -37,6 +37,8 @@ export interface RecordingDetail extends RecordingRow {
     openQuestions?: { text: string }[];
   } | null;
   /** Times in seconds from the start. */
-  transcriptData: { speaker: string; text: string; startTime: number }[] | null;
+  transcriptData: { speaker: string; voice?: string; text: string; startTime: number; endTime?: number }[] | null;
+  /** The audio is kept for 30 days. */
+  osUpload: { id: string; audioDeleteAfter: string | null; audioDeletedAt: string | null } | null;
   actionItems: RecordingAction[];
 }

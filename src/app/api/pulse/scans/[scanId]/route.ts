@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { canViewPulseScan, getPulseScan, deletePulseScan, renamePulseScan } from "@/server/pulse";
+import { canViewPulseScan, getPulseScan, deletePulseScan, renamePulseScan, requireScanAccess } from "@/server/pulse";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { pulseScanRenameSchema } from "@/server/validators";
 import { assertCan, canManagePulse, canSeeAllClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -46,6 +46,7 @@ export async function PATCH(
   try {
     assertCan(await getEffectiveUserOrNull(request), canManagePulse, "rename Pulse scans");
     const { scanId } = await params;
+    await requireScanAccess(request, scanId);
     const workspaceId = await workspaceIdForRequest(request);
     const existing = await getPulseScan(scanId, workspaceId);
     if (!existing) {
@@ -66,6 +67,7 @@ export async function DELETE(
   try {
     assertCan(await getEffectiveUserOrNull(request), canManagePulse, "delete Pulse scans");
     const { scanId } = await params;
+    await requireScanAccess(request, scanId);
     const workspaceId = await workspaceIdForRequest(request);
     const scan = await getPulseScan(scanId, workspaceId);
     if (!scan) {

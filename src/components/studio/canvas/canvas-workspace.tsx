@@ -13,6 +13,8 @@ import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../br
 import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
 import { exportAllZip, exportOne, rasterizeAll, rasterizeOne } from "../export";
 import { uploadType, uploadsFrom, useDriveSave } from "../drive-save";
+import { pickedFile } from "../autosave";
+import { useToast } from "@/components/ui/toast";
 import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
 import { Inspector } from "./inspector";
@@ -21,7 +23,7 @@ import { Stage, isTyping, keyIsForDialog } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
 import { ArtboardView } from "./layer-view";
-import { CANVAS_SIZES, brandLogoOptions, makeImage, makeShape, makeText, sizeById, type CanvasDoc } from "./model";
+import { CANVAS_SIZES, STORAGE_KEY_CANVAS, brandLogoOptions, makeImage, makeShape, makeText, sizeById, type CanvasDoc } from "./model";
 import { buildDoc } from "./build";
 import { adaptDoc } from "./resize";
 import { brandChecks } from "./brand-checks";
@@ -143,8 +145,25 @@ function LogoRailButton({ options, onAdd }: { options: { label: string; dataUrl:
   );
 }
 
+/** Which client's brand the design kept in this browser is styled for. */
+const SKIN_KEY = `${STORAGE_KEY_CANVAS}.brand`;
+function readSkin(): string | null {
+  try {
+    return window.localStorage.getItem(SKIN_KEY);
+  } catch {
+    return null;
+  }
+}
+function writeSkin(key: string) {
+  try {
+    window.localStorage.setItem(SKIN_KEY, key);
+  } catch {
+    /* blocked or full: the design is just restyled again next time */
+  }
+}
+
 export function CanvasWorkspace() {
-  const { brand } = useStudioBrand();
+  const { brand, brandReady } = useStudioBrand();
   const brandSwatches = brand.source === "client" ? brandBackgroundSwatches(brand) : undefined;
   const initial = useMemo(() => buildDoc("title", "ig-portrait", brand), []); // eslint-disable-line react-hooks/exhaustive-deps
   const api = useCanvas(initial, brand);
@@ -187,13 +206,22 @@ export function CanvasWorkspace() {
     brand.fontWeights.display,
     brand.logo.dataUrl ? `logo:${brand.logo.dataUrl.length}` : "nologo",
   ].join("|");
+  // A design is only restyled when the brand CHANGES. Reopening the page with the same client
+  // picked used to count as a change from the house brand, and undid the person's own colours and
+  // fonts wherever they matched it (§469).
+  const skinnedFor = useRef<string | null | undefined>(undefined);
   useEffect(() => {
+    if (!api.hydrated || !brandReady) return;
+    const key = clientKeyOf(brand.slug) ?? "";
+    if (skinnedFor.current === undefined) skinnedFor.current = readSkin();
+    const reopened = skinnedFor.current === key && prevBrandRef.current.slug !== brand.slug;
     const prev = prevBrandRef.current;
     prevBrandRef.current = brand;
-    if (!api.hydrated) return;
-    api.reskin(prev, brand);
+    skinnedFor.current = key;
+    writeSkin(key);
+    if (!reopened) api.reskin(prev, brand);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brandSig, api.hydrated]);
+  }, [brandSig, api.hydrated, brandReady]);
 
   // ── add tools ──
   const addText = useCallback(() => {
@@ -416,6 +444,11 @@ export function CanvasWorkspace() {
 
   // Download, or (§408) Save to Drive: the same files either way.
   const drive = useDriveSave();
+  const toast = useToast();
+  const exportFailed = useCallback(
+    (err: unknown) => toast.error("Couldn't export", err instanceof Error && err.message ? err.message : "Try again, or use smaller pictures."),
+    [toast],
+  );
   type To = "download" | "drive";
 
   const download = useCallback(async (to: To = "download") => {
@@ -431,10 +464,12 @@ export function CanvasWorkspace() {
         const file = await rasterizeOne(target, format, scale);
         await drive.save([{ ...file, type: uploadType(file.name) }]);
       } else await exportOne(target, format, scale);
+    } catch (err) {
+      exportFailed(err);
     } finally {
       setBusy(false);
     }
-  }, [api, baseName, settle, size.w, size.h, format, scale, drive]);
+  }, [api, baseName, settle, size.w, size.h, format, scale, drive, exportFailed]);
 
   // Several artboards in one zip, drawn off-screen at true size.
   const exportBatch = useCallback(
@@ -457,13 +492,15 @@ export function CanvasWorkspace() {
           // Drive gets the images themselves, not a zip, so they can be opened and shared there.
           await drive.save(uploadsFrom(await rasterizeAll(targets, format, scale, (done) => setProgress(`${done}/${targets.length}`))));
         } else await exportAllZip(targets, format, scale, zipName, (done, total) => setProgress(`${done}/${total}`));
+      } catch (err) {
+        exportFailed(err);
       } finally {
         setBatch(null);
         setProgress(null);
         setBusy(false);
       }
     },
-    [api, settle, format, scale, drive],
+    [api, settle, format, scale, drive, exportFailed],
   );
 
   const downloadAll = useCallback((to: To = "download") => {
@@ -603,7 +640,7 @@ export function CanvasWorkspace() {
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/svg+xml"
                 className="hidden"
-                onChange={(e) => onImageFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => onImageFile(pickedFile(e))}
               />
             </label>
             <LogoRailButton options={logoOptions} onAdd={addLogo} />

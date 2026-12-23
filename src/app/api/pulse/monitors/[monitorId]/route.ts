@@ -3,7 +3,7 @@ import { z } from "zod";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { deleteMonitor, updateMonitor } from "@/server/pulse-agents/monitor";
 import { MAX_DIGEST_RECIPIENTS } from "@/server/pulse-agents/monitor-digest";
-import { assertCan, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, assertInternal, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
@@ -27,7 +27,9 @@ export async function PATCH(
 ) {
   try {
     // Gated like creating one: this route now also sets who Gitwork emails every week.
-    assertCan(await getEffectiveUserOrNull(request), canManagePulse, "update Pulse monitors");
+    const user = await getEffectiveUserOrNull(request);
+    assertInternal(user);
+    assertCan(user, canManagePulse, "update Pulse monitors");
     const { monitorId } = await params;
     const body = patchSchema.parse(await request.json());
     const monitor = await updateMonitor(await workspaceIdForRequest(request), monitorId, body, appUrl(request));
@@ -43,7 +45,9 @@ export async function DELETE(
   { params }: { params: Promise<{ monitorId: string }> },
 ) {
   try {
-    assertCan(await getEffectiveUserOrNull(_request), canManagePulse, "delete Pulse monitors");
+    const user = await getEffectiveUserOrNull(_request);
+    assertInternal(user);
+    assertCan(user, canManagePulse, "delete Pulse monitors");
     const { monitorId } = await params;
     await deleteMonitor(await workspaceIdForRequest(_request), monitorId);
     return apiOk({ deleted: true });

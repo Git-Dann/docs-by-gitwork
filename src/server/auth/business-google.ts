@@ -73,8 +73,11 @@ export async function provisionBusinessGoogleUser(email: string, name: string | 
   if (!workspaceId) return null;
   // A new member takes a seat (§368). Checked before any account is made; no seat, no sign-in.
   const hasRow = user
-    ? await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId: user.id } }, select: { id: true } })
+    ? await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId: user.id } }, select: { id: true, archivedAt: true } })
     : null;
+  // An archived member is not brought back by an invite, which stays PENDING: the same rule as
+  // acceptInvite (§467).
+  if (hasRow?.archivedAt) return null;
   if (!hasRow && (await seatRefusal(workspaceId))) return null;
 
   if (!user) {
@@ -94,6 +97,11 @@ export async function provisionBusinessGoogleUser(email: string, name: string | 
   if (invite) {
     await prisma.workspaceInvite.update({ where: { id: invite.id }, data: { status: "ACCEPTED", acceptedById: user.id } });
     await applyInviteDeveloperFlag(invite, member.id);
+  }
+  // A new member is a seat the business pays for: every other way of joining says so too (§467).
+  if (!hasRow) {
+    const { queueSeatSync } = await import("@/server/billing/workspace-billing");
+    queueSeatSync(workspaceId);
   }
   return user.id;
 }

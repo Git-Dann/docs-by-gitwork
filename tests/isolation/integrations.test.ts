@@ -172,7 +172,7 @@ describe("integrations on Postgres", () => {
     expect(await titles(WS[0])).toEqual(before);
   });
 
-  it("every minute, looks only where something is waiting (§467)", async () => {
+  it("every minute, looks only where something is waiting (§470)", async () => {
     await connection("iso-int-now", "JIRA", true);
     h.items = [item(71, "Told about"), item(72, "Changed here"), item(73, "Left alone")];
     await runConnectionSync("iso-int-now");

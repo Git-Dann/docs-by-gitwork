@@ -23,7 +23,7 @@ export function approvalStartUrl(token: string): string {
   return `${appBase()}/api/integration-connect/${encodeURIComponent(token)}/start`;
 }
 
-/** Where a tool tells us something changed (§467). The key in it is checked, and says whose it is. */
+/** Where a tool tells us something changed (§470). The key in it is checked, and says whose it is. */
 export function hookUrl(key: string): string {
   return `${appBase()}/api/integration-hook/${encodeURIComponent(key)}`;
 }

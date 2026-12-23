@@ -61,7 +61,7 @@ const NOW_BUDGET_MS = 50_000;
 const HOOKS_AT_ONCE = 3;
 
 /**
- * Every minute (§467): items a tool has told us about that nobody has looked at yet, and cards
+ * Every minute (§470): items a tool has told us about that nobody has looked at yet, and cards
  * changed here in the last few minutes. Nothing waiting costs one query. Then, a few at a time,
  * asks tools to tell us in future.
  */

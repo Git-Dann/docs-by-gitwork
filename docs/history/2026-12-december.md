@@ -9160,6 +9160,16 @@ that aren't there. One found means one rewrite that lists the words to drop; one
 a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
 caught: people still read a post before posting it.
 
+## §466 — Pages check who's asking themselves, like the API does
+
+`null` from `getEffectiveUserOrNull` means "a trusted key" in an API route, because the middleware has
+checked one. A page has no such check, so there it only means nobody is signed in. The five pages that
+load data on the server (`docs/[id]`, `docs/press/[id]`, the Pulse report, a client's wiki, `pulse/new`)
+now use `pageUser()` (`src/server/auth/page-user.ts`) and load nothing without someone. Link previews
+still get the title and image. The middleware drops incoming identity headers on every path, not just
+`/api`. `page-identity.test.ts` covers both, and fails if a page under `/app` calls
+`getEffectiveUserOrNull` or `workspaceIdForRequest` directly.
+
 ## §447 — Jira is two-way: a change made in Foundry is made in Jira
 
 Editing a linked card's title, description, status, priority or due date in Foundry now changes the
@@ -9430,6 +9440,33 @@ sends changes back: ten with Jira. Same promise, same tests.
 - Notion's text is joined as it is: a word half in bold used to come across with a space in it.
 - Schema: nothing. Not tested on live accounts.
 
+## §465 — Recordings: hear them on the web, and say who's speaking
+
+- **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces
+  of about a minute; this serves them as one WAV and answers a `Range` by reading only the pieces it
+  covers, so skipping about in an hour doesn't load the hour. Yours only (`ownOsMeetings`), like the
+  rest of §449: filing a recording under a client shares its notes, not its sound. 410 once the
+  30-day retention has taken the audio.
+- **The player** (`audio-player.tsx`) sits under the title. Each turn's time in the transcript plays
+  from there, and the turn being heard is picked out. `TranscriptView` takes `onPlay` for this;
+  Scribe's meetings don't pass it and look as they did.
+- **Names** (`src/lib/speakers.ts`, `src/server/os/speakers.ts`): each transcript line now keeps
+  `voice` (SPEAKER_00) beside the name shown for it, so a name can be changed or cleared, and two
+  voices can share one. Older lines have none and it is read back from "Speaker 1". No migration:
+  it's inside `transcriptData`.
+- ⚠️ Naming also rewrites the notes, but only where they say "Speaker 1". Once a voice has a name, a
+  second change leaves the prose alone: "Sam" in a sentence may be another Sam. No AI is called.
+- The phone can name them first and sends the names with its transcript (`names`), or PATCHes
+  `speakers` on the upload or meeting afterwards. A summary being written meanwhile gets the names too.
+- Naming doesn't touch client facts already taken from a filed recording.
+- **For the phone's tasks and calendar screens**: `GET /api/os/v1/tasks` is the caller's own open tasks
+  (200, soonest due first), `PATCH /api/os/v1/tasks/{id}` moves one of them through `moveTask` and
+  says where it was, for Undo, and `GET /api/os/v1/calendar` is their calendar for a fortnight.
+  Somebody else's task is a 404 even to an admin: the phone only lists your own.
+- ⚠️ **A failed summary was never retried** though the page said it would be: only the transcription
+  worker asked, and it isn't running. The minute job does it now (`retryOsAnalyses`), and picks up a
+  recording left on "Writing summary" for 20 minutes, which a deploy part way through used to strand.
+
 ## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
 
 The post already skipped bank holidays itself (§430), but worked out when people were back from
@@ -9604,7 +9641,63 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Slack "Add comment"** closed as if it had worked when it hadn't. The person gets their words back by DM.
 - **Dates in Excel files** in the library were read as numbers (46387). Files already there need Read again.
 
-## §467 — Integrations: changes arrive in seconds, and are sent within a minute
+## §467 — Sign-in, billing, roles and MCP, reviewed
+
+- **A document sent for signature could still be changed over MCP.** `replace_press_file`,
+  `set_press_content` and the rest now refuse a locked document, as the editor does (`pressEditLock`).
+- **Connecting Claude lands in the business the person was in.** The authorisation code carries the
+  workspace it was approved in, where it used to connect to whichever business the person joined first.
+- **Permissions taken off Admin or Staff came back.** A saved role matrix records the permissions that
+  existed when it was saved (`_known`), so only ones added to Foundry since are filled in from the defaults.
+- **Billing**: a late invoice payment no longer revives a cancelled subscription. A sign-up that fails
+  halfway gives its link back, so the person can try again.
+- **Someone removed from a business stays removed** when they sign in with Google again. A new person who
+  joins that way is counted as a seat straight away.
+- **Password accounts outside Gitwork can edit their own name.** Anyone can disconnect their own Claude,
+  not only Admins.
+- **Merging two accounts** moves the person's documents, signature requests, invites, broadcasts, messages,
+  handovers, reminders and absences first, where deleting the old account took them with it. My work isn't
+  moved: only its own routes may read it (§291).
+
+## §468 — Pulse, monitors and scheduled work, reviewed
+
+- **Two services that went down in the same moment silenced each other**, so nobody was told. Only the one
+  announced earlier counts now (`shouldPostAlert`), so exactly one of them posts.
+- **A failing monitor was checked every two minutes, not every minute**: the time is stored when the check
+  ends, a second past the cron. Checks may run 30 seconds early (`CHECK_SLACK_MS`).
+- **Re-scan and benchmark** dropped the platform and target markets, so the new score wasn't comparable with
+  the old one. They, and "Set up monitor", say when they fail.
+- **Weekly summary**: an issue is "fixed" only when its check passed. It used to be anything missing from
+  this week's failures, including checks that were switched off or couldn't run.
+- **Pulse alerts** name the problem instead of its key, and a first run calls nothing new.
+- **Retention**: one business's broken Drive stopped the sweep for everyone, and the Dispatch chat and phone
+  audio deletions with it. An archive is never marked deleted while its file can't be reached.
+- **Who can do what**: monitors are for the team only; a monitor's client is checked; renaming, deleting,
+  retrying and cancelling a scan need the same access as opening and starting one. Cancelling a scan that
+  has just finished leaves its result.
+- **Auto-fix** offers only what it can put in a pull request (`src/lib/pulse-fixable.ts`), instead of
+  promising to fix every failing check. A repo scan usually has none.
+- A scan that can't be found says so, where it read "Loading…" for ever. The Monitors page keeps showing the
+  last answer when a refresh fails.
+
+## §469 — Studio, Settings, Starters and Handbook, reviewed
+
+- **Saving someone's access could wipe their clients.** When the list failed to load, Save wrote an empty one.
+  It's now only written when it loaded and was changed.
+- **Edited starters went back to the shipped text on every deploy**, and archived ones came back. A starter
+  with a saved version is left alone (`src/server/starters-edited.ts`).
+- **Studio said nothing when the browser was full**, and the design was gone on reload. It says so once
+  (`useAutosave`). A failed export says so too.
+- **Reopening Canvas restyled the design** for the client already picked, over the person's own colours. It
+  only restyles when the client changes.
+- **Opening a saved Screenshots or Icons design** replaced the one on screen for good; there's an Undo.
+- **Screenshots**: a translated headline can be emptied and written again. **Canvas**: "Same size" copies the
+  first layer picked, and clicking a template's name renames it instead of loading it.
+- **Email settings**: the from name and reply-to can be cleared.
+- **Starters and Handbook**: deleting, duplicating and saving say when they fail, a recipe asks before it's
+  deleted, restoring a version shows its prompt, and Cancel on a Handbook article closes the editor.
+
+## §470 — Integrations: changes arrive in seconds, and are sent within a minute
 
 A client moving a card used to wait up to five minutes to show on our board (30 on monday.com), and
 an edit here waited as long to be sent.

@@ -16,6 +16,15 @@ describe("one post per client", () => {
     expect(shouldPostAlert("down", [{ alertKind: "down", alertedDownAt: ago(GROUP_ALERTS_WITHIN_MS + 1) }], NOW)).toBe(true);
     expect(shouldPostAlert("down", [{ alertKind: null, alertedDownAt: null }], NOW)).toBe(true);
   });
+  it("posts exactly one of two that go down in the same moment", () => {
+    // Each saw the other as already announced, so neither was posted (§468).
+    const a = { id: "a", alertKind: "down", alertedDownAt: NOW };
+    const b = { id: "b", alertKind: "down", alertedDownAt: NOW };
+    expect([shouldPostAlert("down", [b], NOW, "a"), shouldPostAlert("down", [a], NOW, "b")]).toEqual([true, false]);
+  });
+  it("is not silenced by one that went down after it", () => {
+    expect(shouldPostAlert("down", [{ id: "a", alertKind: "down", alertedDownAt: ago(-1_000) }], NOW, "b")).toBe(true);
+  });
   it("says 'back' once, when nothing else on the client is still out", () => {
     expect(shouldPostAlert("recovered", [{ alertKind: "down", alertedDownAt: ago(60_000) }], NOW)).toBe(false);
     expect(shouldPostAlert("stable", [{ alertKind: "flaky", alertedDownAt: ago(60_000) }], NOW)).toBe(false);

@@ -35,6 +35,7 @@ import { FadeIn } from "@/components/ui/motion/fade-in";
 import { SkeletonCards } from "@/components/ui/motion/skeleton";
 import { AddMonitorDialog, type AddMonitorClient } from "./add-monitor-dialog";
 import { PlatformHealthButton } from "./platform-health";
+import { ALERT_AFTER_MINUTES } from "@/lib/monitor-alerts";
 import { environmentLabel } from "@/lib/monitor-environment";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
@@ -272,7 +273,9 @@ export function MonitorsWorkspace({ demo = false }: { demo?: boolean } = {}) {
     (i) => env === "all" || clients.some((c) => c.monitors.some((m) => m.id === i.monitorId)),
   );
 
-  if (isError) {
+  // Only when there is nothing to show: a refresh that fails keeps the last answer on screen, and
+  // the dialog someone is typing in with it.
+  if (isError && !data) {
     return (
       <section className="widget-card">
         <Header number="01" label="STATUS" />
@@ -503,8 +506,8 @@ export function MonitorsWorkspace({ demo = false }: { demo?: boolean } = {}) {
 
         <p className="px-1 text-[12px] text-[var(--text-4)]">
           Each monitor lives on its client&apos;s wiki, under Monitors: add or edit it here or there and it
-          shows in both. Clients only ever see their production monitors. When a service fails two
-          checks in a row, the ops channel on Slack gets an alert, and another when it&apos;s back.
+          shows in both. Clients only ever see their production monitors. When a production
+          service has been failing for {ALERT_AFTER_MINUTES} minutes, the ops channel on Slack gets an alert, and another when it&apos;s back.
         </p>
       </FadeIn>
 

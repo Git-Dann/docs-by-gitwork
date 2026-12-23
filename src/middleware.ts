@@ -147,7 +147,7 @@ const PUBLIC_API_PATHS = [
   // An address an automation sends work to (§448): the key in it is its own auth, checked in
   // src/server/integrations/push.ts.
   "/api/integration-push",
-  // A tool telling us something changed (§467): the key in the address and the tool's signature
+  // A tool telling us something changed (§470): the key in the address and the tool's signature
   // are its auth, checked in src/server/integrations/hooks.ts.
   "/api/integration-hook",
   // Atlassian's OAuth redirect back to us. The one-use `state` (hashed, 15 minutes) plus the
@@ -232,6 +232,12 @@ export default auth(async (req) => {
   const { pathname } = req.nextUrl;
   const host = req.headers.get("host") ?? "";
 
+  // Only this middleware says who a caller is (§466): identity headers that arrive on the request
+  // are dropped on every path, pages included. The /api branch below sets its own.
+  const cleaned = new Headers(req.headers);
+  for (const name of FOUNDRY_USER_HEADERS) cleaned.delete(name);
+  const pass = () => NextResponse.next({ request: { headers: cleaned } });
+
   // P5.19 — custom-hostname routing. If a request lands on a non-default Host and the path
   // looks like a share token (`/{token}` at the root), rewrite to the internal `/docs/{token}`
   // route. The default hostname is left untouched so the existing `/docs/[token]` works as
@@ -241,7 +247,7 @@ export default auth(async (req) => {
     if (await isCustomHostnameMatch(bare)) {
       const url = req.nextUrl.clone();
       url.pathname = `/docs${pathname}`;
-      return NextResponse.rewrite(url);
+      return NextResponse.rewrite(url, { request: { headers: cleaned } });
     }
   }
 
@@ -251,7 +257,7 @@ export default auth(async (req) => {
   if (shouldRenewWikiAccess(pathname, req.method)) {
     const renew = wikiAccessCookiesToRenew(req.cookies.getAll());
     if (renew.length) {
-      const res = NextResponse.next();
+      const res = pass();
       for (const c of renew) res.cookies.set({ name: c.name, value: c.value, ...wikiAccessCookieOptions() });
       return res;
     }
@@ -292,7 +298,7 @@ export default auth(async (req) => {
     // The unfurl/OG bypass exists so an /app entity page can render its card —
     // Deck has no metadata worth unfurling, so it never skips the session check.
     if (isAppPage && (isOgAssetPath(pathname) || isUnfurlBot(userAgent))) {
-      return NextResponse.next();
+      return pass();
     }
     if (!req.auth) {
       const loginUrl = new URL("/login", req.url);
@@ -356,7 +362,7 @@ export default auth(async (req) => {
     // signed-in person (any role, and in a multi-business Foundry any business) the master key,
     // readable from their browser's devtools, which acts with no identity: full access. A
     // session is already enough to call /api (below). Clear any copy a browser still holds.
-    const response = NextResponse.next();
+    const response = pass();
     if (req.cookies.get(API_AUTH_COOKIE)) response.cookies.delete(API_AUTH_COOKIE);
     return response;
   }
@@ -365,12 +371,7 @@ export default auth(async (req) => {
   // (b) the NextAuth web session cookie, or (c) a per-user Foundry mobile JWT issued by
   // /api/auth/mobile-callback.
   if (pathname.startsWith("/api/")) {
-    // Strip any incoming x-foundry-user-* headers — defense in depth so clients
-    // can't spoof the authenticated user identity that route handlers read.
-    const forwardHeaders = new Headers(req.headers);
-    for (const name of FOUNDRY_USER_HEADERS) {
-      forwardHeaders.delete(name);
-    }
+    const forwardHeaders = cleaned;
 
     // A support view is read-only (CLAUDE.md §420). Any /api write from a browser holding the
     // support cookie is refused here, whatever the route and however it finds its caller
@@ -481,7 +482,7 @@ export default auth(async (req) => {
     return response;
   }
 
-  return NextResponse.next();
+  return pass();
 });
 
 export const config = {

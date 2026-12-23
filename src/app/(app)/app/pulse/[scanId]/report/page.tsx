@@ -1,8 +1,7 @@
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { assertPulseScanAccess, getPulseScan } from "@/server/pulse";
 import { assignedClientIds } from "@/server/tasks";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { pageUser } from "@/server/auth/page-user";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { GITWORK_IDENTITY, pulseReportFooter } from "@/lib/workspace-identity";
@@ -70,9 +69,10 @@ export default async function PulseReportPage({
   const { scanId } = await params;
   // Same rules as GET /api/pulse/scans/[scanId]: the caller's own workspace, and only a scan
   // they may see. The page used to print any scan in Gitwork's workspace given its id.
-  const user = await getEffectiveUserOrNull(new Request("http://foundry.local", { headers: await headers() }));
+  const user = await pageUser();
+  if (!user) return null; // a link preview: the page's title and image, and nothing in it
   try {
-    await assertPulseScanAccess(user, scanId, async () => (user ? assignedClientIds(user) : []));
+    await assertPulseScanAccess(user, scanId, async () => assignedClientIds(user));
   } catch {
     notFound();
   }

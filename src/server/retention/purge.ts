@@ -100,9 +100,12 @@ export async function approvePurge(workspaceId: string, ids: string[]): Promise<
     try {
       if (row.workspace) {
         const store = await getColdStore(row.workspace);
-        if (store) {
-          await store.remove({ store: row.store as ColdRef["store"], ref: row.ref });
+        // Never stamped as deleted while the file is still there (§468): it stays in the review list.
+        if (store?.kind !== row.store) {
+          out.errors.push(`${row.id}: this archive's storage isn't connected. Reconnect it, then delete it again.`);
+          continue;
         }
+        await store.remove({ store: row.store as ColdRef["store"], ref: row.ref });
       }
       await prisma.coldArchive.update({ where: { id: row.id }, data: { purgedAt: new Date() } });
       out.purged += 1;

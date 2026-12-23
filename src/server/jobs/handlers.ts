@@ -19,7 +19,8 @@ const registry: { [K in JobType]: JobHandler<K> } = {
     return result as unknown as Prisma.InputJsonValue;
   },
   RETENTION_SWEEP: async (payload) => {
-    const result = await runRetentionSweep({ policyKey: payload.policyKey });
+    // A failed sweep must not stop the two deletions below, which are promises to people (§468).
+    const result = await runRetentionSweep({ policyKey: payload.policyKey }).catch((err) => ({ errors: [String(err).slice(0, 160)] }));
     // Dispatch chats are deleted, not tiered to a cold store, so this runs whether or not the
     // workspace has one (runRetentionSweep skips workspaces without).
     const dispatchChats = payload.policyKey ? null : await purgeOldDispatchChats().catch((err) => ({ error: String(err).slice(0, 160) }));

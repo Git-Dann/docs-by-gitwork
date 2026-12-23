@@ -15,6 +15,8 @@ import { SavedDesignsButton } from "../saved-designs";
 import { btnPrimary, btnSecondary, Field, RailTabs, Segmented, Toggle } from "../studio-ui";
 import { buildIconZip, exportIcons } from "./export-icons";
 import { useDriveSave } from "../drive-save";
+import { pickedFile, useAutosave } from "../autosave";
+import { useToast } from "@/components/ui/toast";
 import { IconArt } from "./icon-art";
 import { ShapePreview } from "./shape-preview";
 import { HomeScreenPreview, SafeZoneOverlay, SmallSizes, type IconLook } from "./icon-previews";
@@ -103,14 +105,18 @@ export function IconsWorkspace() {
     setState(loadState());
     setHydrated(true);
   }, []);
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY_ICONS, JSON.stringify(state));
-    } catch {
-      /* ignore */
-    }
-  }, [state, hydrated]);
+  useAutosave(STORAGE_KEY_ICONS, state, hydrated);
+  const toast = useToast();
+  const exportFailed = useCallback(
+    (err: unknown) => toast.error("Couldn't export", err instanceof Error && err.message ? err.message : "Try again, or use smaller pictures."),
+    [toast],
+  );
+  /** Replace the design with another one, with a way back. */
+  const openDesign = (next: IconState) => {
+    const before = state;
+    setState(next);
+    toast.undo("Design opened", () => setState(before));
+  };
 
   const patch = useCallback((p: Partial<IconState>) => setState((s) => ({ ...s, ...p })), []);
 
@@ -174,11 +180,13 @@ export function IconsWorkspace() {
         const name = `${(state.appName || "app").trim().replace(/[^\w .-]+/g, "").slice(0, 60) || "app"} icons.zip`;
         await drive.save([{ name, bytes: await buildIconZip(nodes, opts, onProgress), type: "application/zip" }]);
       } else await exportIcons(nodes, opts, onProgress);
+    } catch (err) {
+      exportFailed(err);
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [state.foreground, state.tinted, state.platforms, state.appName, state.light.fill, drive]);
+  }, [state.foreground, state.tinted, state.platforms, state.appName, state.light.fill, drive, exportFailed]);
 
   const anyPlatform = Object.values(state.platforms).some(Boolean);
   const lookOf = (st: IconState, which: "light" | "dark"): IconLook => {
@@ -208,7 +216,7 @@ export function IconsWorkspace() {
                   </div>
                   <label className={btnSecondary + " cursor-pointer"}>
                     {state.foreground ? "Replace" : "Upload"}
-                    <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null, "light")} />
+                    <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(pickedFile(e), "light")} />
                   </label>
                   {state.foreground ? (
                     <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onUpload(null, "light")}>
@@ -243,7 +251,7 @@ export function IconsWorkspace() {
                     </div>
                     <label className={btnSecondary + " cursor-pointer"}>
                       {state.darkArt.image ? "Replace" : "Upload dark"}
-                      <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null, "dark")} />
+                      <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(pickedFile(e), "dark")} />
                     </label>
                     {state.darkArt.image ? (
                       <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onUpload(null, "dark")}>
@@ -290,7 +298,7 @@ export function IconsWorkspace() {
               clientKey={clientKeyOf(brand.slug)}
               clientLabel={brand.source === "client" ? brand.name : "Gitwork"}
               current={state}
-              onOpen={(d) => setState(normalizeIconState(d))}
+              onOpen={(d) => openDesign(normalizeIconState(d))}
             />
             {drive.available ? (
               <button
@@ -375,7 +383,7 @@ export function IconsWorkspace() {
                       <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{i === 0 ? "Current" : `Pinned ${i}`}</span>
                       {i > 0 ? (
                         <span className="flex gap-3 text-[12px] font-medium">
-                          <button type="button" className="text-[var(--brand-600)]" onClick={() => setState(v.state)}>
+                          <button type="button" className="text-[var(--brand-600)]" onClick={() => openDesign(v.state)}>
                             Use this
                           </button>
                           <button type="button" className="text-[var(--danger-500)]" onClick={() => setPinned((p) => p.filter((x) => x.id !== v.id))}>

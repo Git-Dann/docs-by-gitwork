@@ -32,7 +32,7 @@ a project is picked, the link is spent.
 3. **It's close to a card, or two cards share its title**: it waits under **Review**.
 4. **Nothing like it**: a new card. From the AI collector it waits under Review instead, always.
 
-### How soon (§467)
+### How soon (§470)
 
 | | Changed here | Changed in the tool |
 |---|---|---|

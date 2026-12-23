@@ -134,8 +134,9 @@ export async function listDueMonitorIds(now: number = Date.now(), cap = 5): Prom
   const monitors = await prisma.pulseMonitor.findMany({
     where: { isActive: true, frequency: { not: "OFF" }, workspace: ACTIVE_WORKSPACE }, // §368: not for a suspended business
     select: { id: true, frequency: true, lastRunAt: true },
+    // No cap here: the ones not run for longest are often weekly monitors that aren't due, and
+    // twenty of those used to hide every daily one behind them (§468).
     orderBy: { lastRunAt: { sort: "asc", nulls: "first" } },
-    take: cap * 4,
   });
   const due = monitors.filter((m) => {
     const interval = FREQUENCY_MS[(m.frequency as MonitorFrequency) ?? "DAILY"];
@@ -269,7 +270,7 @@ async function runMonitorScan(
     where: { id: scan.id },
     select: {
       healthScore: true, status: true,
-      checks: { where: { status: "FAIL", trustBucket: "CONFIRMED" }, select: { checkKey: true } },
+      checks: { where: { status: "FAIL", trustBucket: "CONFIRMED" }, select: { checkKey: true, label: true } },
     },
   });
 
@@ -278,10 +279,11 @@ async function runMonitorScan(
     const newScore = completedScan.healthScore;
     const prevCriticalKeys = Array.isArray(monitor.lastCriticalKeys)
       ? (monitor.lastCriticalKeys as string[]).filter((k): k is string => typeof k === "string")
-      : [];
+      : null;
     const newCriticalKeys = completedScan.checks.map((c) => c.checkKey);
+    const labels = Object.fromEntries(completedScan.checks.map((c) => [c.checkKey, c.label]));
 
-    const decision = evaluateMonitorAlert({ prevScore, newScore, alertThreshold: monitor.alertThreshold, prevCriticalKeys, newCriticalKeys });
+    const decision = evaluateMonitorAlert({ prevScore, newScore, alertThreshold: monitor.alertThreshold, prevCriticalKeys, newCriticalKeys, labels });
     if (decision.alert) {
       await sendMonitorAlert(monitor, { ...decision, prevScore, newScore, scanId: scan.id });
     }
@@ -302,22 +304,25 @@ async function runMonitorScan(
   }
 }
 
-/** PURE alert decision — fire on a score drop ≥ threshold OR a newly-appeared
- *  CONFIRMED-critical finding. Pulled out so it's unit-testable. */
+/** PURE alert decision — fire on a score drop ≥ threshold OR a newly-appeared CONFIRMED problem.
+ *  A monitor's first run has nothing to compare with (`prevCriticalKeys` null), so nothing is
+ *  new yet (§468). Pulled out so it's unit-testable. */
 export function evaluateMonitorAlert(args: {
   prevScore: number | null;
   newScore: number;
   alertThreshold: number;
-  prevCriticalKeys: string[];
+  prevCriticalKeys: string[] | null;
   newCriticalKeys: string[];
+  /** What each check is called, for the message. */
+  labels?: Record<string, string>;
 }): { alert: boolean; scoreDrop: number; newCriticals: string[]; reasons: string[] } {
   const scoreDrop = args.prevScore !== null ? args.prevScore - args.newScore : 0;
   const scoreDropAlert = args.prevScore !== null && scoreDrop >= args.alertThreshold;
-  const prev = new Set(args.prevCriticalKeys);
-  const newCriticals = args.newCriticalKeys.filter((k) => !prev.has(k));
+  const prev = new Set(args.prevCriticalKeys ?? []);
+  const newCriticals = args.prevCriticalKeys ? args.newCriticalKeys.filter((k) => !prev.has(k)) : [];
   const reasons: string[] = [];
   if (scoreDropAlert) reasons.push(`Health score dropped ${scoreDrop} points (${args.prevScore} → ${args.newScore})`);
-  if (newCriticals.length > 0) reasons.push(`${newCriticals.length} new confirmed critical issue(s): ${newCriticals.join(", ")}`);
+  if (newCriticals.length > 0) reasons.push(`${newCriticals.length} new confirmed ${newCriticals.length === 1 ? "problem" : "problems"}: ${newCriticals.map((k) => args.labels?.[k] ?? k).join(", ")}`);
   return { alert: scoreDropAlert || newCriticals.length > 0, scoreDrop, newCriticals, reasons };
 }
 

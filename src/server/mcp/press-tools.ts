@@ -34,6 +34,7 @@ import {
   suggestedSigner,
 } from "@/server/documents/press-sign";
 import { createSuiteDocument, createSuiteFollowUp, setInvoicePaid } from "@/server/documents/press-suite/create";
+import { pressEditLock } from "@/server/documents/press-file";
 import { canReachDocument } from "@/server/mcp/document-scope";
 import { assertCanManage, reachable } from "@/server/mcp/document-tools";
 import type { ToolDef } from "@/server/mcp/tool-kit";
@@ -70,6 +71,9 @@ export function pressPlainText(bytes: Uint8Array): string {
 }
 
 async function saveBytes(documentId: string, bytes: Uint8Array) {
+  // Out for signature, or signed: the app refuses the same edit (§467).
+  const locked = await pressEditLock(documentId);
+  if (locked) throw new Error(locked);
   if (bytes.byteLength > MAX_PRESS_BYTES) {
     throw new Error(`That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB, over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`);
   }

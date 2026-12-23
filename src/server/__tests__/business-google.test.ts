@@ -29,6 +29,9 @@ vi.mock("@/lib/prisma", () => ({
       update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => Object.assign(state.invites.find((i) => i.id === where.id)!, data)),
     },
     workspaceMember: {
+      findUnique: vi.fn(async ({ where }: { where: { workspaceId_userId: Row } }) =>
+        state.members.find((m) => m.userId === where.workspaceId_userId.userId && m.workspaceId === where.workspaceId_userId.workspaceId) ?? null,
+      ),
       upsert: vi.fn(async ({ create }: { create: Row }) => {
         const m = { id: `m${state.members.length + 1}`, archivedAt: null, ...create };
         state.members.push(m);
@@ -46,6 +49,9 @@ vi.mock("@/server/permissions", () => ({ recomputeMember: vi.fn(async () => []) 
 // Seat limits are tested in src/server/billing/__tests__/seats.test.ts and against a real
 // database in tests/isolation/workspace-gate.test.ts (§368); here every seat is free.
 vi.mock("@/server/billing/seats", () => ({ assertSeatAvailable: vi.fn(async () => undefined), seatRefusal: vi.fn(async () => null) }));
+
+const queueSeatSync = vi.hoisted(() => vi.fn());
+vi.mock("@/server/billing/workspace-billing", () => ({ queueSeatSync }));
 
 import { businessGoogleAllowed, provisionBusinessGoogleUser } from "../auth/business-google";
 
@@ -73,6 +79,15 @@ describe("Google sign-in for a business", () => {
     const id = await provisionBusinessGoogleUser("jo@canary.test", "Jo");
     expect(id).toBeTruthy();
     expect(state.members[0]).toMatchObject({ workspaceId: "ws-c", role: "DEVELOPER" });
+    expect(queueSeatSync).toHaveBeenCalledWith("ws-c");
+  });
+
+  it("an invite doesn't bring back an archived member, and isn't used up (§467)", async () => {
+    state.users.push({ id: "old", email: "gone@canary.test" });
+    state.members.push({ id: "m-old", userId: "old", workspaceId: "ws-c", archivedAt: new Date() });
+    state.invites.push({ id: "i", email: "gone@canary.test", workspaceId: "ws-c", status: "PENDING", role: "DEVELOPER", expiresAt: new Date(Date.now() + 1e8) });
+    expect(await provisionBusinessGoogleUser("gone@canary.test", null)).toBeNull();
+    expect(state.invites[0].status).toBe("PENDING");
   });
 
   it("refuses an unknown domain and Gitwork's domain", async () => {

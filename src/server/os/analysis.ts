@@ -3,6 +3,7 @@
 // follow-ups and open questions. Uses the workspace's own key through completeText, so usage is
 // recorded and nothing falls back to Gitwork's key. Spec: docs/plans/foundry-os-meeting-intelligence.md §7.
 
+import { namedSince, swapLabels, type VoicedLine } from "@/lib/speakers";
 import { prisma } from "@/lib/prisma";
 import { pushToOsUser } from "@/server/os/push";
 import { completeText, parseJsonObject, resolveAiConfig, type WorkspaceAiFields } from "@/server/ai-provider";
@@ -131,8 +132,11 @@ export async function analyseOsMeeting(meetingId: string): Promise<AnalysisOutco
     return fail(meetingId, isAiBudgetStopped(err) ? err.message : "The AI call failed. It will be retried.");
   }
 
-  const analysis = normaliseAnalysis(parseJsonObject<unknown>(raw));
-  if (!analysis) return fail(meetingId, "The AI reply could not be read. It will be retried.");
+  const read = normaliseAnalysis(parseJsonObject<unknown>(raw));
+  if (!read) return fail(meetingId, "The AI reply could not be read. It will be retried.");
+  // Anyone named while it was being written (§465): the notes should say who, not "Speaker 1".
+  const now = await prisma.meeting.findUnique({ where: { id: meetingId }, select: { transcriptData: true } });
+  const analysis = swapLabels(read, namedSince((now?.transcriptData ?? []) as unknown as VoicedLine[]));
 
   await prisma.$transaction([
     prisma.meeting.update({

@@ -1,11 +1,11 @@
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { PressEditor } from "@/components/docs-suite/press-editor";
 import { PressShareControls } from "@/components/docs-suite/press-share-controls";
 import { PressSuiteActions } from "@/components/docs-suite/press-suite-actions";
 import { invoicePayment, readSuiteMoney } from "@/lib/press-billing";
-import { canShareDocs, canUseBusinessSuite, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { canShareDocs, canUseBusinessSuite } from "@/server/auth/effective-user";
+import { pageUser } from "@/server/auth/page-user";
 import { loadDocumentForViewer } from "@/server/documents-load";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { prisma } from "@/lib/prisma";
@@ -25,9 +25,8 @@ export default async function PressDocumentPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const user = await getEffectiveUserOrNull(
-    new Request("http://foundry.local", { headers: await headers() }),
-  );
+  const user = await pageUser();
+  if (!user) return null; // a link preview: the page's title and image, and nothing in it
   const document = await loadDocumentForViewer(user, id).catch(() => null);
   if (!document || document.documentType !== "PRESS") notFound();
 

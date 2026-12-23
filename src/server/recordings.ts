@@ -10,6 +10,7 @@ import type { OsActor } from "@/server/os/auth";
 import { deleteOsRecording, fileOsMeeting, filingClients, renameOsMeeting } from "@/server/os/filing";
 import { OsIngestError } from "@/server/os/ingest";
 import { getOsMeeting, listOsMeetings, setOsActionItemDone } from "@/server/os/meetings";
+import { nameOsSpeakers } from "@/server/os/speakers";
 import { isExternalRole } from "@/types/auth";
 
 /** The caller as the recorder. Refuses a guest, and "view as": someone's recordings are private. */
@@ -29,12 +30,13 @@ export async function loadRecording(user: EffectiveUser, id: string) {
   return getOsMeeting(asRecorder(user), id);
 }
 
-/** Rename, file, or both. Answers with whichever changed. */
-export async function changeRecording(actor: OsActor, id: string, change: { title?: string; clientId?: string | null }) {
+/** Rename, file, name the speakers, or any of them together. Answers with whichever changed. */
+export async function changeRecording(actor: OsActor, id: string, change: { title?: string; clientId?: string | null; speakers?: Record<string, string> }) {
   // Filing first: it is the one that can be refused, and then nothing has changed.
   const filed = change.clientId === undefined ? {} : await fileOsMeeting(actor, id, change.clientId);
   const renamed = change.title === undefined ? {} : await renameOsMeeting(actor, { meetingId: id }, change.title);
-  return { ...filed, ...renamed };
+  const named = change.speakers === undefined ? {} : await nameOsSpeakers(actor, { meetingId: id }, change.speakers);
+  return { ...filed, ...renamed, ...named };
 }
 
 export async function deleteRecording(user: EffectiveUser, id: string) {

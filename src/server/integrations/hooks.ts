@@ -1,5 +1,5 @@
 /**
- * Being told of changes as they happen (CLAUDE.md §467), so a move on the client's board shows on
+ * Being told of changes as they happen (CLAUDE.md §470), so a move on the client's board shows on
  * ours in seconds rather than at the next five-minute check. That check still runs: a notification
  * that's lost, refused or never sent only means waiting for it.
  *

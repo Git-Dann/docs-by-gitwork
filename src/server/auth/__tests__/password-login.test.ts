@@ -236,7 +236,7 @@ describe("a guest owns their own name", () => {
 
   it("lets a password account edit its name, and refuses a Google one", () => {
     const src = read("src/app/api/account/route.ts");
-    expect(src).toMatch(/isPasswordLoginAllowed\(membership\?\.role\)/);
+    expect(src).toMatch(/isPasswordLoginAllowed\(membership\?\.role, membership\?\.workspace\.slug\)/);
     expect(src).toMatch(/managed by Google Workspace/);
   });
 
