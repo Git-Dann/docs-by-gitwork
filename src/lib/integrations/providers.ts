@@ -42,6 +42,8 @@ export interface ProviderInfo {
   helpUrl: string | null;
   /** Changes made in Foundry can go back to it (§447). Its adapter has a `writer`. */
   writes: boolean;
+  /** What the picker calls it, where its own name doesn't say when to choose it. */
+  offeredAs?: string;
   /** Its versions, milestones or projects become releases on the client's Plan (§448). */
   releases?: boolean;
   /** Minutes between scheduled syncs, for a tool that counts its calls. Otherwise every run (five). */
@@ -223,7 +225,8 @@ export const PROVIDERS: readonly ProviderInfo[] = [
   },
   {
     id: "PUSH",
-    label: "Anything else",
+    label: "Automation",
+    offeredAs: "Anything else",
     blurb: "An address for Zapier, Make, n8n or your own code to send work to",
     auth: "push",
     item: "item",

@@ -17,7 +17,7 @@ Integrations → Add**. Admins and Super Admins only. History: §193, §445, §4
 | Notion | Pastes an integration secret, and adds that integration to the database | A database |
 | Airtable | Pastes a personal access token | A table |
 | monday.com | Pastes a personal API token | A board |
-| Anything else | You paste an address of ours into Zapier, Make, n8n or their code | What's sent to it |
+| Anything else (shown as Automation) | You paste an address of ours into Zapier, Make, n8n or their code | What's sent to it |
 | Data feed | Gives an address returning JSON or CSV | That address |
 | AI collector | Nobody: you give it links or text | What you gave it |
 
@@ -67,7 +67,7 @@ goes into its release. A date moved there moves the bar here.
 
 ## Anything else: sending work to an address
 
-**Add → Anything else** shows an address once. Paste it into the webhook step and send a POST, as
+**Add → Anything else**, say where the work comes from, and an address is shown once. Paste it into the webhook step and send a POST, as
 JSON or a form:
 
 ```json

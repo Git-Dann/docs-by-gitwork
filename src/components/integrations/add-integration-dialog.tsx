@@ -77,6 +77,38 @@ export function PushAddress({ url }: { url: string }) {
   );
 }
 
+/** Named before it's made, so two of them can be told apart and looking doesn't leave one behind. */
+function PushForm({ pending, onSubmit }: { pending: boolean; onSubmit: (name: string) => void }) {
+  const [name, setName] = useState("");
+  return (
+    <form
+      className="flex min-h-0 flex-1 flex-col"
+      onSubmit={(e) => {
+        e.preventDefault();
+        // As in CollectorForm: the Edit client form underneath mustn't hear this.
+        e.stopPropagation();
+        if (name.trim()) onSubmit(name.trim());
+      }}
+    >
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+        <p className="text-[14px] leading-relaxed text-[var(--text-2)]">
+          You get an address to paste into Zapier, Make, n8n or your own code. Whatever is sent to it lands on this client&apos;s board.
+        </p>
+        <label className="block">
+          <span className="app-field-label mb-1.5">Where the work comes from</span>
+          <input className="app-input" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} placeholder="Basecamp, through Zapier" autoFocus />
+          <span className="app-field-hint mt-1 block">So you can tell it from the others.</span>
+        </label>
+      </div>
+      <div className="flex shrink-0 justify-end border-t border-[var(--border-1)] px-5 py-3">
+        <Button type="submit" variant="primary" size="sm" loading={pending} disabled={!name.trim()}>
+          Make the address
+        </Button>
+      </div>
+    </form>
+  );
+}
+
 function CollectorForm({ pending, onSubmit }: { pending: boolean; onSubmit: (v: { name?: string; links: string[]; text?: string; brief?: string }) => void }) {
   const [name, setName] = useState("");
   const [links, setLinks] = useState("");
@@ -163,7 +195,7 @@ export function AddIntegrationDialog({
   const failed = (e: unknown) => error("Couldn't add it", e instanceof Error ? e.message : undefined);
 
   function pick(id: IntegrationProviderId) {
-    if (id === "AI") return setPicked(id);
+    if (id === "AI" || id === "PUSH") return setPicked(id);
     add.mutate(
       { provider: id },
       {
@@ -177,7 +209,7 @@ export function AddIntegrationDialog({
   }
 
   return (
-    <IntegrationDialog title={picked ? `ADD ${providerInfo(picked).label.toUpperCase()}` : "ADD AN INTEGRATION"} onClose={onClose} panelClassName="app-dialog-fixed w-full max-w-[560px]">
+    <IntegrationDialog title={picked ? `ADD ${(providerInfo(picked).offeredAs ?? providerInfo(picked).label).toUpperCase()}` : "ADD AN INTEGRATION"} onClose={onClose} panelClassName="app-dialog-fixed w-full max-w-[560px]">
       {picked && !relink ? (
         <div className="shrink-0 px-5 pt-3">
           <Button
@@ -211,17 +243,19 @@ export function AddIntegrationDialog({
             )
           }
         />
+      ) : picked === "PUSH" && !url ? (
+        <PushForm pending={add.isPending} onSubmit={(name) => add.mutate({ provider: "PUSH", name }, { onSuccess: (r) => setUrl(r.connectUrl), onError: failed })} />
       ) : picked && url ? (
         <div className="min-h-0 flex-1 overflow-y-auto p-5">
           {isPush(picked) ? <PushAddress url={url} /> : <ConnectLink url={url} provider={picked} />}
         </div>
       ) : (
-        <ul className="grid min-h-0 flex-1 auto-rows-fr content-start gap-px overflow-y-auto bg-[var(--border-1)] sm:grid-cols-2" data-provider-list>
+        <ul className="grid min-h-0 flex-1 auto-rows-max content-start overflow-y-auto sm:grid-cols-2" data-provider-list>
           {providers.map((p) => {
             const info = providerInfo(p.id);
             const making = add.isPending && add.variables?.provider === p.id;
             return (
-              <li key={p.id} className="bg-[var(--surface-0)]">
+              <li key={p.id} className="border-b border-[var(--border-1)] sm:odd:border-r">
                 <button
                   type="button"
                   disabled={Boolean(p.unavailable) || add.isPending}
@@ -230,8 +264,8 @@ export function AddIntegrationDialog({
                 >
                   <ProviderMark provider={p.id} />
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[14px] font-medium text-[var(--text-1)]">{info.label}</span>
-                    <span className="block text-[12px] text-[var(--text-3)]">{p.unavailable ?? (making ? isPush(p.id) ? "Making the address…" : "Making the link…" : info.blurb)}</span>
+                    <span className="block text-[14px] font-medium text-[var(--text-1)]">{info.offeredAs ?? info.label}</span>
+                    <span className="block text-[12px] text-[var(--text-3)]">{p.unavailable ?? (making ? "Making the link…" : info.blurb)}</span>
                   </span>
                   <ChevronRightIcon className="h-4 w-4 shrink-0 text-[var(--text-4)]" aria-hidden />
                 </button>
