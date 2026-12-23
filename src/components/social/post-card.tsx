@@ -6,17 +6,13 @@
  */
 
 import { useState } from "react";
-import { ArrowDownTrayIcon, CheckIcon, ClipboardDocumentIcon, ExclamationTriangleIcon, PencilSquareIcon, PhotoIcon, ShareIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowPathIcon, ArrowTopRightOnSquareIcon, CheckIcon, ClipboardDocumentIcon, ExclamationTriangleIcon, PencilSquareIcon, PhotoIcon, ShareIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/format";
+import { dueWords } from "@/lib/social/dates";
 import type { SocialPostFields } from "@/types/social";
 import { ArtImage } from "./art-image";
 import { pagesOf, type PostActions } from "./post-actions";
-
-export function dayLabel(date: string | null): string {
-  if (!date) return "No day yet";
-  return new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`));
-}
 
 export function PostCard({
   post,
@@ -25,8 +21,11 @@ export function PostCard({
   canShare,
   draft,
   posted,
+  today,
   onOpen,
   onSave,
+  onGo,
+  onAgain,
   onPosted,
   onDelete,
 }: {
@@ -37,8 +36,13 @@ export function PostCard({
   canShare: boolean;
   draft: boolean;
   posted: boolean;
+  today: string;
   onOpen: () => void;
   onSave?: () => Promise<void>;
+  /** Take it to LinkedIn, or the phone's share sheet. */
+  onGo?: () => void;
+  /** Start a new draft from a posted one. */
+  onAgain?: () => void;
   onPosted?: () => void;
   onDelete: () => void;
 }) {
@@ -53,6 +57,7 @@ export function PostCard({
   };
   const pages = pagesOf(post);
   const carousel = pages.length > 1;
+  const due = dueWords(post.date, today);
   const [first, ...rest] = post.text.split("\n").filter((l) => l.trim());
 
   return (
@@ -68,7 +73,9 @@ export function PostCard({
 
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-3)]">
-          <span className={cn(!post.date && "text-[var(--text-4)]")}>{dayLabel(post.date)}</span>
+          <span className={cn(!posted && due.state === "late" && "font-medium text-[var(--warning-500)]", !posted && due.state === "today" && "font-medium text-[var(--brand-700)]", due.state === "none" && "text-[var(--text-4)]")}>
+            {posted ? due.label.replace("Was due ", "") : due.label}
+          </span>
           {post.about ? <span className="truncate text-[var(--text-4)]">{post.about}</span> : null}
         </div>
         <div className="min-w-0 flex-1">
@@ -100,13 +107,13 @@ export function PostCard({
             <Button variant="primary" size="sm" className="col-span-2" leadingIcon={<CheckIcon className="size-4" />} loading={busy === "save"} onClick={run("save", onSave)}>
               Save to planner
             </Button>
-          ) : canShare ? (
-            <Button variant="primary" size="sm" className="col-span-2" leadingIcon={<ShareIcon className="size-4" />} loading={busy === "go"} onClick={run("go", () => actions.share(post))}>
-              Share
+          ) : posted ? (
+            <Button size="sm" className="col-span-2" leadingIcon={<ArrowPathIcon className="size-4" />} onClick={onAgain}>
+              Use again
             </Button>
           ) : (
-            <Button variant="primary" size="sm" className="col-span-2" loading={busy === "go"} onClick={run("go", () => actions.openLinkedIn(post))}>
-              Open in LinkedIn
+            <Button variant="primary" size="sm" className="col-span-2" leadingIcon={canShare ? <ShareIcon className="size-4" /> : <ArrowTopRightOnSquareIcon className="size-4" />} onClick={onGo}>
+              {canShare ? "Share" : "Open in LinkedIn"}
             </Button>
           )}
         </div>

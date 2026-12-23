@@ -9163,3 +9163,30 @@ is [`docs/integrations.md`](../integrations.md).
 
 Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
 Jira.
+
+## §451 — Social: the next post up front, a guide for posting it, and a calendar
+
+Dan: "make it easy to use". The planner (§444) had everything, but each post was a card among
+twelve and what to do after pressing Open in LinkedIn was in nobody's head but ours.
+
+- **Up next** (`next-up.tsx`): one post, big, at the top. Today's, else the last one missed, else
+  the next one coming (`nextUp`, `src/lib/social/dates.ts`). It isn't repeated in the grid.
+- **The guide** (`post-guide.tsx`) opens with LinkedIn and is there when you come back: paste the
+  image (or add the PDF), press Post, copy the first comment, "I've posted it". ⚠️ LinkedIn and the
+  clipboard must both be asked for inside the click, or the browser refuses, so the guide opens
+  first and fills in what happened after (`Sent`). Foundry still never posts.
+- **Needs you** has a `social` source: your own unposted posts for today and the fortnight before
+  (`dueSocialPosts`). Never a colleague's, never while viewing as someone, never a guest.
+- **Calendar**: drag a post to another day; a posting day with nothing on it offers to write one.
+  Under `md` it is a list, and the day is changed inside the post.
+- **Pictures are chosen by looking**: every one drawn with your headline and brand
+  (`picture-grid.tsx`). Each scene has `sample` words; a picture you leave keeps its own words, so
+  going back loses nothing. Headline colour is tapped word by word (`headline.ts`): the *stars* are
+  still what is stored, but nobody sees them.
+- **Change it by asking** (`POST /api/social/change`): stronger opening, shorter, punchier, warmer,
+  your own words, or another picture idea. Only the half asked for comes back, and it goes through
+  the same rewrite-once-then-flag as a new post (§446). The post itself vouches for the names in it.
+- **Preview** shows roughly where LinkedIn cuts a post (`feed.ts`). LinkedIn doesn't publish the
+  rule, and the page says it's a guide.
+- **Bug found on the way**: two saves of one post could overlap, and a slow older one landing last
+  put the old words back. Saves of a post now go one at a time (`in-turn.ts`).

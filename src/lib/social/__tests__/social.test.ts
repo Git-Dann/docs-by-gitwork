@@ -3,10 +3,13 @@ import { contrastRatio } from "@/lib/contrast";
 import { GITWORK_TONES, tonesFrom } from "../brand";
 import { carouselFrom, partsOfPost } from "../carousel";
 import { cleanPost, fillLink, namesIn, noDashes, strangersIn, type CleanOptions } from "../clean";
-import { nextPostingDates } from "../dates";
+import { dueWords, nextPostingDates, nextUp } from "../dates";
 import { parseDrafts } from "../drafts";
+import { feedOpening, FEED_CUT } from "../feed";
+import { inTurn } from "../in-turn";
+import { headWords, retype, toggleWord } from "../headline";
 import { fromPrice, GITWORK_PROFILE } from "../house";
-import { coversFor, MAX_SLIDES, SCENE_KINDS, scene, writerCovers } from "../scenes";
+import { coversFor, MAX_ITEMS, MAX_SLIDES, SCENE_KINDS, scene, writerCovers } from "../scenes";
 
 const cover = { kind: "say" as const, brand: "acme", tone: 2, head: "Is it *done*?", items: ["No.", "Nearly.", ""] };
 
@@ -147,4 +150,88 @@ describe("dates and drafts", () => {
 it("the built-in Gitwork facts name no client and no person (this repo is public)", () => {
   expect(GITWORK_PROFILE.brands).toEqual([]);
   expect(JSON.stringify(GITWORK_PROFILE)).not.toMatch(/AfterDesk|Leisure|Hitch|Wedge|Fellas|Ace Grading|Steve|Harry/i);
+});
+
+describe("what to post next (§451)", () => {
+  const p = (id: string, date: string | null, postedAt: string | null = null) => ({ id, date, postedAt });
+  const today = "2027-01-06";
+
+  it("today's first, then the last one missed, then the next one coming, then one with no day", () => {
+    const all = [p("undated", null), p("done", today, "2027-01-06T09:00:00Z"), p("old", "2026-12-01"), p("missed", "2027-01-05"), p("next", "2027-01-07"), p("later", "2027-01-08")];
+    expect(nextUp([...all, p("today", today)], today)?.id).toBe("today");
+    expect(nextUp(all, today)?.id).toBe("missed");
+    expect(nextUp([all[0], all[1], all[5], all[4]], today)?.id).toBe("next");
+    expect(nextUp([all[0], all[1]], today)?.id).toBe("undated");
+    expect(nextUp([all[1]], today)).toBeNull();
+  });
+
+  it("says the day the way a person would", () => {
+    expect(dueWords(today, today)).toEqual({ label: "Today", state: "today" });
+    expect(dueWords("2027-01-07", today)).toEqual({ label: "Tomorrow", state: "ahead" });
+    expect(dueWords("2027-01-05", today)).toEqual({ label: "Was due Tue 5 Jan", state: "late" });
+    expect(dueWords("2027-01-12", today).label).toBe("Tue 12 Jan");
+    expect(dueWords("2027-01-01", "2026-12-31").label).toBe("Tomorrow");
+    expect(dueWords(null, today).state).toBe("none");
+  });
+});
+
+describe("colouring a headline without typing stars (§451)", () => {
+  it("reads which words are coloured, punctuation and all", () => {
+    expect(headWords("Is it *really done*?").map((w) => w.on)).toEqual([false, false, true, true]);
+  });
+
+  it("colours and clears a word, joining neighbours into one run", () => {
+    expect(toggleWord("One big idea", 1)).toBe("One *big* idea");
+    expect(toggleWord("One *big* idea", 2)).toBe("One *big idea*");
+    expect(toggleWord("One *big idea*", 1)).toBe("One big *idea*");
+  });
+
+  it("keeps the colour on its word while someone types round it", () => {
+    expect(retype("One *big* idea", "Only one *big idea")).toBe("Only one *big* idea");
+    expect(retype("One *big* idea", "One big idea now")).toBe("One *big* idea now");
+    expect(retype("One *big* idea", "One bigger idea")).toBe("One *bigger* idea");
+    expect(retype("One *big* idea", "One big idea ")).toBe("One *big* idea ");
+    expect(retype("*All*", "")).toBe("");
+  });
+});
+
+describe("saves land in the order they were made (§451)", () => {
+  it("holds a quick second save until a slow first one is in, and other posts don't wait", async () => {
+    const turn = inTurn();
+    const landed: string[] = [];
+    const save = (name: string, ms: number, fail = false) => () =>
+      new Promise<void>((ok, no) => setTimeout(() => (landed.push(name), fail ? no(new Error(name)) : ok()), ms));
+    const first = turn("a", save("a-old", 30, true));
+    const second = turn("a", save("a-new", 0));
+    const other = turn("b", save("b", 5));
+    await expect(first).rejects.toThrow("a-old");
+    await Promise.all([second, other]);
+    expect(landed).toEqual(["b", "a-old", "a-new"]);
+  });
+});
+
+describe("what shows in the feed before more (§451)", () => {
+  it("stops after three lines, blank ones included", () => {
+    expect(feedOpening("One.\n\nTwo.\n\nThree.")).toEqual({ text: "One.\n\nTwo.", cut: true });
+    expect(feedOpening("Short.")).toEqual({ text: "Short.", cut: false });
+  });
+
+  it("cuts a long line at a word", () => {
+    const got = feedOpening("word ".repeat(80));
+    expect(got.cut).toBe(true);
+    expect(got.text.length).toBeLessThanOrEqual(FEED_CUT);
+    expect(got.text.endsWith("word")).toBe(true);
+  });
+});
+
+describe("trying a picture by hand (§451)", () => {
+  it("every picture has words to start with, that it would accept back", () => {
+    for (const kind of SCENE_KINDS) {
+      const s = { kind, ...scene(kind) };
+      if (s.inside) continue;
+      expect(s.sample.length, s.kind).toBeLessThanOrEqual(MAX_ITEMS);
+      if (s.lines) expect(s.sample.length, s.kind).toBeGreaterThan(0);
+      for (const line of s.sample) expect(line.length, s.kind).toBeLessThanOrEqual(200);
+    }
+  });
 });

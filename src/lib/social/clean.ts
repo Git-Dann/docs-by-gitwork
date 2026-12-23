@@ -33,6 +33,8 @@ export interface CleanOptions {
   price?: (s: string) => string;
   /** Client names to flag if the post says one. */
   clientNames?: string[];
+  /** Shorter than this isn't a post. A new one the writer sent back shorter went wrong. */
+  minText?: number;
 }
 
 function cleanArt(raw: unknown, o: CleanOptions): SocialArt {
@@ -89,7 +91,7 @@ export function saidIn(p: Pick<SocialPostFields, "text" | "comment" | "slides">)
 export function cleanPost(raw: unknown, o: CleanOptions): Omit<SocialPostFields, "date"> | null {
   const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
   const text = noDashes(p.text).slice(0, MAX_TEXT);
-  if (text.length < 40 || !p.art) return null;
+  if (text.length < (o.minText ?? 40) || !p.art) return null;
   const cover = cleanArt(p.art, o);
   const price = o.price ?? ((s: string) => s);
   const page = (kind: "point" | "close", head: unknown, body: unknown): SocialArt => ({

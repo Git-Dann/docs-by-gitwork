@@ -15,6 +15,11 @@ interface Scene {
   label: string;
   /** What the lines under "Words in the picture" are, for the person editing. */
   lines: string | null;
+  /**
+   * Words to start from when someone picks this picture by hand (§451): each picture means
+   * something different by its lines, so the last one's words would come out as nonsense.
+   */
+  sample: string[];
   /** What it shows and what to put in it, for the writer. Null = the writer never picks it. */
   brief: string | null;
   /** Only offered when this pack is switched on for the person. */
@@ -32,35 +37,41 @@ const define = <K extends string>(scenes: Record<K, Scene>) => scenes;
 export const SCENES = define({
   say: {
     label: "Big statement",
+    sample: ["Yes.", "But…", "Say why in the post."],
     lines: "Line 1: the answer. Line 2: the second half. Line 3: a small closing line.",
     brief:
       "the headline as a small question, then a huge two-part answer. head = the question. items = [answer under 11 characters, second answer under 13 characters, one closing line under 32 characters]",
   },
   eighty: {
     label: "Big number, not finished",
+    sample: ["80%", "Testing", "Security", "Support"],
     lines: "Line 1: the number. The rest: what's still missing.",
     brief:
       'a huge number that isn\'t finished, over unticked boxes. ONLY for posts about something unfinished. items = ["80%", then 4 to 6 single words still missing]',
   },
   prompt: {
     label: "Chat with an AI builder",
+    sample: ["Build me an app", "Done! It's ready.", "Who can log in", "What happens if it breaks", "Who fixes it"],
     lines: "Line 1: what was asked. Line 2: the reply. The rest: what it left out.",
     brief:
       "a chat with an AI app builder, then a list of what it left out. items = [what was asked, under 26 characters, the cheerful reply, under 26 characters, then 3 or 4 missing things under 27 characters]",
   },
   alerts: {
     label: "3am phone alerts",
+    sample: ["03:12", "Day 8", "Payments: I've been charged twice", "Support: Is anyone there?", "Uptime: Your site is down"],
     lines: "Line 1: the time. Line 2: the day. The rest: alerts, as Sender: message.",
     brief:
       'a phone lock screen in the night, full of bad news. items = [a time like "03:12", a day label like "Day 8", then 3 alerts written "Sender: message" with the message under 26 characters]',
   },
   code: {
     label: "Messy code",
+    sample: ["// TODO: tidy this up", "const user2 = userFinal || userOld", "if (paid === true) {", "  // do not touch", "  await sendInvoice(user2)", "}"],
     lines: "One line of code per line.",
     brief: "a window of funny, messy code. items = 7 to 9 short lines of code under 38 characters, with 2 or 3 honest // comments",
   },
   photo: {
     label: "My photo, with a headline",
+    sample: [],
     lines: null,
     brief: "one of the person's OWN PHOTOS filling the picture, headline over it. For personal opinions and stories. items = []",
     ownColours: true,
@@ -68,6 +79,7 @@ export const SCENES = define({
   },
   portrait: {
     label: "My photo, with a heartbeat line",
+    sample: [],
     lines: null,
     brief: null,
     ownColours: true,
@@ -75,6 +87,7 @@ export const SCENES = define({
   },
   note: {
     label: "Empty desk with a note",
+    sample: ["Back in 2 weeks.", "Good luck!"],
     lines: "What the sticky note says, up to 4 lines.",
     brief:
       "PHOTO of an empty desk with a caravan forecourt outside and a handwritten sticky note on the laptop. items = 2 or 3 handwritten lines, each under 18 characters",
@@ -83,6 +96,7 @@ export const SCENES = define({
   },
   desk: {
     label: "Office full of paperwork",
+    sample: [],
     lines: null,
     brief: "PHOTO of someone at a desk buried in paperwork, caravans outside. items = []",
     pack: "trade",
@@ -90,6 +104,7 @@ export const SCENES = define({
   },
   rain: {
     label: "Rain on the window",
+    sample: [],
     lines: null,
     brief: "PHOTO of caravans through a rainy window. items = []",
     pack: "trade",
@@ -97,6 +112,7 @@ export const SCENES = define({
   },
   tracker: {
     label: "Claim tracker on a phone",
+    sample: ["Claim submitted", "With the supplier", "Approved", "Repair booked"],
     lines: "The steps, the last one is happening now.",
     brief:
       "a phone showing the steps of a warranty claim, last one current. ONLY for posts about customers following their claim. items = 4 or 5 steps under 20 characters",
@@ -105,12 +121,14 @@ export const SCENES = define({
   },
   forms: {
     label: "Pile of claim forms",
+    sample: ["Water", "Heating", "Windows", "Awning", "Fridge", "Electrics"],
     lines: "What each form is for, up to 10.",
     brief: "a pile of paper claim forms. items = 10 one-word things a form could be for",
     pack: "trade",
   },
   launches: {
     label: "Apps we've launched",
+    sample: [],
     lines: null,
     brief: "PHOTO strips of apps we launched. ONLY for posts about launches and crowds. items = []",
     pack: "launches",
@@ -118,12 +136,14 @@ export const SCENES = define({
   },
   point: {
     label: "A point",
+    sample: ["Say it in one sentence."],
     lines: "The sentence under the heading.",
     brief: null,
     inside: true,
   },
   close: {
     label: "Last page",
+    sample: ["Tell me in the comments."],
     lines: "The line at the bottom.",
     brief: null,
     inside: true,

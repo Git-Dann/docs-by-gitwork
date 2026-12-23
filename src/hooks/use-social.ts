@@ -8,7 +8,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
-import type { SocialPlannerDTO, SocialPostDTO, SocialPostFields, SocialProfileDTO } from "@/types/social";
+import { inTurn } from "@/lib/social/in-turn";
+import type { SocialArt, SocialPlannerDTO, SocialPostDTO, SocialPostFields, SocialProfileDTO } from "@/types/social";
 
 const key = (forId: string | null) => ["social", forId ?? "me"] as const;
 
@@ -46,7 +47,8 @@ export function useSocialPosts(forId: string | null) {
   const waiting = useRef(new Map<string, { patch: SavedPatch; timer: ReturnType<typeof setTimeout> }>());
   const [state, setState] = useState<SaveState>("idle");
 
-  const send = useCallback(async (id: string, keepalive = false) => {
+  const [turn] = useState(inTurn);
+  const sendNow = useCallback(async (id: string, keepalive = false) => {
     const w = waiting.current.get(id);
     if (!w) return;
     clearTimeout(w.timer);
@@ -68,6 +70,8 @@ export function useSocialPosts(forId: string | null) {
       throw e;
     }
   }, []);
+  // One save of a post at a time, or a slow older one could land last and undo a newer one.
+  const send = useCallback((id: string) => turn(id, () => sendNow(id)), [sendNow, turn]);
 
   const change = useCallback(
     (id: string, patch: SavedPatch) => {
@@ -90,13 +94,13 @@ export function useSocialPosts(forId: string | null) {
   // Leaving with a change still waiting: send it on the way out.
   useEffect(() => {
     const queue = waiting.current;
-    const flush = () => [...queue.keys()].forEach((id) => void send(id, true).catch(() => {}));
+    const flush = () => [...queue.keys()].forEach((id) => void sendNow(id, true).catch(() => {}));
     window.addEventListener("pagehide", flush);
     return () => {
       window.removeEventListener("pagehide", flush);
       flush();
     };
-  }, [send, forId]);
+  }, [sendNow, forId]);
 
   const create = useCallback(
     async (post: SocialPostFields): Promise<SocialPostDTO> => {
@@ -164,4 +168,16 @@ export interface WriteRequest {
 
 export function writeSocialPost(forId: string | null, input: WriteRequest): Promise<{ post: Omit<SocialPostFields, "date"> }> {
   return apiFetch("/api/social/generate", json("POST", { ...input, for: forId }));
+}
+
+export interface ChangeRequest {
+  what: "words" | "picture";
+  ask: string;
+  text: string;
+  art: SocialArt;
+}
+
+/** The new words, or the new picture, and anything about them to check. */
+export function changeSocialPost(forId: string | null, input: ChangeRequest): Promise<{ text?: string; art?: SocialArt; check: string }> {
+  return apiFetch("/api/social/change", json("POST", { ...input, for: forId }));
 }
