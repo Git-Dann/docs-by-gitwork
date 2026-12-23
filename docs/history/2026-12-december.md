@@ -9301,3 +9301,25 @@ A read through both products, fixing what was wrong rather than adding anything.
 - Failed approvals, cancels and removals say why; lists that fail to load say so instead of "nothing
   here"; rejection notes show; approved leave asks before it's cancelled; people who have left drop
   out of HQ's staffing alerts; HR's "Coming up" shows the day, not only the month.
+
+## §454 — What leaves for a client is only what they were given
+
+A review of everything a client can receive: share pages, one-page links and Slack.
+
+- **Documents.** The share page and the signing page handed the whole document to client components,
+  so "view source" showed internal comments (a Scribe-drafted proposal keeps the meeting summary
+  there), presenter notes, labels and sections switched off. `forPublicDocument`
+  (`src/server/documents/public-view.ts`) is an allow-list for both; signing requests already sent
+  are cut down as they're read. ⚠️ The cover reads a few fields from hidden sections: they're listed
+  there, so a new read needs a line.
+- **The wiki.** The client's copy carried sections that were switched off but filled in, and a link
+  to one page carried every other page, the whole wiki's link and every page's link (behind the wiki
+  sign-in). `scopeWikiForClient` (`src/lib/wiki-client-scope.ts`) empties what no page they have
+  draws. ⚠️ A new section needs a line there as well as in `clientVisibleSections`.
+- **Monday's plan.** My Day fills it with every client's work, and the same text went into every
+  client's channel. Each client now gets only its own lines, plus any written without a client's name.
+- **The standup dialog** ticked clients back on when My Day refreshed, and with nobody ticked a
+  Monday plan still went to everyone. Both fixed.
+- **Push to Slack and Broadcast** said "internal channel" but also post to the one shared with the
+  client; they now say so. A cleared note is no longer replaced by the saved default. The Share
+  timeline text says it shows people and acceptance criteria.

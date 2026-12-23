@@ -15,6 +15,7 @@ import { notFound } from "next/navigation";
 import { buildDocumentFilename } from "@/lib/document-filename";
 import { prisma } from "@/lib/prisma";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
+import { forPublicDocument } from "@/server/documents/public-view";
 import { ProposalPreview } from "@/components/proposals/proposal-preview";
 import { DocsTracker } from "./view-beacon";
 import { DocsAcceptBar } from "./accept-bar";
@@ -95,7 +96,7 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
 
   if (!record) notFound();
 
-  const proposal = serializeProposal(record);
+  const proposal = forPublicDocument(serializeProposal(record));
   // The document renders in ITS workspace's branding. The client hooks used to ask the API, which
   // answers for the viewer, and an anonymous viewer is Gitwork's: so every business's document
   // came out on Gitwork's letterhead. Resolved here from the record instead (§271).

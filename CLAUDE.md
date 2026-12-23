@@ -1237,3 +1237,4 @@ be resolved by reading. Do not renumber either one.
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
 - **§452** — The who's-off Slack post knows bank holidays, and leaves out people who have left
 - **§453** — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly
+- **§454** — What leaves for a client is only what they were given: documents, wiki links and Monday's Slack plan

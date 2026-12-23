@@ -62,6 +62,7 @@ import { EMPTY_BOARD, forPublicBoard, loadTimelineCards, loadWikiBoard, loadWiki
 import { liteBoard } from "@/lib/wiki-board-summary";
 import { isPublishable as isPublishableComparison } from "@/lib/wiki-comparisons";
 import { clientVisibleSections } from "@/lib/wiki-client-visibility";
+import { scopeWikiForClient } from "@/lib/wiki-client-scope";
 import { readDefaultLayout, scopeDefaultLayout, STANDUPS_CARD, type DashboardLayout } from "@/lib/wiki-dashboard-layout";
 import { EMPTY_METRICS, forPublicMetrics, loadWikiMetrics, type WikiMetricsSection } from "./wiki-metrics";
 import { EMPTY_MEETINGS, loadWikiMeetings, type WikiMeetingsSection } from "./wiki-meetings";
@@ -3838,11 +3839,14 @@ export async function getPublicWiki(token: string): Promise<WikiDTO | null> {
     include: WIKI_INCLUDE,
   });
   if (!wiki) return null;
-  return forPublic(await buildDTO(wiki));
+  return forPublic(await buildDTO(wiki), null);
 }
 
-/** Strip what only Gitwork should see from a DTO that is about to leave on a share token. */
-function forPublic(dto: WikiDTO): WikiDTO {
+/**
+ * Strip what only Gitwork should see from a DTO that is about to leave on a share token, and
+ * everything the link doesn't show: `onlySection` is a one-page link's page.
+ */
+function forPublic(dto: WikiDTO, onlySection: string | null): WikiDTO {
   // Hidden metrics and the metrics endpoint/token state are Gitwork's settings, not the
   // client's data — removed here, not merely flagged, so they never reach the browser.
   const trimmed: WikiDTO = {
@@ -3892,9 +3896,9 @@ function forPublic(dto: WikiDTO): WikiDTO {
   // drifted: a different order, and two predicates that disagreed (`metrics` without
   // its `source` check, `estimates` without `isPlannable`). One list, from the one
   // function, and a client sees the same sections in the same order wherever they look.
-  const visibleSections = clientVisibleSections(trimmed);
+  const visibleSections = onlySection ? [onlySection] : clientVisibleSections(trimmed);
   return {
-    ...trimmed,
+    ...scopeWikiForClient(trimmed, onlySection),
     visibleSections,
     // The team's default arrangement, naming only cards the client has: a hidden or retired
     // section must not leak its name through the layout.
@@ -3934,7 +3938,7 @@ export async function resolvePublicWiki(
   // `code` only stops the file contents being read, and `board` only loads the Board as a skeleton,
   // when withLiteParts would blank or summarise them anyway (§430, §435).
   const dtoOpts = { code: opts.code, board: opts.board };
-  if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole, dtoOpts)), token)), onlySection: null };
+  if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole, dtoOpts), null), token)), onlySection: null };
 
   // Otherwise look for a per-section token.
   const bySection = await prisma.clientWiki.findFirst({
@@ -3949,7 +3953,7 @@ export async function resolvePublicWiki(
   const section = Object.keys(map).find((k) => map[k] === token) ?? null;
   if (!section) return null;
   return {
-    wiki: await finish(bySection, scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection, dtoOpts)), token), section)),
+    wiki: await finish(bySection, scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection, dtoOpts), section), token), section)),
     onlySection: section,
   };
 }

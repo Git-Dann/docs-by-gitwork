@@ -17,6 +17,7 @@ import {
   assertCanPublishTaskRollup,
 } from "@/server/auth/effective-user";
 import { assignedClientIds, listTasks } from "@/server/tasks";
+import { weekPlanForClient, weekPlanLine } from "@/lib/tasks/week-plan";
 import { rankPlanQueue } from "@/lib/tasks/plan-match";
 import { getSlackBotToken, postMessage, deleteMessage } from "@/server/slack/client";
 import {
@@ -119,7 +120,7 @@ function dueThisWeek(tasks: TaskDTO[], workDate: Date): TaskDTO[] {
 function suggestWeekPlan(tasks: TaskDTO[], workDate: Date): string {
   const due = dueThisWeek(tasks, workDate);
   if (due.length === 0) return "";
-  return due.map((t) => `• ${t.title} (${t.client.name})`).join("\n");
+  return due.map((t) => weekPlanLine(t.title, t.client.name)).join("\n");
 }
 
 // ─── DTO mapping ────────────────────────────────────────────────────────────
@@ -512,6 +513,9 @@ async function postStandupToSlack(
   );
   const externalChannelByClient = new Map(clients.map((c) => [c.id, c.slackExternalChannelId] as const));
 
+  // Every client this person has work for, not only those being posted to: the plan names them all.
+  const nameByClient = new Map(tasks.map((t) => [t.client.id, t.client.name] as const));
+
   const who = user.name?.trim() || user.email;
   const weekday = WEEKDAYS[workDate.getUTCDay()];
   const workdayLabel = `${weekday} ${ymd(workDate)}`;
@@ -557,7 +561,7 @@ async function postStandupToSlack(
       phase: input.phase,
       who,
       workdayLabel,
-      weekPlan: isMon ? input.weekPlan ?? null : null,
+      weekPlan: isMon ? weekPlanForClient(input.weekPlan, nameByClient.get(clientId) ?? "", [...nameByClient.values()]) : null,
       note: input.note ?? null,
       tasks: cardSections.flatMap((g) => g.tasks),
       sections: cardSections,

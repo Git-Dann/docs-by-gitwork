@@ -496,10 +496,13 @@ function PushConfirmModal({
   // option to select which project update we're targeting").
   const multiClient = clientsInPhase.length >= 2;
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  // Reset the selection (default: all) whenever the modal (re)opens for a phase.
+  // Reset the selection (default: all) only when the modal (re)opens for a phase. My Day refetches
+  // when the window is focused, which hands over a new list: resetting on that ticked a client
+  // back on after they'd been unticked, and the update went to their channel.
   useEffect(() => {
     setSelected(new Set(clientsInPhase.map((c) => c.id)));
-  }, [phase, clientsInPhase]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see above: opening only
+  }, [phase]);
 
   const activeIds = multiClient ? selected : new Set(clientsInPhase.map((c) => c.id));
   const shownGroups = groups
@@ -507,7 +510,8 @@ function PushConfirmModal({
     .filter((g) => g.tasks.length > 0);
   const shownCount = shownGroups.reduce((n, g) => n + g.tasks.length, 0);
   const shownClients = clientsInPhase.filter((c) => activeIds.has(c.id));
-  const nothing = shownCount === 0 && !weekPlan;
+  // Nobody ticked is nothing to send, week plan or not: the server reads an empty list as "all".
+  const nothing = (multiClient && selected.size === 0) || (shownCount === 0 && !weekPlan);
 
   function toggleClient(id: string) {
     setSelected((prev) => {
@@ -570,7 +574,7 @@ function PushConfirmModal({
 
         <p className="text-[13px] text-[var(--text-3)]">
           {shownClients.length > 0
-            ? `Posts to ${shownClients.length} client ${shownClients.length === 1 ? "channel" : "channels"}: ${shownClients.map((c) => c.name).join(", ")}.`
+            ? `Posts to ${shownClients.length} client ${shownClients.length === 1 ? "channel" : "channels"}: ${shownClients.map((c) => c.name).join(", ")}. A channel shared with the client gets it too.`
             : "This won't post to any client channel — nothing selected with a linked Slack channel."}
         </p>
 

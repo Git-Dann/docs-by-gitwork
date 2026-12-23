@@ -137,7 +137,8 @@ export function ProjectUpdateComposer({
         categoryIds: [...includedCats],
         statusGroups: [...statusGroups],
         detail,
-        note: note.trim() || undefined,
+        // "" posts no note. Left out, the server falls back to the saved default you just cleared.
+        note: note.trim(),
         markPhases: markPhases.length ? markPhases : undefined,
         toRollup,
         saveAsDefaults: saveDefaults,
@@ -167,7 +168,7 @@ export function ProjectUpdateComposer({
           Project update — {clientName}
         </h3>
         <p className="mt-0.5 text-xs text-[var(--text-4)]">
-          Posts the current board to this client&apos;s internal Slack channel.
+          Posts the current board to this client&apos;s internal Slack channel, and to the channel shared with the client if one is linked.
         </p>
       </div>
 

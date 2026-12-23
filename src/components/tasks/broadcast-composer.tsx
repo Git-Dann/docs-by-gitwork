@@ -129,7 +129,7 @@ function BroadcastModal({ onClose }: { onClose: () => void }) {
             Post an update
           </h2>
           <p className="mt-0.5 text-xs text-[var(--text-4)]">
-            Sends to each selected client&apos;s internal Slack channel.
+            Sends to each selected client&apos;s internal Slack channel, and to the channel shared with the client if one is linked.
           </p>
         </div>
       </div>

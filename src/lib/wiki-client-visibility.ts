@@ -26,6 +26,11 @@ const TYPE_TO_SECTION: Partial<Record<WikiPageType, WikiSection>> = {
   DATA_MODEL: "data-model",
 };
 
+/** The section a doc page shows as, or null for one the client's wiki never draws. */
+export function wikiPageSection(type: string): WikiSection | null {
+  return TYPE_TO_SECTION[type as WikiPageType] ?? null;
+}
+
 /** The sections a client sees, in navigation order. Dashboard is always first. */
 export function clientVisibleSections(wiki: WikiDTO): WikiSection[] {
   // The public portal only surfaces sections that have real content. Empty doc
