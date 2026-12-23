@@ -3,6 +3,8 @@
  * a query scoped to the wrong client really does come back empty.
  */
 
+import { Prisma } from "@prisma/client";
+
 export type Row = Record<string, unknown>;
 
 function matches(row: Row, where: Row = {}, tables: Tables): boolean {
@@ -36,35 +38,49 @@ export interface Tables {
   audit: Row[];
 }
 
+/** A write as Postgres keeps it: JSON null is null, and a card's updatedAt always moves on. */
+let clock = Date.parse("2026-12-02T00:00:00.000Z");
+function written(name: string, data: Row): Row {
+  const out = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === Prisma.DbNull ? null : v]));
+  return name === "tasks" ? { ...out, updatedAt: new Date((clock += 1000)) } : out;
+}
+
 export function fakeDb() {
   const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], audit: [] };
   let n = 0;
   const table = (name: keyof Tables, defaults: () => Row = () => ({})) => {
     const rows = () => tables[name];
+    /** What a read hands back: a snapshot, so a later write doesn't change it underneath. */
+    const seen = (r: Row | undefined): Row | null => (r ? { ...r, ...(name === "links" ? { connection: tables.connections.find((c) => c.id === r.connectionId) } : {}) } : null);
     const find = (where?: Row) => rows().filter((r) => matches(r, where, tables));
     return {
-      findFirst: async ({ where }: { where?: Row } = {}) => find(where)[0] ?? null,
-      findUnique: async ({ where }: { where: Row }) => find(where)[0] ?? null,
+      findFirst: async ({ where }: { where?: Row } = {}) => seen(find(where)[0]),
+      findFirstOrThrow: async ({ where }: { where: Row }) => {
+        const r = find(where)[0];
+        if (!r) throw new Error(`no ${name} row`);
+        return seen(r)!;
+      },
+      findUnique: async ({ where }: { where: Row }) => seen(find(where)[0]),
       findUniqueOrThrow: async ({ where }: { where: Row }) => {
         const r = find(where)[0];
         if (!r) throw new Error(`no ${name} row`);
-        return r;
+        return seen(r)!;
       },
-      findMany: async ({ where, skip = 0, take }: { where?: Row; skip?: number; take?: number } = {}) => find(where).slice(skip, take === undefined ? undefined : skip + take),
+      findMany: async ({ where, skip = 0, take }: { where?: Row; skip?: number; take?: number } = {}) => find(where).slice(skip, take === undefined ? undefined : skip + take).map((r) => seen(r)!),
       count: async ({ where }: { where?: Row } = {}) => find(where).length,
       create: async ({ data }: { data: Row }) => {
-        const row = { id: `${name}-${++n}`, createdAt: new Date(), ...defaults(), ...data };
+        const row = { id: `${name}-${++n}`, createdAt: new Date(), ...defaults(), ...written(name, data) };
         rows().push(row);
         return row;
       },
       update: async ({ where, data }: { where: Row; data: Row }) => {
         const r = find(where)[0];
         if (!r) throw new Error(`no ${name} row to update`);
-        return Object.assign(r, data);
+        return Object.assign(r, written(name, data));
       },
       updateMany: async ({ where, data }: { where: Row; data: Row }) => {
         const hit = find(where);
-        hit.forEach((r) => Object.assign(r, data));
+        hit.forEach((r) => Object.assign(r, written(name, data)));
         return { count: hit.length };
       },
       deleteMany: async ({ where }: { where: Row }) => {
@@ -81,13 +97,20 @@ export function fakeDb() {
     };
   };
   const client = {
-    integrationConnection: table("connections", () => ({ status: "PENDING", credentials: null, pendingSites: null, scopeKey: null, siteId: null, siteUrl: null, siteName: null, lastSyncedAt: null, syncLockedUntil: null, config: null })),
-    integrationLink: table("links"),
+    integrationConnection: table("connections", () => ({ status: "PENDING", credentials: null, pendingSites: null, scopeKey: null, siteId: null, siteUrl: null, siteName: null, sendChanges: false, lastSyncedAt: null, syncLockedUntil: null, config: null })),
+    integrationLink: table("links", () => ({ holds: null, localSeenAt: null, stuck: false, externalUpdatedAt: null })),
     integrationReview: table("reviews", () => ({ status: "PENDING" })),
     task: table("tasks", () => ({ parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, description: null, dueDate: null })),
     taskComment: table("comments"),
     workspace: { findUniqueOrThrow: async () => ({ id: "ws1" }) },
     $executeRaw: async () => 1,
+    /** The engine's one raw read: links whose card has moved on since they last looked. */
+    $queryRaw: async (_sql: TemplateStringsArray, connectionId: string, retry: boolean) =>
+      tables.links.flatMap((l) => {
+        const t = tables.tasks.find((x) => x.id === l.localId);
+        const due = l.connectionId === connectionId && t && (!l.localSeenAt || (t.updatedAt as Date) > (l.localSeenAt as Date) || (retry && l.stuck));
+        return due ? [{ id: l.id }] : [];
+      }),
   };
   /** Rolls back on a throw, as the real one does. */
   const prisma = {

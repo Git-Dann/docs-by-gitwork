@@ -12,7 +12,7 @@ export interface IntegrationSyncStats {
   updated: number;
   /** Fields where both sides had changed and the client's value was kept. */
   overwritten: number;
-  /** Foundry edits that will go back to the tool once write-back ships. */
+  /** Foundry edits kept here because nothing is being sent to this tool. */
   waitingToPush: number;
   /** The run stopped at its time budget; the next one carries on. */
   partial: boolean;
@@ -24,6 +24,9 @@ export interface IntegrationSyncStats {
   /** New questions for a person. */
   toReview?: number;
   notes?: string[];
+  /** Cards whose changes went to the tool, and changes it wouldn't take (§447). */
+  sent?: number;
+  refused?: number;
 }
 
 export interface IntegrationConnectionDTO {
@@ -44,6 +47,11 @@ export interface IntegrationConnectionDTO {
   linkedCount: number;
   /** Items waiting for a person to say what they are. */
   reviewCount: number;
+  /** Whether Foundry's changes go back to it; null when the tool can't be written to. */
+  sendChanges: boolean | null;
+  /** Cards with a change the tool wouldn't take: how many, and the first few. */
+  stuckCount: number;
+  stuck: { taskId: string; key: string | null; title: string; reasons: string[] }[];
   createdAt: string;
 }
 
@@ -86,8 +94,17 @@ export interface ReviewOutcome {
   failed: { id: string; title: string; message: string }[];
 }
 
+/** What a card is tied to outside Foundry, for the task drawer (§447). */
+export interface CardIntegration {
+  linked: { tool: string; key: string | null; url: string | null; stuck: string[] } | null;
+  /** Connections an Admin could add this card to. */
+  canAddTo: { id: string; tool: string; name: string }[];
+}
+
 interface ConnectLinkBase {
   provider: IntegrationProviderId;
+  /** Changes on the board will be made in their tool too. */
+  sends: boolean;
   clientName: string;
 }
 

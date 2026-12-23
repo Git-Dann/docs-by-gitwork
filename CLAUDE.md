@@ -1229,4 +1229,5 @@ be resolved by reading. Do not renumber either one.
 - **§444** — Social: a LinkedIn planner for each person, with images and carousels
 - **§445** — Integrations: any tool, matched to the board, and an AI that reads links
 - **§446** — Social: a post that names someone not in the facts is rewritten, then flagged
+- **§447** — Jira is two-way: a change made in Foundry is made in Jira
 - **§448** — A failed write is sent once, not twice

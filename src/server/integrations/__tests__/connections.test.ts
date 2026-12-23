@@ -98,7 +98,7 @@ describe("a pasted key, start to finish", () => {
 
     await chooseScopeForLink(token, { groupId: "org", scopeId: "team1" });
     expect(T().connections[0]).toMatchObject({ status: "CONNECTED", scopeKey: "team1", scopeName: "Engineering", siteName: "Acme", connectedByName: "Sam at Acme" });
-    expect(await connectLinkView(token)).toEqual({ provider: "LINEAR", clientName: "Acme", step: "done", scopeName: "Engineering" });
+    expect(await connectLinkView(token)).toEqual({ provider: "LINEAR", clientName: "Acme", sends: false, step: "done", scopeName: "Engineering" });
     await expect(saveCredentialsForLink(token, { apiKey: "someone-elses" })).rejects.toMatchObject({ status: 410 });
     await expect(listScopesForLink(token)).rejects.toMatchObject({ status: 410 });
 
@@ -185,6 +185,18 @@ describe("the same thing twice", () => {
     expect(again.id).not.toBe(id);
     expect(T().connections.map((c) => c.id)).toEqual([again.id]);
     expect([T().links[0].connectionId, T().reviews[0].connectionId]).toEqual([again.id, again.id]);
+  });
+
+  it("doesn't send what built up while a card only followed the tool (§447)", async () => {
+    for (const [sendChanges, holds] of [[false, null], [true, {}]] as const) {
+      h.db.reset();
+      const { id } = await goLive();
+      T().connections[0].sendChanges = sendChanges;
+      T().links.push({ id: "l1", connectionId: id, entityType: "TASK", externalId: "e1", localId: "t1", holds: {}, localSeenAt: new Date() });
+      await disconnectConnection({ ...who, connectionId: id });
+      await goLive();
+      expect(T().links[0].holds).toEqual(holds);
+    }
   });
 });
 
