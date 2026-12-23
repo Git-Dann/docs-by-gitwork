@@ -124,7 +124,7 @@ export function ProfileSharePanel({ data, pageUrl, wallet }: { data: ProfileShar
       </p>
       <div className="mt-4 grid grid-cols-1 gap-2">
         <button type="button" className={btn} onClick={() => void s.copy()}>
-          {s.copied ? <CheckIcon aria-hidden className="h-5 w-5 text-[var(--success-500)]" /> : <LinkIcon aria-hidden className="h-5 w-5" />}
+          {s.copied ? <CheckIcon aria-hidden className="h-5 w-5 text-[var(--success-text)]" /> : <LinkIcon aria-hidden className="h-5 w-5" />}
           {s.copied ? "Link copied" : "Copy link"}
         </button>
         <button type="button" className={btn} onClick={() => void s.share()}>

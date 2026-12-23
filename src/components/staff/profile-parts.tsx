@@ -37,7 +37,7 @@ export function DateWithAttention({ value }: { value: string | null }) {
             "rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.8px]",
             attention === "passed"
               ? "border-[var(--danger-500)] text-[var(--danger-500)]"
-              : "border-[var(--warning-500)] text-[var(--warning-500)]",
+              : "border-[var(--warning-500)] text-[var(--warning-text)]",
           )}
         >
           {attention === "passed" ? "Passed" : "Soon"}

@@ -59,7 +59,7 @@ function ClientShareSwitch({ drive, slug }: { drive: WikiDriveSection; slug: str
       }`}
       data-drive-share
     >
-      {broken ? <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-[var(--warning-500)]" /> : null}
+      {broken ? <ExclamationTriangleIcon className="h-4 w-4 shrink-0 text-[var(--warning-text)]" /> : null}
       {/* A floor on the sentence, so on a phone the buttons wrap below it instead of
           squeezing it into a one-word column. */}
       <span className="min-w-[min(100%,240px)] flex-1">

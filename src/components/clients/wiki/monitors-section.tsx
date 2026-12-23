@@ -258,7 +258,7 @@ export function MonitorStatusBoard({ monitors, incidents = [] }: { monitors: Wik
                   <span>
                     <span style={{ fontFamily: MONO }}>{fmtLatency(m.avgLatencyMs)}</span> avg
                   </span>
-                  <span className={m.stale ? "font-medium text-[var(--warning-500)]" : undefined}>
+                  <span className={m.stale ? "font-medium text-[var(--warning-text)]" : undefined}>
                     {m.stale ? `Last checked ${relTime(m.checkedAt)}` : `Checked ${relTime(m.checkedAt)}`}
                   </span>
                 </div>
@@ -444,7 +444,7 @@ export function MonitorsManager({
                   <span>
                     <span style={{ fontFamily: MONO }}>{fmtLatency(m.latencyMs)}</span>
                   </span>
-                  <span className={m.stale ? "font-medium text-[var(--warning-500)]" : undefined}>
+                  <span className={m.stale ? "font-medium text-[var(--warning-text)]" : undefined}>
                     {m.stale ? `Last checked ${relTime(m.checkedAt)}` : `Checked ${relTime(m.checkedAt)}`}
                   </span>
                 </div>

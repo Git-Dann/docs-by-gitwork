@@ -112,7 +112,6 @@ export const EXTRAS: { name: string; detail: string; evidence: string }[] = [
   { name: "Vulnerable libraries", detail: "The exact library versions in a repo's lockfiles (JavaScript, Python, Go, Rust, Ruby, PHP, Dart, Java, .NET and Swift), checked against the OSV vulnerability database, with the version that fixes each one.", evidence: "src/server/code-health/dependencies.ts" },
   { name: "Benchmarks against real frameworks", detail: "A repo's code health set against 20 well-known open-source frameworks, measured the same way and pinned to a release.", evidence: "src/server/code-health/benchmark.ts" },
   { name: "A weekly email", detail: "A monitored project's score, what was fixed, what appeared and its code health, emailed every week to whoever needs it.", evidence: "src/server/pulse-agents/monitor-digest.ts" },
-  { name: "Fixes as pull requests", detail: "For a GitHub repo, fixes can be opened as a pull request.", evidence: "src/server/pulse-agents/fix-agent.ts" },
   { name: "Shareable reports and PDFs", detail: "A private link to the full report, and a designed PDF.", evidence: "src/app/report/[token]/page.tsx" },
   { name: "Proposals from a scan", detail: "Turn a scan into a costed proposal in Docs.", evidence: "src/app/api/pulse/scans/[scanId]/generate-proposal/route.ts" },
   { name: "A public scanner", detail: "An embeddable widget and a public page, at no charge to the visitor. The full report is emailed as a PDF.", evidence: "src/app/embed/pulse/page.tsx" },

@@ -280,7 +280,7 @@ export function StarterDetail({ starterId }: { starterId: string }) {
 
               {starter.outcomeStats && (
                 <div
-                  className="mt-2 inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--success-50)] px-2 py-1 text-[11px] font-medium text-[var(--success-500)]"
+                  className="mt-2 inline-flex items-center gap-1.5 rounded-[4px] bg-[var(--success-50)] px-2 py-1 text-[11px] font-medium text-[var(--success-text)]"
                   title="Average Pulse health-score change across every project re-scanned after adopting this starter"
                 >
                   <ArrowTrendingUpIcon className="h-3.5 w-3.5" />

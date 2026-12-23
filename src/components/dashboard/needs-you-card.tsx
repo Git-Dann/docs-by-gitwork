@@ -223,7 +223,7 @@ function AllClear({ line, reduce }: { line: string; reduce: boolean }) {
         initial={reduce ? false : { scale: 0.4, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: "spring", stiffness: 420, damping: 18 }}
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--success-50)] text-[var(--success-500)]"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[var(--success-50)] text-[var(--success-text)]"
       >
         <CheckIcon className="h-4 w-4" strokeWidth={2.5} />
       </motion.span>

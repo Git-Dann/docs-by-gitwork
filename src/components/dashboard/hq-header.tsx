@@ -51,9 +51,9 @@ const PLACES: PlaceDef[] = [
   { id: "my-work", label: "My work", href: "/app/my-work", icon: CheckCircleIcon, tint: "bg-[var(--brand-50)] text-[var(--brand-600)]" },
   { id: "social", label: "Social", href: "/app/social", icon: MegaphoneIcon, tint: "bg-[var(--brand-50)] text-[var(--brand-600)]" },
   { id: "recordings", label: "Recordings", href: "/app/recordings", icon: MicrophoneIcon, tint: "bg-[var(--brand-50)] text-[var(--brand-600)]" },
-  { id: "money", label: "Money", href: "/app/money", icon: BanknotesIcon, tint: "bg-[var(--success-50)] text-[var(--success-500)]" },
+  { id: "money", label: "Money", href: "/app/money", icon: BanknotesIcon, tint: "bg-[var(--success-50)] text-[var(--success-text)]" },
   { id: "analytics", label: "Analytics", href: "/app/analytics", icon: ChartBarIcon, tint: "bg-[var(--info-50)] text-[var(--info-500)]" },
-  { id: "starters", label: "Starters", href: "/app/starters", icon: RocketLaunchIcon, tint: "bg-[var(--warning-50)] text-[var(--warning-500)]" },
+  { id: "starters", label: "Starters", href: "/app/starters", icon: RocketLaunchIcon, tint: "bg-[var(--warning-50)] text-[var(--warning-text)]" },
 ];
 
 /** Where each place's card links, for the demo's link check (§354). */

@@ -41,7 +41,7 @@ const KIND_LABEL = { website: "Website", repo: "Repository", store: "Store listi
 
 function scoreClass(score: number | null): string {
   if (score === null) return "text-[var(--text-4)]";
-  return score >= 75 ? "text-[var(--success-500)]" : score >= 50 ? "text-[var(--warning-500)]" : "text-[var(--danger-500)]";
+  return score >= 75 ? "text-[var(--success-text)]" : score >= 50 ? "text-[var(--warning-text)]" : "text-[var(--danger-500)]";
 }
 
 /** What was scanned, as a person would say it. A store link names the store, not a long URL. */
@@ -54,7 +54,7 @@ function subjectOf(scan: PulseScanListItem): { label: string; title: string } {
 function ChangeCell({ by }: { by: number | null | undefined }) {
   if (by === null || by === undefined) return <span className="text-xs text-[var(--text-4)]">—</span>;
   if (by === 0) return <span className="text-xs text-[var(--text-3)]">no change</span>;
-  return <span className={cn("whitespace-nowrap text-xs font-medium", by > 0 ? "text-[var(--success-500)]" : "text-[var(--danger-500)]")}>{by > 0 ? "up" : "down"} {Math.abs(by)}</span>;
+  return <span className={cn("whitespace-nowrap text-xs font-medium", by > 0 ? "text-[var(--success-text)]" : "text-[var(--danger-500)]")}>{by > 0 ? "up" : "down"} {Math.abs(by)}</span>;
 }
 
 // ── Delete button with floating popover confirm ───────────────────────────────

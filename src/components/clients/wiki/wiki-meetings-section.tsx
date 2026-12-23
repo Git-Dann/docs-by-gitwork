@@ -38,7 +38,7 @@ function ActionLine({ a, meta }: { a: WikiMeetingAction; meta?: string }) {
   return (
     <span className="flex gap-2.5 px-1.5 py-1 text-[13px] leading-snug">
       {a.done ? (
-        <CheckCircleIcon className="mt-px h-4 w-4 shrink-0 text-[var(--success-500)]" aria-label="Done" />
+        <CheckCircleIcon className="mt-px h-4 w-4 shrink-0 text-[var(--success-text)]" aria-label="Done" />
       ) : (
         <span aria-label="Open" className="mt-[2px] h-3.5 w-3.5 shrink-0 rounded-full border-2 border-[var(--border-2)]" />
       )}

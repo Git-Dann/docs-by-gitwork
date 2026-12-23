@@ -30,8 +30,8 @@ import { useCountUp } from "@/components/ui/motion/use-count-up";
 
 function scoreColour(score: number | null): string {
   if (score == null) return "text-[var(--text-2)]";
-  if (score >= 75) return "text-[var(--success-500)]";
-  if (score >= 50) return "text-[var(--warning-500)]";
+  if (score >= 75) return "text-[var(--success-text)]";
+  if (score >= 50) return "text-[var(--warning-text)]";
   return "text-[var(--danger-500)]";
 }
 

@@ -10,8 +10,8 @@ import type { PulseScanDiff } from "@/types/pulse";
 
 const GROUPS = [
   { key: "regressed", label: "Got worse", hint: "Was passing, now a problem.", tone: "text-[var(--danger-500)]", sign: "▼" },
-  { key: "newIssues", label: "New problems", hint: "Not seen on the earlier scan.", tone: "text-[var(--warning-500)]", sign: "+" },
-  { key: "fixed", label: "Fixed", hint: "Was a problem, now passing, with proof.", tone: "text-[var(--success-500)]", sign: "✓" },
+  { key: "newIssues", label: "New problems", hint: "Not seen on the earlier scan.", tone: "text-[var(--warning-text)]", sign: "+" },
+  { key: "fixed", label: "Fixed", hint: "Was a problem, now passing, with proof.", tone: "text-[var(--success-text)]", sign: "✓" },
 ] as const;
 
 export function ScoreChange({ diff }: { diff: PulseScanDiff }) {
@@ -19,7 +19,7 @@ export function ScoreChange({ diff }: { diff: PulseScanDiff }) {
   return (
     <span className="tabular-nums">
       {diff.previousScore ?? "?"} → {diff.currentScore ?? "?"}{" "}
-      <span className={cn(by > 0 ? "text-[var(--success-500)]" : by < 0 ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")}>
+      <span className={cn(by > 0 ? "text-[var(--success-text)]" : by < 0 ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")}>
         ({by > 0 ? "+" : ""}{by})
       </span>
     </span>

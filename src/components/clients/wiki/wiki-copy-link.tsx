@@ -77,7 +77,7 @@ export function WikiCopyLinkButton({
       }}
       data-wiki-copy-link
     >
-      {copied ? <CheckIcon className="h-4 w-4 text-[var(--success-500)]" /> : <LinkIcon className="h-4 w-4" />}
+      {copied ? <CheckIcon className="h-4 w-4 text-[var(--success-text)]" /> : <LinkIcon className="h-4 w-4" />}
       {/* The icon alone on a phone, where the label crowded the page's title. */}
       <span className="hidden sm:inline">{copied ? "Copied" : "Copy link"}</span>
     </button>

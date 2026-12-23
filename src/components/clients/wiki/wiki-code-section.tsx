@@ -361,7 +361,7 @@ function VersionView({
           <span className="text-[14px] font-semibold text-[var(--text-1)]" style={{ fontFamily: MONO }}>{version.label}</span>
           {/* Two markers (§153): LIVE is what's running, MASTER is the approved code. */}
           {version.isCurrent && (
-            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--success-50)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success-500)]">
+            <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-[var(--success-50)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--success-text)]">
               <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--success-500)]" /> Live
             </span>
           )}
@@ -376,7 +376,7 @@ function VersionView({
           {version.createdByName ? (
             <span className="whitespace-nowrap text-[11px] text-[var(--text-4)]" title={version.updatedByName ? `Last changed by ${version.updatedByName}` : undefined}>
               by {version.createdByName}
-              {version.createdByClient ? <span className="ml-1 rounded-[3px] bg-[var(--warning-50)] px-1 font-mono text-[9px] font-semibold uppercase text-[var(--warning-500)]">Client</span> : null}
+              {version.createdByClient ? <span className="ml-1 rounded-[3px] bg-[var(--warning-50)] px-1 font-mono text-[9px] font-semibold uppercase text-[var(--warning-text)]">Client</span> : null}
               {version.updatedByName ? ` · changed by ${version.updatedByName}` : ""}
             </span>
           ) : null}
@@ -455,7 +455,7 @@ function VersionView({
               ) : (
                 <>
                   {changes.comparison.changedFiles} file{changes.comparison.changedFiles === 1 ? "" : "s"} ·{" "}
-                  <span className="text-[var(--success-500)]">+{changes.comparison.added}</span>{" "}
+                  <span className="text-[var(--success-text)]">+{changes.comparison.added}</span>{" "}
                   <span className="text-[var(--danger-500)]">−{changes.comparison.removed}</span>
                 </>
               )}
@@ -903,7 +903,7 @@ function ModuleView({
         </h3>
         <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
           {isInternal ? <LockButton slug={slug} module={module} canLock={!isExternal} /> : locked ? (
-            <span title="Locked" className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--warning-500)] bg-[var(--warning-50)] text-[var(--warning-500)]">
+            <span title="Locked" className="inline-flex h-8 w-8 items-center justify-center rounded-[7px] border border-[var(--warning-500)] bg-[var(--warning-50)] text-[var(--warning-text)]">
               <LockClosedIcon className="h-4 w-4" aria-label="Locked" />
             </span>
           ) : null}
@@ -953,7 +953,7 @@ function ModuleView({
 
       {locked ? (
         <p className="flex items-start gap-2 rounded-[8px] border border-[var(--warning-500)] bg-[var(--warning-50)] px-3 py-2 text-[12px] leading-5 text-[var(--text-2)]" data-code-locked>
-          <LockClosedIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-500)]" />
+          <LockClosedIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--warning-text)]" />
           <span>
             Locked by <span className="font-semibold text-[var(--text-1)]">{module.lockedByName ?? "Gitwork"}</span>
             {module.lockedAt ? ` on ${fmtDate(module.lockedAt)}` : ""}. Nothing can be changed until it&apos;s unlocked.

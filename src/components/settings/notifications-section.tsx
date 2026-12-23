@@ -283,9 +283,9 @@ function SettingRow({
           className={cn(
             "mt-0.5 text-[13px]",
             detailTone === "success"
-              ? "text-[var(--success-500)]"
+              ? "text-[var(--success-text)]"
               : detailTone === "warning"
-                ? "text-[var(--warning-500)]"
+                ? "text-[var(--warning-text)]"
                 : "text-[var(--text-3)]",
           )}
         >

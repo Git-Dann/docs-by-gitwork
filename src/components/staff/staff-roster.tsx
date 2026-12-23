@@ -284,7 +284,7 @@ function DeveloperSwitch({
           </button>
         ) : null}
         {handleRemoved ? (
-          <span className="mt-1 block text-[12px] text-[var(--warning-500)]">The GitHub handle will be removed when you save.</span>
+          <span className="mt-1 block text-[12px] text-[var(--warning-text)]">The GitHub handle will be removed when you save.</span>
         ) : null}
       </span>
     </label>
@@ -620,7 +620,7 @@ function HrOverviewCard({ basePath, onTour }: { basePath: string; onTour: () => 
                     <Link href={appHref(i.href)} className="min-w-0 truncate text-[var(--text-1)] hover:underline" title={`${COMING_UP_LABEL[i.kind]}: ${i.name}`}>
                       {i.name} <span className="text-[var(--text-3)]">· {COMING_UP_LABEL[i.kind].toLowerCase()}</span>
                     </Link>
-                    <span className={cn("shrink-0 font-mono text-[12px]", att === "passed" ? "text-[var(--danger-500)]" : "text-[var(--warning-500)]")}>
+                    <span className={cn("shrink-0 font-mono text-[12px]", att === "passed" ? "text-[var(--danger-500)]" : "text-[var(--warning-text)]")}>
                       {formatDue(i.date)}
                     </span>
                   </li>

@@ -46,7 +46,7 @@ export function OverviewCanvas({
       <section className="widget-card overflow-hidden">
         <div className="widget-header">
           <span className="widget-header-label">02 {"// "}READINESS</span>
-          <span className={cn("widget-header-right", ready ? "text-[var(--success-500)]" : undefined)}>
+          <span className={cn("widget-header-right", ready ? "text-[var(--success-text)]" : undefined)}>
             {ready ? "READY TO SEND" : `${blockers} BLOCKER${blockers === 1 ? "" : "S"} · ${warnings} TO CHECK`}
           </span>
         </div>

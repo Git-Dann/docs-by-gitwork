@@ -380,7 +380,7 @@ export function PostEditor({
         <div className={cn("min-w-0 space-y-6", picking && "hidden")}>
           {post.check ? (
             <div className="flex items-start gap-2 rounded-[6px] bg-[var(--warning-50)] p-3 text-sm text-[var(--text-1)]">
-              <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning-500)]" aria-hidden />
+              <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning-text)]" aria-hidden />
               <p className="flex-1 leading-relaxed">{post.check}</p>
               <Button variant="link" onClick={() => onChange({ check: "" })}>
                 Checked

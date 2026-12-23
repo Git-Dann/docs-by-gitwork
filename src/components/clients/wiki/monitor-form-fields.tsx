@@ -228,7 +228,7 @@ function RequestOptions({ form, setForm }: { form: MonitorFormState; setForm: (f
             </button>
           </>
         ) : form.clearHeaders ? (
-          <span className="text-[var(--warning-500)]">Saved headers will be removed when you save.</span>
+          <span className="text-[var(--warning-text)]">Saved headers will be removed when you save.</span>
         ) : null}
         <button type="button" onClick={() => setShowSignIn((v) => !v)} className="text-[var(--brand-700)] hover:underline">
           {showSignIn ? "Hide sign-in" : "Add a username and password"}

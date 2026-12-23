@@ -840,7 +840,7 @@ function WikiUserModal({
                     {reveal ? <EyeSlashIcon className="h-4 w-4" /> : <EyeIcon className="h-4 w-4" />}
                   </button>
                   <button type="button" onClick={async () => { if (await copyText(password)) flash("password"); }} title="Copy password" className="inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-4)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]">
-                    {copied === "password" ? <CheckIcon className="h-4 w-4 text-[var(--success-500)]" /> : <ClipboardDocumentIcon className="h-4 w-4" />}
+                    {copied === "password" ? <CheckIcon className="h-4 w-4 text-[var(--success-text)]" /> : <ClipboardDocumentIcon className="h-4 w-4" />}
                   </button>
                 </div>
               ) : null}

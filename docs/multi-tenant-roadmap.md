@@ -99,7 +99,7 @@ Foundry is single-tenant all the way through.
    - Gate the API routes for each module the same way.
 2. **The workspace's own key wins.**
    - Flip the OpenAI and Gemini precedence in `ai-provider.ts`.
-   - Route the direct `process.env.*_API_KEY` callers through `resolveAiConfig`: embeddings, document-ai, fix-agent and others.
+   - Route the direct `process.env.*_API_KEY` callers through `resolveAiConfig`: embeddings, document-ai and others.
    - Env keys become an explicit "platform key allowed" flag, which only Gitwork has.
 3. **Encrypt plaintext secrets** using the existing `src/lib/encryption.ts`, with read-both compatibility, as the Slack token already does.
 4. **Platform admin, separate from workspace admin.**

@@ -108,7 +108,7 @@ function DevAvatar({ name, avatarUrl }: { name: string; avatarUrl: string | null
 
 /** AM/PM check-in pill — green tick when posted, red cross when missed. */
 function CheckPill({ ok, label }: { ok: boolean; label: string }) {
-  const color = ok ? "var(--success-500)" : "var(--danger-500)";
+  const color = ok ? "var(--success-text)" : "var(--danger-500)";
   return (
     <span
       className="inline-flex items-center gap-0.5 rounded-[4px] border px-1.5 py-0.5"
@@ -307,7 +307,7 @@ export function PortalAnalyticsSection({ days }: { days?: number }) {
         <div className="mt-3 space-y-1.5" style={{ fontFamily: MONO, fontSize: 11, color: "var(--text-3)" }}>
           <div className="flex items-center justify-between">
             <span style={CAPTION}>On roster, no work</span>
-            <span className="tabular-nums" style={{ color: cap.idleDevs > 0 ? "var(--warning-500)" : "var(--text-3)" }}>{cap.idleDevs}</span>
+            <span className="tabular-nums" style={{ color: cap.idleDevs > 0 ? "var(--warning-text)" : "var(--text-3)" }}>{cap.idleDevs}</span>
           </div>
           <div className="flex items-center justify-between">
             <span style={CAPTION}>Avg open tasks / dev</span>

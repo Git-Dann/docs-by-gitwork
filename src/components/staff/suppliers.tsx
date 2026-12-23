@@ -177,7 +177,7 @@ export function SuppliersPanel() {
                     <span
                       className={cn(
                         "font-mono text-[12px]",
-                        renewal === "passed" ? "text-[var(--danger-500)]" : renewal === "soon" ? "text-[var(--warning-500)]" : "text-[var(--text-3)]",
+                        renewal === "passed" ? "text-[var(--danger-500)]" : renewal === "soon" ? "text-[var(--warning-text)]" : "text-[var(--text-3)]",
                       )}
                     >
                       {s.agreementRenewsOn ? `Renews ${formatDate(s.agreementRenewsOn)}` : "No renewal date"}

@@ -26,7 +26,6 @@ import {
  */
 export const PERMISSION_PARENT: Readonly<Record<string, string>> = {
   "pulse.manage": "pulse",
-  "pulse.fixAgent": "pulse",
   "provenance.issue": "provenance",
   "code.manage": "codeclear",
   "code.viewRates": "codeclear",

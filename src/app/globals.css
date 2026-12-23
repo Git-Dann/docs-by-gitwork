@@ -82,6 +82,9 @@
 
   /* Semantic */
   --success-500: #16A34A;
+  /* Words in green or amber. The 500s are fills (3.3:1 on white); these read at AA (§470). */
+  --success-text: #15803D;
+  --warning-text: #B45309;
   --success-50: #DCFCE7;
   --warning-500: #D97706;
   --warning-50: #FEF3C7;
@@ -148,6 +151,8 @@
 
   /* Semantic — brightened 500s for legibility; soft backgrounds become dark tints */
   --success-500: #3DD68C;
+  --success-text: #3DD68C;
+  --warning-text: #F0B429;
   --success-50: rgba(61, 214, 140, 0.14);
   --warning-500: #F0B429;
   --warning-50: rgba(240, 180, 41, 0.15);
@@ -1643,6 +1648,8 @@ h2, h3, h4, h5 {
      collapse onto the document's two-colour system rather than importing a status palette that
      appears nowhere in the brand. This is what made do_dont ticks render app-green. */
   --success-500: var(--doc-accent);
+  --success-text: var(--doc-accent);
+  --warning-text: var(--doc-accent);
   --success-50: var(--doc-accent-tint);
   --info-500: var(--doc-accent);
   --info-50: var(--doc-accent-tint);

@@ -278,7 +278,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
     <div className="space-y-5">
       {saved.state === "failed" && !editing ? (
         <div role="alert" className="flex flex-wrap items-center gap-3 rounded-[10px] bg-[var(--warning-50)] p-4 text-sm text-[var(--text-1)]">
-          <ExclamationTriangleIcon className="size-5 shrink-0 text-[var(--warning-500)]" aria-hidden />
+          <ExclamationTriangleIcon className="size-5 shrink-0 text-[var(--warning-text)]" aria-hidden />
           <p className="min-w-0 flex-1">Your last change isn&apos;t saved yet. Keep this page open.</p>
           <Button onClick={retry}>Try again</Button>
         </div>

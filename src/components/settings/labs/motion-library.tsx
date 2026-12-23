@@ -346,7 +346,7 @@ export function MotionLibrary({ open, onClose }: { open: boolean; onClose: () =>
                 {entry.snippet}
               </pre>
               <button type="button" onClick={copy} className="app-button app-button-secondary app-button-sm shrink-0">
-                {copied ? <CheckIcon className="mr-1.5 h-3.5 w-3.5 text-[var(--success-500)]" /> : <ClipboardDocumentIcon className="mr-1.5 h-3.5 w-3.5" />}
+                {copied ? <CheckIcon className="mr-1.5 h-3.5 w-3.5 text-[var(--success-text)]" /> : <ClipboardDocumentIcon className="mr-1.5 h-3.5 w-3.5" />}
                 {copied ? "Copied" : "Copy"}
               </button>
             </div>

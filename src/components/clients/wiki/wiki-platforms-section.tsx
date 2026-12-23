@@ -31,7 +31,7 @@ import {
 
 const TONE_CLASS: Record<ReturnType<typeof renewalTone>, string> = {
   overdue: "text-[var(--danger-500)] font-semibold",
-  soon: "text-[var(--warning-500)] font-semibold",
+  soon: "text-[var(--warning-text)] font-semibold",
   later: "text-[var(--text-3)]",
 };
 
@@ -182,7 +182,7 @@ function CopyButton({ value, label }: { value: string; label: string }) {
       title={copied ? "Copied" : "Copy"}
     >
       {copied ? (
-        <CheckIcon className="h-4 w-4 text-[var(--success-500)]" />
+        <CheckIcon className="h-4 w-4 text-[var(--success-text)]" />
       ) : (
         <ClipboardDocumentIcon className="h-4 w-4" />
       )}

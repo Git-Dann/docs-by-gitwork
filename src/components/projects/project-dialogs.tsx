@@ -36,8 +36,8 @@ const SERIF = { fontFamily: "var(--font-display)" } as const;
 
 export const VERDICT_TONE: Record<Verdict["tone"], string> = {
   neutral: "text-[var(--text-3)]",
-  good: "text-[var(--success-500)]",
-  warning: "text-[var(--warning-500)]",
+  good: "text-[var(--success-text)]",
+  warning: "text-[var(--warning-text)]",
   danger: "text-[var(--danger-500)]",
 };
 

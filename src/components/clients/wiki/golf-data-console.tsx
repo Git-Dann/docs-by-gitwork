@@ -39,9 +39,9 @@ const SERIF = "var(--font-display), 'Times New Roman', Georgia, serif";
 function toneColor(tone: ConsoleTone | undefined): string {
   switch (tone) {
     case "ok":
-      return "var(--success-500)";
+      return "var(--success-text)";
     case "warn":
-      return "var(--warning-500)";
+      return "var(--warning-text)";
     case "bad":
       return "var(--danger-500)";
     default:
@@ -62,9 +62,9 @@ function statusTone(status: string): ConsoleTone {
 function toneBg(tone: ConsoleTone): { bg: string; fg: string } {
   switch (tone) {
     case "ok":
-      return { bg: "var(--success-50)", fg: "var(--success-500)" };
+      return { bg: "var(--success-50)", fg: "var(--success-text)" };
     case "warn":
-      return { bg: "var(--warning-50)", fg: "var(--warning-500)" };
+      return { bg: "var(--warning-50)", fg: "var(--warning-text)" };
     case "bad":
       return { bg: "var(--danger-50)", fg: "var(--danger-500)" };
     default:
@@ -377,7 +377,7 @@ function OverviewView({ state }: { state: ReturnType<typeof useGolfDataConsole> 
                       <td className={td}><StatusBadge status={p.status} /></td>
                       <td className={td} style={monoCell}>{p.lastImport}</td>
                       <td className={td}><ProgressCell value={p.success} /></td>
-                      <td className={td} style={{ ...monoCell, color: p.issues > 0 ? "var(--warning-500)" : "var(--text-4)" }}>{p.issues}</td>
+                      <td className={td} style={{ ...monoCell, color: p.issues > 0 ? "var(--warning-text)" : "var(--text-4)" }}>{p.issues}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -447,7 +447,7 @@ function OverviewView({ state }: { state: ReturnType<typeof useGolfDataConsole> 
                 {snapshot.diff.rows.map((row) => (
                   <div key={row.label} className="flex items-center justify-between py-2">
                     <dt className="text-[13px] text-[var(--text-3)]">{row.label}</dt>
-                    <dd style={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: row.positive ? "var(--success-500)" : "var(--text-2)" }}>{row.value}</dd>
+                    <dd style={{ fontFamily: MONO, fontSize: 13, fontWeight: 600, color: row.positive ? "var(--success-text)" : "var(--text-2)" }}>{row.value}</dd>
                   </div>
                 ))}
               </dl>
@@ -578,7 +578,7 @@ function CourseBackendView({ state }: { state: ReturnType<typeof useGolfCourseBa
     return (
       <WidgetCard number="01" label="Course Backend" status="not connected" bodyClassName="p-6">
         <div className="flex items-start gap-3">
-          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-500)]" />
+          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-text)]" />
           <div>
             <p className="text-[13px] font-medium text-[var(--text-2)]">Course backend not connected</p>
             <p className="mt-1 text-[12px] text-[var(--text-4)]">
@@ -609,7 +609,7 @@ function CourseBackendView({ state }: { state: ReturnType<typeof useGolfCourseBa
   return (
     <>
       <div className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1.5" style={{ color: "var(--success-500)", fontFamily: MONO, fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+        <span className="inline-flex items-center gap-1.5" style={{ color: "var(--success-text)", fontFamily: MONO, fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase" }}>
           <span className="inline-block h-2 w-2 rounded-full" style={{ background: "var(--success-500)" }} /> Connected
         </span>
         {d.baseUrl ? <span className="truncate" style={{ fontFamily: MONO, fontSize: 11, color: "var(--text-4)" }}>· {d.baseUrl}</span> : null}
@@ -920,7 +920,7 @@ function IntegrationCard({ slug, integ, canManage }: { slug: string; integ: Cour
       <div className="mt-2 border-t border-[var(--border-2)] pt-2">
         {integ.lastRun ? (
           <p style={{ fontFamily: MONO, fontSize: 10, color: "var(--text-4)" }}>
-            Last: <span style={{ color: "var(--success-500)" }}>{integ.lastRun.recordsAffected.toLocaleString("en-GB")}</span> ·{" "}
+            Last: <span style={{ color: "var(--success-text)" }}>{integ.lastRun.recordsAffected.toLocaleString("en-GB")}</span> ·{" "}
             {integ.lastRun.skipped} skip ·{" "}
             <span style={{ color: integ.lastRun.errors > 0 ? "var(--danger-500)" : "var(--text-4)" }}>{integ.lastRun.errors} err</span> · {ago(integ.lastRun.createdAt)}
           </p>
@@ -944,7 +944,7 @@ function IntegrationCard({ slug, integ, canManage }: { slug: string; integ: Cour
               <span style={{ fontFamily: MONO, fontSize: 9, color: "var(--text-4)" }}>Admins can run</span>
             )}
             {result ? (
-              <span style={{ fontFamily: MONO, fontSize: 10, color: result.ok ? "var(--success-500)" : "var(--danger-500)" }}>
+              <span style={{ fontFamily: MONO, fontSize: 10, color: result.ok ? "var(--success-text)" : "var(--danger-500)" }}>
                 {result.ok
                   ? `+${(result.enriched ?? result.seeded ?? 0).toLocaleString("en-GB")} enriched`
                   : (result.detail ?? "failed").slice(0, 60)}
@@ -972,7 +972,7 @@ function IntegrationsView({ slug, state }: { slug: string; state: ReturnType<typ
     return (
       <WidgetCard number="01" label="Integrations" status="not connected" bodyClassName="p-6">
         <div className="flex items-start gap-3">
-          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-500)]" />
+          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-text)]" />
           <div>
             <p className="text-[13px] font-medium text-[var(--text-2)]">Course backend not connected</p>
             <p className="mt-1 text-[12px] text-[var(--text-4)]">{COURSE_LOGIN_HELP}</p>
@@ -1066,7 +1066,7 @@ function UserDataView({ state }: { state: ReturnType<typeof useGolfUserData> }) 
     return (
       <WidgetCard number="01" label="User Data" status="not connected" bodyClassName="p-6">
         <div className="flex items-start gap-3">
-          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-500)]" />
+          <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-text)]" />
           <div>
             <p className="text-[13px] font-medium text-[var(--text-2)]">App analytics API not connected</p>
             <p className="mt-1 text-[12px] text-[var(--text-4)]">
@@ -1101,7 +1101,7 @@ function UserDataView({ state }: { state: ReturnType<typeof useGolfUserData> }) 
   return (
     <>
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <span className="inline-flex items-center gap-1.5" style={{ color: "var(--success-500)", fontFamily: MONO, fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase" }}>
+        <span className="inline-flex items-center gap-1.5" style={{ color: "var(--success-text)", fontFamily: MONO, fontSize: 11, letterSpacing: "0.04em", textTransform: "uppercase" }}>
           <span className="inline-block h-2 w-2 rounded-full" style={{ background: "var(--success-500)" }} /> Connected
         </span>
         <span style={{ fontFamily: MONO, fontSize: 11, color: "var(--text-4)" }}>
@@ -1146,7 +1146,7 @@ function UserDataView({ state }: { state: ReturnType<typeof useGolfUserData> }) 
                         fontSize: 10,
                         fontWeight: 700,
                         letterSpacing: "0.03em",
-                        color: isUp ? "var(--success-500)" : "var(--warning-500)",
+                        color: isUp ? "var(--success-text)" : "var(--warning-text)",
                         background: isUp ? "color-mix(in srgb, var(--success-500) 14%, transparent)" : "color-mix(in srgb, var(--warning-500) 14%, transparent)",
                       }}
                       title="Period-over-period growth, as reported by the Big Wedge analytics API"

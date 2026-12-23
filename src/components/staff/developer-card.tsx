@@ -78,7 +78,7 @@ export function DeveloperCard({ recordId, number }: { recordId: string; number: 
                 <ArrowTopRightOnSquareIcon aria-hidden className="h-3 w-3" />
               </a>
             ) : (
-              <span className="font-mono text-[var(--warning-500)]" data-no-github>
+              <span className="font-mono text-[var(--warning-text)]" data-no-github>
                 No GitHub yet: use Edit to add their handle and stack
               </span>
             )}

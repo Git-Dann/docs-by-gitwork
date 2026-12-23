@@ -546,7 +546,7 @@ export function ActionRow({
             {board ? (
               board.on ? (
                 <span className="inline-flex items-center gap-1">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-500)] px-2 py-0.5 text-[11px] font-medium text-[var(--success-500)]">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[var(--success-500)] px-2 py-0.5 text-[11px] font-medium text-[var(--success-text)]">
                     <CheckIcon className="h-3 w-3" strokeWidth={2.5} />
                     On the board
                   </span>

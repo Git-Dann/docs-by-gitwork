@@ -634,7 +634,7 @@ export function CareAutomationView({ clientId }: { clientId: string }) {
                   <span className="font-medium">Then:</span> {rule.then}
                 </p>
                 {rule.requiresApproval && (
-                  <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-[var(--warning-500)]">
+                  <p className="mt-1 text-[10px] font-medium uppercase tracking-wide text-[var(--warning-text)]">
                     Requires approval
                   </p>
                 )}

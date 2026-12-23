@@ -151,7 +151,7 @@ export function PostGuide({
       <div className="space-y-5 p-4 sm:p-5">
         {post.check ? (
           <p className="flex gap-2 rounded-[6px] bg-[var(--warning-50)] p-3 text-sm leading-relaxed text-[var(--text-1)]">
-            <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning-500)]" aria-hidden />
+            <ExclamationTriangleIcon className="mt-0.5 size-4 shrink-0 text-[var(--warning-text)]" aria-hidden />
             <span>
               <strong className="font-semibold">Before you press Post:</strong> {post.check}
             </span>
@@ -163,7 +163,7 @@ export function PostGuide({
               <span
                 className={cn(
                   "flex size-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                  s.done ? "bg-[var(--success-50)] text-[var(--success-500)]" : "bg-[var(--surface-2)] text-[var(--text-2)]",
+                  s.done ? "bg-[var(--success-50)] text-[var(--success-text)]" : "bg-[var(--surface-2)] text-[var(--text-2)]",
                 )}
               >
                 {s.done ? <CheckIcon className="size-4" aria-label="Done" /> : i + 1}
