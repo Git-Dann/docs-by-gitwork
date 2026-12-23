@@ -9696,3 +9696,24 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Email settings**: the from name and reply-to can be cleared.
 - **Starters and Handbook**: deleting, duplicating and saving say when they fail, a recipe asks before it's
   deleted, restoring a version shows its prompt, and Cancel on a Handbook article closes the editor.
+
+## §471 — Social is for the whole team: AI writing for everyone, and three questions to start
+
+Dan: "everyone needs this... we just started with Steve and Harry". Everyone inside the business
+already had a planner and the HQ card (§444), but only Admins and holders of `ai.generate` could use
+the writer, and a new person landed on an empty page set up with the company's facts, not theirs.
+
+- **The writer is open to everyone on the team.** ⚠️ It is the one place AI doesn't need
+  `ai.generate`. Without that permission a person has 30 requests a day (`DAILY_LIMIT`,
+  `withinDailyLimit` in `src/server/social-writer.ts`), and the business's AI budget still stops it.
+  Guests are still refused, by `plannerOwner`.
+- **Start here** (`start-here.tsx`): what you do (filled in from their Staff job title), what you're
+  good at, and what to talk about, then their first three posts. It saves the same profile as "Voice
+  and facts": their answers go above the business's own facts. Shown until a profile is saved or
+  there is a post or draft; an Admin can do it for a colleague.
+- **Colleagues don't sound alike.** They write from the same company facts, so the writer is told the
+  opening lines colleagues have already **posted**, and each person starts from a different way in and
+  picture. A colleague's post still being planned is never sent.
+- The list of people says how many posts each has waiting, and **Studio has a Social planner button**
+  (not in the demo, which has no planner).
+- HQ's row of places shares its width between the cards someone has; with four, "Dashboard" was cut short.

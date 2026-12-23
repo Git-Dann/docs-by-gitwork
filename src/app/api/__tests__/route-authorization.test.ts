@@ -654,7 +654,7 @@ const VERDICTS: Record<string, string> = {
       "POST social/generate/route.ts",
       "POST social/change/route.ts",
     ],
-    "A person's own Social planner (§444). These DO take another person's id (`for`), and plannerOwner() in social.ts decides it for every one of them: your own, or for an Admin a colleague's in the same business; anyone else gets a 404 and a guest a 403. generate and change also need canGenerateAi, and brands only serves clients the caller can see or that planner already uses. src/server/__tests__/social.test.ts holds it.",
+    "A person's own Social planner (§444). These DO take another person's id (`for`), and plannerOwner() in social.ts decides it for every one of them: your own, or for an Admin a colleague's in the same business; anyone else gets a 404 and a guest a 403. generate and change have a daily limit per person unless they hold ai.generate (§471), and brands only serves clients the caller can see or that planner already uses. src/server/__tests__/social.test.ts holds it.",
   ),
   ...each(
     [

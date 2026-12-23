@@ -6,6 +6,7 @@
  *  - Someone else's: Admins and Super Admins, so a post can be prepared for a colleague. Everyone
  *    else gets a 404 for it, never a 403, so an id can't be probed.
  *  - Guests and clients: nothing.
+ *  - The AI writer: the same people, up to a daily limit (§471, social-writer.ts).
  * Every query is scoped to the caller's workspace AND the planner's owner.
  *
  * Nothing here posts to LinkedIn. A person copies the post out and presses Post themselves.
@@ -26,7 +27,7 @@ import { isSceneKind, PACK_IDS, type PackId } from "@/lib/social/scenes";
 import { parseWorkspaceBranding } from "@/lib/workspace-branding";
 import { workspaceIdentity } from "@/lib/workspace-identity";
 import { buildBrand } from "@/components/studio/brand-core";
-import { canGenerateAi, canSeeAllClients, ForbiddenError, NotFoundError, type EffectiveUser } from "@/server/auth/effective-user";
+import { canSeeAllClients, ForbiddenError, NotFoundError, type EffectiveUser } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { placementClientIds } from "@/server/client-assignments";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -92,12 +93,12 @@ function profileDTO(row: ProfileRow | null, home: boolean): SocialProfileDTO {
   };
 }
 
-export async function loadProfile(user: EffectiveUser, owner: PlannerOwner): Promise<{ profile: SocialProfileDTO; home: boolean }> {
+export async function loadProfile(user: EffectiveUser, owner: PlannerOwner): Promise<{ profile: SocialProfileDTO; home: boolean; started: boolean }> {
   const [row, home] = await Promise.all([
     prisma.socialProfile.findFirst({ where: { workspaceId: user.workspaceId, userId: owner.id }, orderBy: { createdAt: "asc" } }),
     isHome(user.workspaceId),
   ]);
-  return { profile: profileDTO(row, home), home };
+  return { profile: profileDTO(row, home), home, started: !!row };
 }
 
 export async function saveProfile(user: EffectiveUser, forId: string | null | undefined, input: SocialProfileDTO): Promise<SocialProfileDTO> {
@@ -219,27 +220,39 @@ function postDTO(r: Prisma.SocialPostGetPayload<object>): SocialPostDTO {
 export async function loadPlanner(user: EffectiveUser, forId?: string | null): Promise<SocialPlannerDTO> {
   const owner = await plannerOwner(user, forId);
   const mine = { workspaceId: user.workspaceId, userId: owner.id };
-  const { profile, home } = await loadProfile(user, owner);
-  const [todo, posted, photos, brands, members] = await Promise.all([
+  const { profile, home, started } = await loadProfile(user, owner);
+  const [todo, posted, photos, brands, staff, members, counts] = await Promise.all([
     prisma.socialPost.findMany({ where: { ...mine, postedAt: null }, orderBy: { createdAt: "asc" }, take: MAX_POSTS }),
     prisma.socialPost.findMany({ where: { ...mine, postedAt: { not: null } }, orderBy: { postedAt: "desc" }, take: POSTED_SHOWN }),
     prisma.socialPhoto.findMany({ where: mine, orderBy: { createdAt: "desc" }, select: { id: true, name: true } }),
     brandOptions(user, profile),
+    started
+      ? null
+      : prisma.candidate.findFirst({
+          where: { workspaceId: user.workspaceId, member: { userId: owner.id, workspaceId: user.workspaceId } },
+          orderBy: { createdAt: "asc" },
+          select: { jobTitle: true, workspace: { select: { name: true } } },
+        }),
     canOpenOthers(user)
       ? prisma.workspaceMember.findMany({
           where: { workspaceId: user.workspaceId, ...ACTIVE_MEMBER },
           select: { role: true, user: { select: { id: true, name: true, email: true } } },
         })
       : null,
+    canOpenOthers(user) ? prisma.socialPost.groupBy({ by: ["userId"], where: { workspaceId: user.workspaceId, postedAt: null }, _count: { _all: true } }) : [],
   ]);
+  const waiting = new Map(counts.map((c) => [c.userId, c._count._all]));
   const people = members
-    ? members.filter((m) => !isExternalRole(m.role)).map((m) => ({ id: m.user.id, name: m.user.name?.trim() || m.user.email }))
-    : [{ id: owner.id, name: owner.name }];
+    ? members.filter((m) => !isExternalRole(m.role)).map((m) => ({ id: m.user.id, name: m.user.name?.trim() || m.user.email, waiting: waiting.get(m.user.id) ?? 0 }))
+    : [{ id: owner.id, name: owner.name, waiting: todo.length }];
+  const job = staff?.jobTitle?.trim();
   return {
     owner,
     draftsKey: `foundry.social.${user.workspaceId}.${owner.id}`,
     people: people.sort((a, b) => a.name.localeCompare(b.name)),
-    canWrite: canGenerateAi(user),
+    mine: owner.id === user.id,
+    started,
+    suggestedRole: job ? `${job} at ${home ? "Gitwork" : staff?.workspace.name}`.slice(0, 160) : "",
     hasFacts: profile.facts.trim().length > 0,
     profile,
     packs: packsFor(home),

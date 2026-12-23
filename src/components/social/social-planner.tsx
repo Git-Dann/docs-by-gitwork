@@ -18,13 +18,14 @@ import { useSaveSocialProfile, useSocialPhotos, useSocialPlanner, useSocialPosts
 import { localToday } from "@/lib/my-work/views";
 import { nextPostingDates, nextUp } from "@/lib/social/dates";
 import { draftStore, MAX_DRAFTS, type SocialDraft } from "@/lib/social/drafts";
-import type { SocialPlannerDTO, SocialPostDTO, SocialPostFields } from "@/types/social";
+import type { SocialPlannerDTO, SocialPostDTO, SocialPostFields, SocialProfileDTO } from "@/types/social";
 import { NextUp } from "./next-up";
 import { usePostActions, type Sent } from "./post-actions";
 import { PostCard } from "./post-card";
 import { PostEditor } from "./post-editor";
 import { PostGuide } from "./post-guide";
 import { ProfileDialog } from "./profile-dialog";
+import { FIRST_POSTS, StartHere } from "./start-here";
 import { SocialCalendar, type CalendarPost } from "./social-calendar";
 import { WritePanel, type WriteAsk } from "./write-panel";
 
@@ -59,6 +60,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   const [view, setView] = useState<"todo" | "posted" | "calendar">("todo");
   const [open, setOpen] = useState<string | null>(null);
   const [settings, setSettings] = useState(false);
+  const [skipped, setSkipped] = useState(false);
   const [writing, setWriting] = useState(0);
   const [canShare, setCanShare] = useState(false);
   const [today, setToday] = useState(localToday);
@@ -136,6 +138,16 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
     );
     if (ok) success(ok === 1 ? "1 post ready" : `${ok} posts ready`, why ? `${count - ok} didn't work: ${why}` : "They're drafts until you save them.");
     else error("Nothing was written", why);
+  };
+
+  /** The three questions, answered: keep them, then write the first posts. */
+  const start = async (p: SocialProfileDTO) => {
+    try {
+      await saveProfile.mutateAsync(p);
+    } catch (e) {
+      return error("That didn't save", e instanceof Error ? e.message : undefined);
+    }
+    await write({ topic: "", brief: "", carousel: false, count: FIRST_POSTS });
   };
 
   const blank = (on?: string) =>
@@ -253,7 +265,8 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   const up = nextUp(todo, today);
   const shown = view === "posted" ? done : todo.filter((p) => p.id !== up?.id);
   const guided = guide ? (drafts.find((d) => d.key === guide.id) ?? posts.find((p) => p.id === (became.current.get(guide.id) ?? guide.id))) : undefined;
-  const writes = planner.canWrite && planner.hasFacts;
+  // Someone who already has posts has found their way in, whether or not they saved any facts.
+  const starting = !planner.started && !skipped && !posts.length && !drafts.length && writing === 0;
   const onCalendar: CalendarPost[] = [
     ...drafts.map((d) => ({ ...inCalendar(d), id: d.key, state: "draft" as const })),
     ...posts.map((p) => ({ ...inCalendar(p), id: p.id, state: p.postedAt ? ("posted" as const) : ("planned" as const) })),
@@ -276,7 +289,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
             <select aria-label="Whose planner" className="app-select !w-auto max-w-full" value={owner.id} onChange={(e) => onOwner(e.target.value)}>
               {planner.people.map((p) => (
                 <option key={p.id} value={p.id}>
-                  {p.name}
+                  {p.waiting ? `${p.name} (${p.waiting} to post)` : p.name}
                 </option>
               ))}
             </select>
@@ -307,18 +320,18 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
         />
       ) : null}
 
-      {planner.canWrite ? (
-        planner.hasFacts ? (
-          <WritePanel number={up ? "02" : "01"} topics={profile.topics} busy={writing > 0} onWrite={(a) => void write(a)} />
-        ) : (
-          <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-[10px] p-4">
-            <p className="text-sm text-[var(--text-2)]">Add a few facts and posts can be written for you, with images to match.</p>
-            <Button variant="primary" onClick={() => setSettings(true)}>
-              Add facts
-            </Button>
-          </div>
-        )
-      ) : null}
+      {starting ? (
+        <StartHere planner={planner} busy={saveProfile.isPending} onStart={(p) => void start(p)} onSkip={planner.hasFacts ? () => setSkipped(true) : undefined} />
+      ) : planner.hasFacts ? (
+        <WritePanel number={up ? "02" : "01"} topics={profile.topics} busy={writing > 0} onWrite={(a) => void write(a)} />
+      ) : (
+        <div className="app-card flex flex-wrap items-center justify-between gap-3 rounded-[10px] p-4">
+          <p className="text-sm text-[var(--text-2)]">Add a few facts and posts can be written for you, with images to match.</p>
+          <Button variant="primary" onClick={() => setSettings(true)}>
+            Add facts
+          </Button>
+        </div>
+      )}
 
       {drafts.length || writing > 0 ? (
         <section className="space-y-3">
@@ -374,7 +387,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
             days={profile.days}
             today={today}
             forId={owner.id}
-            canWrite={writes && writing === 0}
+            canWrite={planner.hasFacts && writing === 0}
             onOpen={setOpen}
             onMove={(id, date) => edit(id, { date })}
             onWrite={(date) => void write({ topic: "", brief: "", carousel: false, count: 1 }, date)}

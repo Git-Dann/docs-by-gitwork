@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ completeText: vi.fn() }));
+const h = vi.hoisted(() => ({ completeText: vi.fn(), limit: vi.fn(), posts: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: async () => null }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     workspace: { findUniqueOrThrow: async () => ({ id: "w1" }) },
-    socialPost: { findMany: async () => [] },
+    socialPost: { findMany: (a: unknown) => h.posts(a) },
     socialPhoto: { findFirst: async () => null },
     workspaceClient: { findMany: async () => [] },
   },
@@ -15,6 +15,7 @@ vi.mock("@/server/ai-provider", () => ({
   parseJsonObject: (s: string) => JSON.parse(s),
   resolveAiConfig: () => ({}),
 }));
+vi.mock("@/server/rate-limit", () => ({ assertWithinRateLimit: (a: unknown) => h.limit(a) }));
 vi.mock("@/server/social", () => ({
   plannerOwner: async () => ({ id: "u1", name: "Pat" }),
   loadProfile: async () => ({
@@ -24,12 +25,17 @@ vi.mock("@/server/social", () => ({
 }));
 
 import type { EffectiveUser } from "@/server/auth/effective-user";
-import { changePost, writePost } from "../social-writer";
+import { changePost, DAILY_LIMIT, writePost } from "../social-writer";
 
 const user = { id: "u1", workspaceId: "w1", role: "ADMIN", permissions: [] } as unknown as EffectiveUser;
 const input = { topic: "", brief: "", carousel: false, slot: 0, used: [] };
 const reply = (line: string) =>
   JSON.stringify({ about: "Claims", strength: "Care", text: `${line}\n\nThe claim starts from the job card, so nobody types it twice.`, comment: "Say hello.", art: { kind: "say", brand: "house", tone: 0, head: "Who has it?", items: ["Nobody."] } });
+
+beforeEach(() => {
+  h.limit.mockReset();
+  h.posts.mockReset().mockResolvedValue([]);
+});
 
 describe("the writer doesn't name anyone the facts don't (§446)", () => {
   beforeEach(() => h.completeText.mockReset());
@@ -83,9 +89,44 @@ describe("changing one post (§451)", () => {
     expect(h.completeText).toHaveBeenCalledTimes(2);
   });
 
-  it("needs something to change, and the AI permission", async () => {
+  it("needs something to change", async () => {
     await expect(changePost(user, { ...change, what: "words", ask: "" })).rejects.toMatchObject({ status: 400 });
-    await expect(changePost({ ...user, role: "DEVELOPER" } as EffectiveUser, { ...change, what: "words" })).rejects.toThrow("Generate with AI");
     expect(h.completeText).not.toHaveBeenCalled();
+  });
+});
+
+describe("everyone on the team can use the writer (§471)", () => {
+  const dev = { ...user, role: "DEVELOPER" } as EffectiveUser;
+  const change = { what: "words" as const, ask: "Shorter", text: "Who has it?", art: { kind: "say" as const, brand: "house", tone: 0, head: "Who?", items: [] } };
+
+  it("counts each request against a daily limit of their own", async () => {
+    h.completeText.mockReset().mockResolvedValue(reply("Who has the claim?"));
+    await writePost(dev, input);
+    await changePost(dev, change);
+    expect(h.limit).toHaveBeenCalledTimes(2);
+    expect(h.limit.mock.calls[0][0]).toMatchObject({ bucket: "social-ai:w1:u1", max: DAILY_LIMIT });
+  });
+
+  it("asks the AI nothing once the limit is reached", async () => {
+    h.completeText.mockReset();
+    h.limit.mockRejectedValue(Object.assign(new Error("That's all the AI writing for today."), { status: 429 }));
+    await expect(writePost(dev, input)).rejects.toMatchObject({ status: 429 });
+    await expect(changePost(dev, change)).rejects.toMatchObject({ status: 429 });
+    expect(h.completeText).not.toHaveBeenCalled();
+  });
+
+  it("doesn't limit anyone who may use AI everywhere", async () => {
+    h.completeText.mockReset().mockResolvedValue(reply("Who has the claim?"));
+    await writePost(user, input);
+    await writePost({ ...dev, permissions: ["ai.generate"] } as EffectiveUser, input);
+    expect(h.limit).not.toHaveBeenCalled();
+  });
+
+  it("keeps clear of openings colleagues have already posted, never ones still being planned", async () => {
+    h.completeText.mockReset().mockResolvedValue(reply("Who has the claim?"));
+    h.posts.mockImplementation(async (a: { where: { userId: unknown } }) => (typeof a.where.userId === "string" ? [] : [{ text: "Nobody reads the bulletin.\n\nMore." }]));
+    await writePost(user, input);
+    expect(h.completeText.mock.calls[0][0].user).toContain("- Nobody reads the bulletin.");
+    expect(h.posts.mock.calls[1][0].where).toEqual({ workspaceId: "w1", userId: { not: "u1" }, postedAt: { not: null } });
   });
 });
