@@ -11,6 +11,7 @@ import { NextResponse } from "next/server";
 import { requireAuthedUser } from "@/server/auth/effective-user";
 import { fetchScannableUrl } from "@/server/pulse-lite/url-guard";
 import { MAX_IMAGE_BYTES, sniffImage } from "@/lib/forge-import/images";
+import { isPassiveSvg } from "@/lib/svg-safety";
 
 export const dynamic = "force-dynamic";
 
@@ -42,24 +43,6 @@ async function readCapped(res: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-// Repeated until nothing changes, so a removal can't splice a new `<script>` together, and end
-// tags are matched as browsers read them (`</script >`, `</script foo>`) (§435). Still defence in
-// depth only: the CSP above is what stops script.
-function sanitizeSvg(svg: string): string {
-  let out = svg;
-  let prev: string;
-  do {
-    prev = out;
-    out = out
-      .replace(/<(?:script|foreignObject)\b[^>]*\/>/gi, "")
-      .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, "")
-      .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\b[^>]*>/gi, "")
-      .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") // onload, onclick, …
-      .replace(/(href|xlink:href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
-  } while (out !== prev);
-  return out;
-}
-
 export async function GET(req: Request) {
   try {
     await requireAuthedUser(req);
@@ -74,8 +57,8 @@ export async function GET(req: Request) {
     // SVG — by content-type or by sniffing the opening tag.
     if (contentType.includes("svg") || /^\s*(<\?xml|<svg[\s>])/i.test(buf.subarray(0, 200).toString("utf8"))) {
       const text = buf.toString("utf8");
-      if (!/<svg[\s>]/i.test(text)) return new NextResponse(null, { status: 415 });
-      return new NextResponse(sanitizeSvg(text), {
+      if (!/<svg[\s>]/i.test(text) || !isPassiveSvg(text)) return new NextResponse(null, { status: 415 });
+      return new NextResponse(text, {
         status: 200,
         headers: {
           "content-type": "image/svg+xml; charset=utf-8",

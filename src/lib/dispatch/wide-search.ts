@@ -1,5 +1,5 @@
 import { decodeEntities } from "@/lib/dispatch/web-page";
-import { stripTags } from "@/lib/strip-tags";
+import { htmlToPlainText } from "@/lib/strip-tags";
 
 /**
  * Searching across everything an admin's Dispatch can reach (§244): the matching rule for Slack
@@ -53,15 +53,17 @@ function b64url(data: string): string {
 
 /**
  * HTML mail to readable text: drop style/script, keep line breaks, decode the entities. Tags come out
- * with `stripTags` (repeated, so a split tag can't survive) and entities are decoded in ONE pass by
+ * with `htmlToPlainText` (repeated, so a split tag can't survive) and entities are decoded in ONE pass by
  * `decodeEntities` (§435): decoding `&amp;` first and then `&lt;` turned `&amp;lt;` into `<`.
  */
 export function htmlToText(html: string): string {
-  const text = stripTags(
+  // htmlToPlainText drops style and script blocks until none are left, then every tag (§435).
+  const text = htmlToPlainText(
     html
-      .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
+      .replace(/<head\b[\s\S]*?<\/head\s*>/gi, "")
       .replace(/<br\s*\/?>/gi, "\n")
       .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n"),
+    "",
   );
   return decodeEntities(text)
     .replace(/[ \t]+\n/g, "\n")
