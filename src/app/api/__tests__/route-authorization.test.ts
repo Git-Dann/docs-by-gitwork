@@ -525,6 +525,10 @@ const VERDICTS: Record<string, string> = {
   "POST dispatch/chat/route.ts":
     "runTurn is handed the scope openScope built from the signed-in caller after assertAssistantAvailable, and every tool it runs re-checks assertClientInScope against scope.user, so the caller is carried even though the argument isn't named user.",
 
+  // --- The caller's own account, for the iOS app (§431). ---
+  "GET me/route.ts":
+    "The signed-in person's own profile and their own business's public identity (name, colour, logos), every read keyed on user.id, their own membership and user.workspaceId from requireAuthedUser. It takes no id from the request, so the only person it can describe is the one asking.",
+
   // --- Billing (§272): the caller and the authority both live one call down. ---
   "GET billing/route.ts":
     "requireWebBillingUser is requireAuthedUser with the iOS app refused, and getBillingOverview's requireBillingManager admits only a Super Admin of the caller's own business, 404 for a complimentary one (Gitwork included).",

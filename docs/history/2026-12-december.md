@@ -8686,6 +8686,36 @@ when they connect, so a name whose DNS changes in between could still reach a pr
 Closing that means connecting to the checked address itself, which is a larger change to both
 libraries' setup.
 
+## §431 — `/api/me`: the iOS app reads who you are with its own token
+
+**Why.** The iOS app is being rebuilt from the ground up on iOS 27. Its Home tab draws each
+person's dashboard, and it needs what the web's `/api/account` already returns: role and its
+name in this business, live permissions, the products switched on, the dashboard. But
+`/api/account` reads the browser session (`auth()`), so the app's mobile token was refused there.
+
+**What changed.**
+
+- `GET /api/me` resolves the caller with `requireAuthedUser(request)`, so it takes the mobile
+  token (and a browser session), and runs the workspace gate like every other route (§368).
+  It returns the profile below, plus the business's identity for the app's tint and logo
+  (`workspaceIdentity`: name, product name, accent colour, logos), and `home`: the dashboard to
+  draw, already resolved.
+- The profile both routes return is built once, in `src/server/account-profile.ts`
+  (`accountProfile`), so the web's settings and the app can't drift apart. `/api/account`
+  spreads it, and keeps what is only the web's: syncing the Google name, billing, and the
+  one-time member tour.
+- `resolvedHomeLayout` (`src/lib/hq-layout.ts`) is the dashboard the app draws: the role's
+  layout (or Foundry's default for that kind of role), the person's own arrangement over it,
+  then only the blocks their permissions show. Pure, and tested with the same cases as HQ.
+- **No billing in `/api/me`.** The app never shows plans or prices (App Store rule 3.1.1), so
+  the route doesn't send them. `src/__tests__/api-me-route.test.ts` fails if the route or the
+  shared profile mentions billing, a plan, Stripe or checkout, if `/api/me` reads `auth()`
+  instead of the token, or if either route stops using `accountProfile`. Checked: it fails
+  with a billing field put back.
+
+**Not changed.** Nothing the web shows. The existing source tests for the dashboard fields
+(`hq-layout.test.ts`) now look for them in the shared profile.
+
 ## §433 — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
 
 Dan asked for a task on the Timeline to open on click, showing the task's title, who's on it and
