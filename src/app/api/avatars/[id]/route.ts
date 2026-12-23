@@ -6,20 +6,24 @@
  * `User.avatarUrl` carries the short served path (this route) so that every list
  * that embeds an avatar carries a ~30-char string, not a multi-MB blob.
  *
- * Auth: same-origin <img> requests from /app carry the `gitwork_api_session`
- * cookie, which the middleware validates for /api/*; we also require a signed-in
- * session here. If the user has no uploaded image but has an external avatarUrl
- * (e.g. a Google photo), we redirect to it.
+ * Auth: anyone `requireAuthedUser` accepts — a web session (same-origin <img>), the Foundry
+ * iOS app's bearer token, or a workspace API key. It was web sessions only, so the iOS app
+ * got a 401 for every photo and showed initials instead (23 Dec 2026). If the user has no
+ * uploaded image but has an external avatarUrl (e.g. a Google photo), we redirect to it.
  */
 
-import { auth } from "@/auth";
+import { fromError } from "@/lib/api-response";
+import { requireAuthedUser } from "@/server/auth/effective-user";
 import { avatarResponse } from "@/server/avatar-response";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
-  const session = await auth();
-  if (!session?.user?.id) return new Response("Unauthorized", { status: 401 });
+  try {
+    await requireAuthedUser(req);
+  } catch (error) {
+    return fromError(error);
+  }
   const { id } = await params;
   return avatarResponse(id, req);
 }
