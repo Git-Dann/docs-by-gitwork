@@ -9270,3 +9270,12 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
   then, and an AI change is dropped if you edited the post while it was being written.
 - **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
   "Turn notes into a post".
+
+## §452 — The who's-off Slack post knows bank holidays, and leaves out people who have left
+
+The post already skipped bank holidays itself (§430), but worked out when people were back from
+weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 December "back Fri 1 Jan
+2027", and bank holidays counted as working days left. `formatAvailabilityDigest` now takes a
+day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
+leave of someone archived since is left out too: archiving keeps the leave on file, and the post
+went on naming them.

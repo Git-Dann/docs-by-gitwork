@@ -67,18 +67,22 @@ export function mondayOf(d: Date): Date {
   return addDays(d, -((d.getUTCDay() + 6) % 7));
 }
 
-/** First weekday after `d`. */
-export function nextWorkingDay(d: Date): Date {
+/** Whether nobody works that day. The caller passes one that knows its bank holidays; on its own
+ *  this file only knows weekends. */
+export type IsDayOff = (d: Date) => boolean;
+
+/** First working day after `d`. */
+export function nextWorkingDay(d: Date, isDayOff: IsDayOff = isWeekend): Date {
   let x = addDays(d, 1);
-  while (isWeekend(x)) x = addDays(x, 1);
+  while (isDayOff(x)) x = addDays(x, 1);
   return x;
 }
 
-/** Weekdays from `from` to `to`, both included. Bank holidays aren't known here, so they count. */
-export function weekdaysBetween(from: Date, to: Date): number {
+/** Working days from `from` to `to`, both included. */
+export function weekdaysBetween(from: Date, to: Date, isDayOff: IsDayOff = isWeekend): number {
   let n = 0;
   for (let x = utcDay(from); x.getTime() <= utcDay(to).getTime(); x = addDays(x, 1)) {
-    if (!isWeekend(x)) n += 1;
+    if (!isDayOff(x)) n += 1;
   }
   return n;
 }
@@ -98,19 +102,19 @@ function halfDayNotes(l: DigestLeave, yearOf: Date): string[] {
 
 /** One person's line in the weekly round-up. Names are escaped for mrkdwn (§430): a person
  *  sets their own display name, so "<!channel>" in it must not ping the channel. */
-export function weeklyLine(l: DigestLeave, ref: Date): string {
+export function weeklyLine(l: DigestLeave, ref: Date, isDayOff: IsDayOff = isWeekend): string {
   const kind = KIND[l.type] ?? "leave";
   const parts = [rangeLabel(l.startDate, l.endDate, ref)];
   if (isSingleHalfDay(l)) {
     parts.push("½ day", kind);
   } else {
-    parts.push(kind, ...halfDayNotes(l, ref), `back ${dayLabel(nextWorkingDay(l.endDate), ref)}`);
+    parts.push(kind, ...halfDayNotes(l, ref), `back ${dayLabel(nextWorkingDay(l.endDate, isDayOff), ref)}`);
   }
   return `• *${slackEscape(l.name)}* — ${parts.join(" · ")}`;
 }
 
 /** One person's line in the daily post, about `today`. */
-export function dailyLine(l: DigestLeave, today: Date): string {
+export function dailyLine(l: DigestLeave, today: Date, isDayOff: IsDayOff = isWeekend): string {
   const kind = KIND[l.type] ?? "leave";
   const halfToday =
     (l.halfDayStart && sameDay(today, l.startDate)) || (l.halfDayEnd && sameDay(today, l.endDate));
@@ -118,10 +122,10 @@ export function dailyLine(l: DigestLeave, today: Date): string {
 
   const parts = [halfToday ? `${kind} (½ day today)` : kind];
   if (sameDay(today, l.endDate)) {
-    parts.push(`last day, back ${dayLabel(nextWorkingDay(l.endDate), today)}`);
+    parts.push(`last day, back ${dayLabel(nextWorkingDay(l.endDate, isDayOff), today)}`);
   } else {
-    const left = weekdaysBetween(today, l.endDate);
-    parts.push(`until ${dayLabel(l.endDate, today)}`, `back ${dayLabel(nextWorkingDay(l.endDate), today)}`);
+    const left = weekdaysBetween(today, l.endDate, isDayOff);
+    parts.push(`until ${dayLabel(l.endDate, today)}`, `back ${dayLabel(nextWorkingDay(l.endDate, isDayOff), today)}`);
     if (left > 1) parts.push(`${left} working days left`);
   }
   return `• *${slackEscape(l.name)}* — ${parts.join(" · ")}`;
@@ -132,6 +136,7 @@ export function formatAvailabilityDigest(
   leave: DigestLeave[],
   mode: DigestMode,
   ref: Date,
+  isDayOff: IsDayOff = isWeekend,
 ): string | null {
   if (leave.length === 0) return null;
   const today = utcDay(ref);
@@ -145,7 +150,7 @@ export function formatAvailabilityDigest(
     mode === "weekly"
       ? `*Who's off this week · ${rangeLabel(mondayOf(today), addDays(mondayOf(today), 4), today)}*`
       : `*Who's off today · ${dayLabel(today)}*`;
-  const lines = sorted.map((l) => (mode === "weekly" ? weeklyLine(l, today) : dailyLine(l, today)));
+  const lines = sorted.map((l) => (mode === "weekly" ? weeklyLine(l, today, isDayOff) : dailyLine(l, today, isDayOff)));
   const footer =
     mode === "weekly"
       ? `_${count} off this week · approved leave in Foundry Backstage · a daily post follows Tue–Fri_`
