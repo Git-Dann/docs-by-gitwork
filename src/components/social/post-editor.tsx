@@ -7,7 +7,7 @@
  * pages in case you change your mind.
  */
 
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDownTrayIcon,
   ArrowLeftIcon,
@@ -30,7 +30,8 @@ import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/format";
-import { changeSocialPost } from "@/hooks/use-social";
+import { changeSocialPost, type PostChange } from "@/hooks/use-social";
+import { useTyped } from "@/hooks/use-typed";
 import { carouselFrom } from "@/lib/social/carousel";
 import { headWords, retype, toggleWord } from "@/lib/social/headline";
 import { coversFor, MAX_HEAD, MAX_ITEMS, MAX_SLIDES, scene, type SceneKind } from "@/lib/social/scenes";
@@ -53,8 +54,17 @@ const TONES = [
   { value: "2", label: "Light" },
 ] as const;
 
+/** Shorter than this may be notes for a post rather than the post. */
+const NOTES = 500;
+
 /** On a phone the footer is two even columns, and an odd last button fills its row. */
 const wide = "col-span-2 sm:col-auto";
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const swap = (slides: SocialArt[], at: number, art: SocialArt) => slides.map((s, i) => (i === at ? art : s));
+/** Both notes: a new picture says nothing about a name in the words. */
+const bothChecks = (a: string, b: string) => (!b || a.includes(b) ? a : a ? `${a} ${b}` : b).slice(0, 500);
+/** An Undo that would throw away something newer says so instead. */
+const EDITED = "You've changed it since, so it was left as it is.";
 const label = "text-xs font-medium text-[var(--text-2)]";
 
 export function PostEditor({
@@ -75,7 +85,8 @@ export function PostEditor({
   canShare: boolean;
   /** "Saved", "Saving…" and so on, or that it is only a draft. */
   status: ReactNode;
-  onChange: (patch: Partial<SocialPostFields>) => void;
+  /** Give a function for anything that finishes later, so it works on the post as it is by then. */
+  onChange: (change: PostChange) => void;
   onClose: () => void;
   /** Take it to LinkedIn, or the phone's share sheet. */
   onGo: () => void;
@@ -89,6 +100,14 @@ export function PostEditor({
   const [busy, setBusy] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const blank = useRef(!post.text.trim());
+  // Straight into an empty post. A frame later, because the dialog focuses its close button first.
+  useEffect(() => {
+    if (!blank.current) return;
+    const f = requestAnimationFrame(() => textRef.current?.focus());
+    return () => cancelAnimationFrame(f);
+  }, []);
   // The words each picture had, so trying another and coming back loses nothing.
   const kept = useRef(new Map<string, string[]>());
   const fileRef = useRef<HTMLInputElement>(null);
@@ -107,10 +126,21 @@ export function PostEditor({
   const info = scene(art.kind);
   const carousel = post.carousel;
 
+  /** Do it if the post allows, or say why not: for an Undo pressed after more edits. */
+  const undoing = (how: (now: SocialPostFields) => Partial<SocialPostFields> | null) => () => {
+    let done = false;
+    onChange((now) => {
+      const patch = how(now);
+      done = !!patch;
+      return patch;
+    });
+    if (!done) throw new Error(EDITED);
+  };
+
   const setSlides = (slides: SocialArt[]) => onChange({ slides });
-  const setArt = (patch: Partial<SocialArt>) => setSlides(post.slides.map((s, i) => (i === page ? { ...s, ...patch } : s)));
+  const setArt = (patch: Partial<SocialArt>) => onChange((now) => ({ slides: now.slides.map((s, i) => (i === page ? { ...s, ...patch } : s)) }));
   /** Brand and background belong to the whole set, or a carousel looks like three posts. */
-  const setAll = (patch: Partial<SocialArt>) => setSlides(post.slides.map((s) => ({ ...s, ...patch })));
+  const setAll = (patch: Partial<SocialArt>) => onChange((now) => ({ slides: now.slides.map((s) => ({ ...s, ...patch })) }));
 
   const setFormat = (v: "one" | "carousel") => {
     setAt(0);
@@ -119,9 +149,10 @@ export function PostEditor({
   };
   const remake = () => {
     const before = post.slides;
-    setSlides(carouselFrom(post.slides[0], post.text));
+    const made = carouselFrom(post.slides[0], post.text);
+    setSlides(made);
     setAt(0);
-    undo("Pages made again from the post", () => setSlides(before));
+    undo("Pages made again from the post", undoing((now) => (same(now.slides, made) ? { slides: before } : null)));
   };
   const move = (by: -1 | 1) => {
     const next = [...post.slides];
@@ -136,10 +167,9 @@ export function PostEditor({
     setAt(where);
   };
   const removePage = () => {
-    const before = post.slides;
     setSlides(post.slides.filter((_, i) => i !== page));
     setAt(Math.max(0, page - 1));
-    undo("Page removed", () => setSlides(before));
+    undo("Page removed", undoing((now) => (now.slides.length < MAX_SLIDES ? { slides: [...now.slides.slice(0, page), art, ...now.slides.slice(page)] } : null)));
   };
   /** This image as another picture: its own words from last time, or that picture's sample ones. */
   const artAs = (kind: SceneKind): SocialArt => ({
@@ -154,18 +184,28 @@ export function PostEditor({
     setArt(artAs(kind));
   };
 
-  const latest = useRef(post);
-  latest.current = post;
   const change = async (what: "words" | "picture", ask: string): Promise<boolean> => {
-    const before = { text: post.text, slides: post.slides, check: post.check };
+    const { text, check } = post;
     setBusy(`ai-${what}`);
     try {
-      const got = await changeSocialPost(forId, { what, ask, text: post.text, art });
-      const check = got.check ? { check: got.check } : {};
-      if (got.text) onChange({ text: got.text, ...check });
-      // Over whatever the pages are by now, not as they were when it was asked.
-      else if (got.art) onChange({ slides: latest.current.slides.map((s, i) => (i === page ? { ...got.art!, brand: s.brand } : s)), ...check });
-      undo(what === "words" ? "Post changed" : "New picture", () => onChange(what === "words" ? { text: before.text, check: before.check } : { slides: before.slides, check: before.check }), { variant: "success" });
+      const got = await changeSocialPost(forId, { what, ask, text, art });
+      // Only over what it was asked about: it may have been closed, reopened and edited since.
+      const swapIn = (now: SocialPostFields): Partial<SocialPostFields> | null => {
+        const checks = got.check ? { check: bothChecks(now.check, got.check) } : {};
+        if (got.text) return now.text === text ? { text: got.text, ...checks } : null;
+        return got.art && same(now.slides[page], art) ? { slides: swap(now.slides, page, got.art), ...checks } : null;
+      };
+      const swapOut = (now: SocialPostFields): Partial<SocialPostFields> | null => {
+        if (got.text) return now.text === got.text ? { text, check } : null;
+        return got.art && same(now.slides[page], got.art) ? { slides: swap(now.slides, page, art), check } : null;
+      };
+      try {
+        undoing(swapIn)();
+      } catch {
+        error("Your own change was kept", "You edited the post while the new version was being written.");
+        return false;
+      }
+      undo(what === "words" ? "Post changed" : "New picture", undoing(swapOut), { variant: "success" });
       return true;
     } catch (e) {
       error("That didn't change", e instanceof Error ? e.message : undefined);
@@ -175,6 +215,27 @@ export function PostEditor({
     }
   };
   const working = busy === "ai-words" || busy === "ai-picture";
+  // A photo or a new picture on its way is for the page it was asked for, so pages stay put.
+  const placing = busy === "photo" || busy === "ai-picture";
+
+  const words = useTyped(post.text, (text) => onChange({ text }));
+  const comment = useTyped(post.comment, (c) => onChange({ comment: c }));
+  const about = useTyped(post.about, (a) => onChange({ about: a }));
+  const head = useTyped(plainHead(art.head), (typed) => {
+    const next = retype(art.head, typed).slice(0, MAX_HEAD);
+    setArt({ head: next });
+    return plainHead(next);
+  });
+  const items = useTyped(art.items.join("\n"), (typed) => {
+    const next = info.inside
+      ? [typed.replace(/\n/g, " ").slice(0, 200)]
+      : typed
+          .split("\n")
+          .slice(0, MAX_ITEMS)
+          .map((l) => l.slice(0, 200));
+    setArt({ items: next });
+    return next.join("\n");
+  });
 
   const covers = coversFor(planner.profile.packs, planner.photos.length > 0);
   // The one in use always shows, even if its pack was switched off since.
@@ -191,7 +252,7 @@ export function PostEditor({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <Segmented label="How many images" options={FORMATS} value={carousel ? "carousel" : "one"} onChange={setFormat} />
             {carousel ? (
-              <Button variant="link" className="!text-xs" onClick={remake}>
+              <Button variant="link" className="!text-xs" disabled={placing} onClick={remake}>
                 Make again from the post
               </Button>
             ) : null}
@@ -215,7 +276,11 @@ export function PostEditor({
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   e.target.value = "";
-                  if (f) void run("photo", async () => setArt({ kind: info.ownPhoto ? art.kind : "photo", photo: await onAddPhoto(f) }))().catch(() => {});
+                  if (!f) return;
+                  void run("photo", async () => {
+                    const photo = await onAddPhoto(f);
+                    onChange((now) => ({ slides: now.slides.map((s, i) => (i === page ? { ...s, kind: scene(s.kind).ownPhoto ? s.kind : "photo", photo } : s)) }));
+                  })().catch(() => {});
                 }}
               />
               <div className="flex flex-wrap gap-2">
@@ -271,16 +336,16 @@ export function PostEditor({
                 ))}
               </div>
               <div className="flex flex-wrap gap-2">
-                <Button size="xs" leadingIcon={<PlusIcon className="size-4" />} onClick={addPage} disabled={pages.length >= MAX_SLIDES}>
+                <Button size="xs" leadingIcon={<PlusIcon className="size-4" />} onClick={addPage} disabled={placing || pages.length >= MAX_SLIDES}>
                   Add page
                 </Button>
-                <Button size="xs" leadingIcon={<ArrowLeftIcon className="size-4" />} onClick={() => move(-1)} disabled={!middle || page < 2}>
+                <Button size="xs" leadingIcon={<ArrowLeftIcon className="size-4" />} onClick={() => move(-1)} disabled={placing || !middle || page < 2}>
                   Earlier
                 </Button>
-                <Button size="xs" leadingIcon={<ArrowRightIcon className="size-4" />} onClick={() => move(1)} disabled={!middle || page >= pages.length - 1}>
+                <Button size="xs" leadingIcon={<ArrowRightIcon className="size-4" />} onClick={() => move(1)} disabled={placing || !middle || page >= pages.length - 1}>
                   Later
                 </Button>
-                <Button size="xs" leadingIcon={<TrashIcon className="size-4" />} onClick={removePage} disabled={!middle || pages.length <= 2}>
+                <Button size="xs" leadingIcon={<TrashIcon className="size-4" />} onClick={removePage} disabled={placing || !middle || pages.length <= 2}>
                   Remove page
                 </Button>
               </div>
@@ -339,14 +404,15 @@ export function PostEditor({
             <textarea
               id="social-text"
               className={cn("app-input min-h-[320px] w-full resize-y leading-relaxed", busy === "ai-words" && "opacity-60")}
-              value={post.text}
+              {...words}
               maxLength={3000}
+              ref={textRef}
+              placeholder={planner.canWrite ? "Rough notes are fine. Turn them into a post with the button below." : "What do you want to say?"}
               readOnly={busy === "ai-words"}
               aria-busy={busy === "ai-words"}
-              onChange={(e) => onChange({ text: e.target.value })}
             />
             <p className="text-xs text-[var(--text-4)]">{post.text.length.toLocaleString("en-GB")} of 3,000 characters</p>
-            {planner.canWrite ? <ChangeWords busy={busy === "ai-words"} disabled={working || !post.text.trim()} onAsk={(ask) => change("words", ask)} /> : null}
+            {planner.canWrite && post.text.trim() ? <ChangeWords notes={post.text.length < NOTES} busy={busy === "ai-words"} disabled={working} onAsk={(ask) => change("words", ask)} /> : null}
           </section>
 
           <section className="space-y-2">
@@ -358,7 +424,7 @@ export function PostEditor({
                 Copy comment
               </Button>
             </div>
-            <textarea id="social-comment" className="app-input min-h-[72px] w-full resize-y" value={post.comment} maxLength={1250} onChange={(e) => onChange({ comment: e.target.value })} />
+            <textarea id="social-comment" className="app-input min-h-[72px] w-full resize-y" {...comment} maxLength={1250} />
           </section>
 
           <section className="space-y-3 border-t border-[var(--border-1)] pt-5">
@@ -367,7 +433,7 @@ export function PostEditor({
               <label htmlFor="social-head" className={label}>
                 {art.kind === "say" ? "Question at the top" : "Headline"}
               </label>
-              <input id="social-head" className="app-input w-full" value={plainHead(art.head)} maxLength={MAX_HEAD - 20} onChange={(e) => setArt({ head: retype(art.head, e.target.value).slice(0, MAX_HEAD) })} />
+              <input id="social-head" key={`head-${page}`} className="app-input w-full" {...head} maxLength={MAX_HEAD - 20} />
               {art.head.trim() ? (
                 <div className="flex flex-wrap items-center gap-1 pt-1" role="group" aria-label="Words in colour">
                   <span className="mr-1 text-xs text-[var(--text-4)]">Tap to colour:</span>
@@ -392,18 +458,9 @@ export function PostEditor({
                 </label>
                 <textarea
                   id="social-items"
+                  key={`items-${page}`}
                   className="app-input min-h-[96px] w-full resize-y"
-                  value={art.items.join("\n")}
-                  onChange={(e) =>
-                    setArt({
-                      items: info.inside
-                        ? [e.target.value.replace(/\n/g, " ").slice(0, 200)]
-                        : e.target.value
-                            .split("\n")
-                            .slice(0, MAX_ITEMS)
-                            .map((l) => l.slice(0, 200)),
-                    })
-                  }
+                  {...items}
                 />
                 {info.inside ? null : <p className="text-xs text-[var(--text-4)]">{info.lines}</p>}
               </div>
@@ -450,7 +507,7 @@ export function PostEditor({
               <label htmlFor="social-about" className={label}>
                 About
               </label>
-              <input id="social-about" className="app-input w-full" value={post.about} maxLength={60} onChange={(e) => onChange({ about: e.target.value })} />
+              <input id="social-about" className="app-input w-full" {...about} maxLength={60} />
             </div>
           </section>
         </div>
@@ -470,7 +527,7 @@ export function PostEditor({
               Copy image
             </Button>
           )}
-          <Button size="sm" leadingIcon={canShare ? <ShareIcon className="size-4" /> : <ArrowTopRightOnSquareIcon className="size-4" />} onClick={onGo} variant={onSave ? "secondary" : "primary"}>
+          <Button size="sm" leadingIcon={canShare ? <ShareIcon className="size-4" /> : <ArrowTopRightOnSquareIcon className="size-4" />} disabled={working || busy === "photo"} onClick={onGo} variant={onSave ? "secondary" : "primary"}>
             {canShare ? "Share" : "Open in LinkedIn"}
           </Button>
           {onSave ? (

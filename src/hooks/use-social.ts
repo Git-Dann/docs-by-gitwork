@@ -5,7 +5,7 @@
  * once and sent a moment after the last keystroke, so typing never waits on the network.
  */
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { inTurn } from "@/lib/social/in-turn";
@@ -23,9 +23,10 @@ const json = (method: string, body: unknown, keepalive = false): RequestInit => 
 export function useSocialPlanner(forId: string | null) {
   return useQuery({
     queryKey: key(forId),
-    queryFn: () => apiFetch<SocialPlannerDTO>(`/api/social${forId ? `?for=${encodeURIComponent(forId)}` : ""}`),
+    queryFn: () => fetchPlanner(forId),
     // Someone may be typing in a post: don't swap it under them when the window regains focus.
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
     staleTime: 60_000,
     retry: 1,
   });
@@ -38,69 +39,125 @@ function useSetPlanner(forId: string | null) {
 
 export type SavedPatch = Partial<SocialPostFields> & { posted?: boolean };
 
+/** A change to a post, or how to work one out from the post as it is now. Null leaves it alone. */
+export type PostChange<P = Partial<SocialPostFields>> = P | ((now: SocialPostFields) => P | null);
+
 export type SaveState = "idle" | "saving" | "failed";
+
+/*
+ * Changes on their way to the server, by post. Outside the page, so switching planner or leaving
+ * for another screen neither loses one nor lets an older save land after a newer one.
+ */
+const waiting = new Map<string, { patch: SavedPatch; timer: ReturnType<typeof setTimeout> | null }>();
+const sending = new Map<string, SavedPatch>();
+const failing = new Set<string>();
+const turn = inTurn();
+const saveState = (): SaveState => (failing.size ? "failed" : sending.size ? "saving" : "idle");
+const heard = new Set<() => void>();
+const tell = () => heard.forEach((f) => f());
+
+/** Changes made while the planner is being fetched, which what comes back won't have. */
+const fetching = new Set<Map<string, SavedPatch>>();
+const note = (into: Map<string, SavedPatch>, id: string, patch: SavedPatch) => into.set(id, { ...into.get(id), ...patch });
+
+const applied = (post: SocialPostDTO, { posted, ...fields }: SavedPatch): SocialPostDTO => ({
+  ...post,
+  ...fields,
+  ...(posted === undefined ? {} : { postedAt: posted ? (post.postedAt ?? new Date().toISOString()) : null }),
+});
+
+/** The planner, with anything not saved yet still on it. */
+async function fetchPlanner(forId: string | null): Promise<SocialPlannerDTO> {
+  const since = new Map<string, SavedPatch>();
+  sending.forEach((patch, id) => note(since, id, patch));
+  waiting.forEach((w, id) => note(since, id, w.patch));
+  fetching.add(since);
+  try {
+    const planner = await apiFetch<SocialPlannerDTO>(`/api/social${forId ? `?for=${encodeURIComponent(forId)}` : ""}`);
+    return since.size ? { ...planner, posts: planner.posts.map((p) => (since.has(p.id) ? applied(p, since.get(p.id)!) : p)) } : planner;
+  } finally {
+    fetching.delete(since);
+  }
+}
+
+async function sendNow(id: string, keepalive = false): Promise<void> {
+  const w = waiting.get(id);
+  if (!w) return;
+  if (w.timer) clearTimeout(w.timer);
+  waiting.delete(id);
+  const patch = { ...w.patch };
+  // An emptied box is someone mid-rewrite, not a post with no words.
+  if (patch.text !== undefined && !patch.text.trim()) delete patch.text;
+  if (Object.keys(patch).length === 0) return;
+  failing.delete(id);
+  sending.set(id, patch);
+  tell();
+  try {
+    await apiFetch(`/api/social/posts/${id}`, json("PATCH", patch, keepalive));
+  } catch (e) {
+    // Keep the change so the next edit, or Try again, sends it too.
+    failing.add(id);
+    const later = waiting.get(id);
+    if (later) later.patch = { ...patch, ...later.patch };
+    else waiting.set(id, { patch, timer: null });
+    throw e;
+  } finally {
+    sending.delete(id);
+    tell();
+  }
+}
+
+// One save of a post at a time, or a slow older one could land last and undo a newer one.
+const send = (id: string, keepalive = false) => turn(id, () => sendNow(id, keepalive));
+const sendAll = (keepalive = false) => Promise.all([...waiting.keys()].map((id) => send(id, keepalive)));
+const quietly = () => {};
 
 /** Change saved posts: on screen now, on the server 700ms after the last change to that post. */
 export function useSocialPosts(forId: string | null) {
   const set = useSetPlanner(forId);
   const qc = useQueryClient();
-  const waiting = useRef(new Map<string, { patch: SavedPatch; timer: ReturnType<typeof setTimeout> }>());
-  const [state, setState] = useState<SaveState>("idle");
-
-  const [turn] = useState(inTurn);
-  const sendNow = useCallback(async (id: string, keepalive = false) => {
-    const w = waiting.current.get(id);
-    if (!w) return;
-    clearTimeout(w.timer);
-    waiting.current.delete(id);
-    const patch = { ...w.patch };
-    // An emptied box is someone mid-rewrite, not a post with no words.
-    if (patch.text !== undefined && !patch.text.trim()) delete patch.text;
-    if (Object.keys(patch).length === 0) return;
-    setState("saving");
-    try {
-      await apiFetch(`/api/social/posts/${id}`, json("PATCH", patch, keepalive));
-      if (waiting.current.size === 0) setState("idle");
-    } catch (e) {
-      setState("failed");
-      // Keep the change so the next edit, or Try again, sends it too.
-      const later = waiting.current.get(id);
-      if (later) later.patch = { ...patch, ...later.patch };
-      else waiting.current.set(id, { patch, timer: setTimeout(() => {}, 0) });
-      throw e;
-    }
-  }, []);
-  // One save of a post at a time, or a slow older one could land last and undo a newer one.
-  const send = useCallback((id: string) => turn(id, () => sendNow(id)), [sendNow, turn]);
-
-  const change = useCallback(
-    (id: string, patch: SavedPatch) => {
-      const { posted, ...fields } = patch;
-      set((p) => ({
-        ...p,
-        posts: p.posts.map((x) => (x.id === id ? { ...x, ...fields, ...(posted === undefined ? {} : { postedAt: posted ? new Date().toISOString() : null }) } : x)),
-      }));
-      const had = waiting.current.get(id);
-      if (had) clearTimeout(had.timer);
-      waiting.current.set(id, { patch: { ...had?.patch, ...patch }, timer: setTimeout(() => void send(id).catch(() => {}), 700) });
-    },
-    [send, set],
+  const state = useSyncExternalStore(
+    useCallback((f: () => void) => {
+      heard.add(f);
+      return () => void heard.delete(f);
+    }, []),
+    saveState,
+    (): SaveState => "idle",
   );
 
-  const retry = useCallback(async () => {
-    await Promise.all([...waiting.current.keys()].map((id) => send(id)));
-  }, [send]);
+  const change = useCallback(
+    (id: string, how: PostChange<SavedPatch>) => {
+      const now = qc.getQueryData<SocialPlannerDTO>(key(forId))?.posts.find((x) => x.id === id);
+      if (!now) return;
+      const patch = typeof how === "function" ? how(now) : how;
+      if (!patch) return;
+      set((p) => ({ ...p, posts: p.posts.map((x) => (x.id === id ? applied(x, patch) : x)) }));
+      fetching.forEach((since) => note(since, id, patch));
+      const had = waiting.get(id);
+      if (had?.timer) clearTimeout(had.timer);
+      waiting.set(id, { patch: { ...had?.patch, ...patch }, timer: setTimeout(() => void send(id).catch(quietly), 700) });
+    },
+    [forId, qc, set],
+  );
 
-  // Leaving with a change still waiting: send it on the way out.
+  const retry = useCallback(() => sendAll(), []);
+
   useEffect(() => {
-    const queue = waiting.current;
-    const flush = () => [...queue.keys()].forEach((id) => void sendNow(id, true).catch(() => {}));
-    window.addEventListener("pagehide", flush);
+    // The page is going: nothing can wait its turn any more.
+    const leave = () => [...waiting.keys()].forEach((id) => void sendNow(id, true).catch(quietly));
+    // Another tab or app: a phone may never bring this one back.
+    const hide = () => document.visibilityState === "hidden" && void sendAll(true).catch(quietly);
+    const online = () => void sendAll().catch(quietly);
+    window.addEventListener("pagehide", leave);
+    document.addEventListener("visibilitychange", hide);
+    window.addEventListener("online", online);
     return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
+      window.removeEventListener("pagehide", leave);
+      document.removeEventListener("visibilitychange", hide);
+      window.removeEventListener("online", online);
+      online();
     };
-  }, [sendNow, forId]);
+  }, []);
 
   const create = useCallback(
     async (post: SocialPostFields): Promise<SocialPostDTO> => {
@@ -113,9 +170,11 @@ export function useSocialPosts(forId: string | null) {
 
   const remove = useCallback(
     async (id: string) => {
-      const w = waiting.current.get(id);
-      if (w) clearTimeout(w.timer);
-      waiting.current.delete(id);
+      const w = waiting.get(id);
+      if (w?.timer) clearTimeout(w.timer);
+      waiting.delete(id);
+      failing.delete(id);
+      tell();
       const before = qc.getQueryData<SocialPlannerDTO>(key(forId));
       set((p) => ({ ...p, posts: p.posts.filter((x) => x.id !== id) }));
       try {

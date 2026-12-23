@@ -9190,3 +9190,15 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
   rule, and the page says it's a guide.
 - **Bug found on the way**: two saves of one post could overlap, and a slow older one landing last
   put the old words back. Saves of a post now go one at a time (`in-turn.ts`).
+- **The cursor jumped** (live since §444). A saved post is held in the query cache, which tells the
+  page a moment late, so React put the old text back after each key and the cursor went to the end:
+  a word typed mid-sentence landed at the bottom. ⚠️ Any text box bound to cached data needs
+  `useTyped` (`src/hooks/use-typed.ts`). It also lets you type a space between headline words,
+  which the headline's tidying used to swallow.
+- **Nothing typed is lost.** Changes waiting to save, and drafts, live outside the page
+  (`use-social.ts`, `draftStore`), so switching planner, saving while typing or a refetch keeps
+  them. A failed save says so at the top of the page and is sent again when the connection is back.
+  Anything that finishes later (an AI change, a photo, an Undo) is applied to the post as it is by
+  then, and an AI change is dropped if you edited the post while it was being written.
+- **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
+  "Turn notes into a post".

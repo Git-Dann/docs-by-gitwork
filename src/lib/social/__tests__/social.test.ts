@@ -1,10 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { contrastRatio } from "@/lib/contrast";
 import { GITWORK_TONES, tonesFrom } from "../brand";
 import { carouselFrom, partsOfPost } from "../carousel";
 import { cleanPost, fillLink, namesIn, noDashes, strangersIn, type CleanOptions } from "../clean";
 import { dueWords, nextPostingDates, nextUp } from "../dates";
-import { parseDrafts } from "../drafts";
+import { draftStore, parseDrafts, type SocialDraft } from "../drafts";
 import { feedOpening, FEED_CUT } from "../feed";
 import { inTurn } from "../in-turn";
 import { headWords, retype, toggleWord } from "../headline";
@@ -232,6 +232,51 @@ describe("trying a picture by hand (§451)", () => {
       expect(s.sample.length, s.kind).toBeLessThanOrEqual(MAX_ITEMS);
       if (s.lines) expect(s.sample.length, s.kind).toBeGreaterThan(0);
       for (const line of s.sample) expect(line.length, s.kind).toBeLessThanOrEqual(200);
+    }
+  });
+});
+
+describe("draft store", () => {
+  const draft = (key: string): SocialDraft => ({ key, date: null, about: "", strength: "", text: key, comment: "", check: "", carousel: false, slides: [{ kind: "say", brand: "house", tone: 0, head: "Hi", items: [] }] });
+
+  it("keeps a draft that arrives after someone has moved on, and picks up another tab's", () => {
+    const kept = new Map<string, string>();
+    vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
+    try {
+      const store = draftStore("t1");
+      const heard = vi.fn();
+      const stop = store.subscribe(heard);
+      store.set(() => [draft("a")]);
+      stop();
+      store.set((d) => [draft("b"), ...d]);
+      expect(heard).toHaveBeenCalledTimes(1);
+      expect(draftStore("t1").get().map((d) => d.key)).toEqual(["b", "a"]);
+
+      // Not written yet, so another tab's list can't replace it.
+      kept.set("t1", JSON.stringify([draft("c")]));
+      store.reload();
+      expect(store.get()).toHaveLength(2);
+      store.flush();
+      expect(parseDrafts(kept.get("t1") ?? null).map((d) => d.key)).toEqual(["b", "a"]);
+
+      kept.set("t1", JSON.stringify([draft("c")]));
+      store.reload();
+      expect(store.get().map((d) => d.key)).toEqual(["c"]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("says when the browser won't keep them", () => {
+    vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => { throw new Error("full"); }, removeItem: () => {} });
+    try {
+      const store = draftStore("t2");
+      store.set(() => [draft("a")]);
+      store.flush();
+      expect(store.lost()).toBe(true);
+      expect(store.get()).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 });

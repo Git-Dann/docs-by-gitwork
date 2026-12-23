@@ -18,6 +18,7 @@ import { linkedInUrl, pagesOf, type PostActions, type Sent } from "./post-action
 export function PostGuide({
   post,
   sent,
+  sharing,
   actions,
   onShare,
   onDone,
@@ -26,6 +27,8 @@ export function PostGuide({
   post: SocialPostFields;
   /** What is ready for LinkedIn. Null while the image is still being made. */
   sent: Sent | null;
+  /** Through the phone's share sheet, rather than a new tab. */
+  sharing: boolean;
   actions: PostActions;
   onShare: () => void;
   onDone: () => Promise<void>;
@@ -46,15 +49,16 @@ export function PostGuide({
   const title = plainHead(post.slides[0].head);
 
   const steps: { title: string; done?: boolean; body: ReactNode }[] = [];
-  if (sent?.shared) {
+  if (sharing) {
     steps.push({
-      title: "Pick LinkedIn",
+      title: !sent ? "Getting it ready…" : sent.shared ? "Finish it in LinkedIn" : "Share it, and pick LinkedIn",
+      done: !!sent?.shared,
       body: (
         <>
           <p>The words are copied too. If LinkedIn opens without them, press and hold, then paste.</p>
           <Row>
-            <Button size="xs" leadingIcon={<ShareIcon className="size-4" />} onClick={onShare}>
-              Share again
+            <Button size="xs" variant={sent && !sent.shared ? "primary" : "secondary"} leadingIcon={<ShareIcon className="size-4" />} loading={!sent} onClick={onShare}>
+              {sent?.shared ? "Share again" : "Share"}
             </Button>
             <CopyWords post={post} actions={actions} />
           </Row>
@@ -63,7 +67,7 @@ export function PostGuide({
     });
   } else {
     steps.push({
-      title: sent && !sent.opened ? "Open LinkedIn" : "Your words are in LinkedIn",
+      title: !sent ? "Opening LinkedIn…" : sent.opened ? "Your words are in LinkedIn" : "Open LinkedIn",
       done: !!sent?.opened,
       body: (
         <>
@@ -82,10 +86,13 @@ export function PostGuide({
       title: !sent ? "Getting the image ready…" : carousel ? "Add the carousel" : sent.image === "copied" ? "Paste the image" : "Add the image",
       body: carousel ? (
         <>
-          <p>It&apos;s a PDF in your downloads. In LinkedIn press +, then the document button, and choose it. When it asks for a title, use the headline.</p>
+          <p>
+            {sent?.image === "none" ? "The PDF couldn't be made just then. Download it here first. " : "It's a PDF in your downloads. "}
+            In LinkedIn press +, then the document button, and choose it. When it asks for a title, use the headline.
+          </p>
           <Row>
             <Button size="xs" leadingIcon={<ArrowDownTrayIcon className="size-4" />} loading={busy === "pdf"} onClick={run("pdf", () => actions.downloadPdf(post))}>
-              Download again
+              {sent?.image === "none" ? "Download" : "Download again"}
             </Button>
             {title ? (
               <Button size="xs" leadingIcon={<ClipboardDocumentIcon className="size-4" />} onClick={() => actions.copyText(title, "Title")}>
@@ -96,7 +103,13 @@ export function PostGuide({
         </>
       ) : (
         <>
-          <p>{sent?.image === "file" ? "It's in your downloads. Add it with LinkedIn's photo button." : `It's copied. Click in the post and press ${paste}.`}</p>
+          <p>
+            {sent?.image === "none"
+              ? "The image couldn't be made just then. Copy it here, then paste it into the post."
+              : sent?.image === "file"
+                ? "It's in your downloads. Add it with LinkedIn's photo button."
+                : `It's copied. Click in the post and press ${paste}.`}
+          </p>
           <Row>
             <Button size="xs" leadingIcon={<PhotoIcon className="size-4" />} loading={busy === "image"} onClick={run("image", () => actions.copyImage(post, 0))}>
               Copy image
@@ -134,7 +147,7 @@ export function PostGuide({
   }
 
   return (
-    <Modal open onClose={onClose} title={sent?.shared ? "Share your post" : "Post it on LinkedIn"} panelClassName="w-full max-w-lg">
+    <Modal open onClose={onClose} title={sharing ? "Share your post" : "Post it on LinkedIn"} panelClassName="w-full max-w-lg">
       <div className="space-y-5 p-4 sm:p-5">
         {post.check ? (
           <p className="flex gap-2 rounded-[6px] bg-[var(--warning-50)] p-3 text-sm leading-relaxed text-[var(--text-1)]">

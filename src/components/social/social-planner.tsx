@@ -8,16 +8,16 @@
  * anyone: they copy it out, or open LinkedIn with it ready, and press Post themselves.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AdjustmentsHorizontalIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AdjustmentsHorizontalIcon, ExclamationTriangleIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { SkeletonCards } from "@/components/ui/motion/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { useToast } from "@/components/ui/toast";
-import { useSaveSocialProfile, useSocialPhotos, useSocialPlanner, useSocialPosts, writeSocialPost } from "@/hooks/use-social";
+import { useSaveSocialProfile, useSocialPhotos, useSocialPlanner, useSocialPosts, writeSocialPost, type PostChange } from "@/hooks/use-social";
 import { localToday } from "@/lib/my-work/views";
 import { nextPostingDates, nextUp } from "@/lib/social/dates";
-import { MAX_DRAFTS, readDrafts, writeDrafts, type SocialDraft } from "@/lib/social/drafts";
+import { draftStore, MAX_DRAFTS, type SocialDraft } from "@/lib/social/drafts";
 import type { SocialPlannerDTO, SocialPostDTO, SocialPostFields } from "@/types/social";
 import { NextUp } from "./next-up";
 import { usePostActions, type Sent } from "./post-actions";
@@ -50,7 +50,7 @@ export function SocialPlanner() {
 
 function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId: string | null; onOwner: (id: string) => void }) {
   const { owner, posts, profile } = planner;
-  const { success, error, undo } = useToast();
+  const { success, error, undo, toast } = useToast();
   const actions = usePostActions(owner);
   const saved = useSocialPosts(forId);
   const photos = useSocialPhotos(forId);
@@ -62,14 +62,29 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   const [canShare, setCanShare] = useState(false);
   const [today, setToday] = useState(localToday);
   // The post being taken to LinkedIn, and what is ready for it so far.
-  const [guide, setGuide] = useState<{ id: string; sent: Sent | null } | null>(null);
-  const { drafts, setDrafts } = useDrafts(planner.draftsKey, () => error("Drafts aren't being kept", "This browser's storage is full or switched off. Save the ones you want."));
+  const [guide, setGuide] = useState<{ id: string; sharing: boolean; sent: Sent | null } | null>(null);
+  // What a draft became once saved, for anything still on its way to it: a last word, an AI change.
+  const became = useRef(new Map<string, string>());
+  const saves = useRef(new Map<string, Promise<SocialPostDTO | null>>());
+  const { drafts, setDrafts, store } = useDrafts(planner.draftsKey, () => error("Drafts aren't being kept", "This browser's storage is full or switched off. Save the ones you want."));
 
   useEffect(() => {
     // Only a touch device: a desktop's share menu is a detour from copy and paste.
     const probe = new File([""], "a.png", { type: "image/png" });
     setCanShare(window.matchMedia("(pointer: coarse)").matches && !!navigator.canShare?.({ files: [probe] }));
   }, []);
+
+  const retry = () => void saved.retry().catch((e: unknown) => error("Still not saved", e instanceof Error ? e.message : undefined));
+  // The open post says so itself; anything else would look done when it isn't.
+  const quiet = useRef(false);
+  quiet.current = open !== null;
+  const told = useRef(false);
+  useEffect(() => {
+    if (saved.state === "idle") told.current = false;
+    if (saved.state !== "failed" || quiet.current || told.current) return;
+    told.current = true;
+    toast({ variant: "error", title: "That change didn't save", description: "It's still here. Check your connection, then try again from the top of the page." });
+  }, [saved.state, toast]);
 
   // A planner left open overnight should still know what day it is.
   useEffect(() => {
@@ -127,13 +142,38 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
       addDraft({ date: on ?? nextDate(), about: "", strength: "", text: "", comment: profile.link, check: "", carousel: false, slides: [{ kind: "say", brand: "house", tone: 0, head: "Your question?", items: ["Yes.", "But…", ""] }] }),
     );
 
-  const save = async (d: SocialDraft): Promise<SocialPostDTO | null> => {
+  /** Change a draft or a saved post, as it is now rather than as it was when this was asked for. */
+  const edit = (id: string, how: PostChange) => {
+    if (store.get().some((d) => d.key === id))
+      setDrafts((all) =>
+        all.map((d) => {
+          if (d.key !== id) return d;
+          const patch = typeof how === "function" ? how(d) : how;
+          return patch ? { ...d, ...patch } : d;
+        }),
+      );
+    else saved.change(became.current.get(id) ?? id, how);
+  };
+
+  const save = (d: SocialDraft): Promise<SocialPostDTO | null> => {
+    const had = saves.current.get(d.key);
+    if (had) return had;
+    const mine = saveOnce(d).finally(() => saves.current.delete(d.key));
+    saves.current.set(d.key, mine);
+    return mine;
+  };
+  const saveOnce = async (d: SocialDraft): Promise<SocialPostDTO | null> => {
     if (!d.text.trim()) {
       error("Write something first");
       return null;
     }
     try {
-      const made = await saved.create(fieldsOf(d));
+      const sent = fieldsOf(d);
+      const made = await saved.create(sent);
+      // Anything typed while it was saving goes to the saved post too.
+      const now = store.get().find((x) => x.key === d.key);
+      became.current.set(d.key, made.id);
+      if (now && JSON.stringify(fieldsOf(now)) !== JSON.stringify(sent)) saved.change(made.id, fieldsOf(now));
       setDrafts((all) => all.filter((x) => x.key !== d.key));
       setOpen((o) => (o === d.key ? made.id : o));
       return made;
@@ -175,13 +215,13 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   const go = async (id: string, post: SocialPostFields) => {
     if (!post.text.trim()) return error("Write something first");
     setOpen(null);
-    setGuide({ id, sent: null });
+    setGuide({ id, sharing: canShare, sent: null });
     const sent = await (canShare ? actions.share(post) : actions.openLinkedIn(post));
-    setGuide((g) => (g?.id === id ? { id, sent } : g));
+    setGuide((g) => (g?.id === id ? { ...g, sent } : g));
   };
   const finish = async () => {
     const draft = drafts.find((d) => d.key === guide?.id);
-    const kept = posts.find((p) => p.id === guide?.id);
+    const kept = posts.find((p) => p.id === (became.current.get(guide?.id ?? "") ?? guide?.id));
     if (draft) {
       const made = await save(draft);
       if (!made) return;
@@ -207,19 +247,24 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
   const editing = openDraft ?? openPost;
   const up = nextUp(todo, today);
   const shown = view === "posted" ? done : todo.filter((p) => p.id !== up?.id);
-  const guided = guide ? (drafts.find((d) => d.key === guide.id) ?? posts.find((p) => p.id === guide.id)) : undefined;
+  const guided = guide ? (drafts.find((d) => d.key === guide.id) ?? posts.find((p) => p.id === (became.current.get(guide.id) ?? guide.id))) : undefined;
   const writes = planner.canWrite && planner.hasFacts;
   const onCalendar: CalendarPost[] = [
     ...drafts.map((d) => ({ ...inCalendar(d), id: d.key, state: "draft" as const })),
     ...posts.map((p) => ({ ...inCalendar(p), id: p.id, state: p.postedAt ? ("posted" as const) : ("planned" as const) })),
   ];
-  const moveTo = (id: string, date: string) => {
-    if (drafts.some((d) => d.key === id)) setDrafts((all) => all.map((d) => (d.key === id ? { ...d, date } : d)));
-    else saved.change(id, { date });
-  };
+  // One editor from draft to saved post, so saving never takes the cursor away.
+  const editorKey = [...became.current].find(([, id]) => id === open)?.[0] ?? open;
 
   return (
     <div className="space-y-5">
+      {saved.state === "failed" && !editing ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-[10px] bg-[var(--warning-50)] p-4 text-sm text-[var(--text-1)]">
+          <ExclamationTriangleIcon className="size-5 shrink-0 text-[var(--warning-500)]" aria-hidden />
+          <p className="min-w-0 flex-1">Your last change isn&apos;t saved yet. Keep this page open.</p>
+          <Button onClick={retry}>Try again</Button>
+        </div>
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           {planner.people.length > 1 ? (
@@ -326,7 +371,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
             forId={owner.id}
             canWrite={writes && writing === 0}
             onOpen={setOpen}
-            onMove={moveTo}
+            onMove={(id, date) => edit(id, { date })}
             onWrite={(date) => void write({ topic: "", brief: "", carousel: false, count: 1 }, date)}
             onBlank={blank}
           />
@@ -357,7 +402,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
 
       {editing ? (
         <PostEditor
-          key={`edit-${open}`}
+          key={`edit-${editorKey}`}
           post={editing}
           planner={planner}
           actions={actions}
@@ -366,7 +411,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
             openDraft ? "Draft, only in this browser" : saved.state === "saving" ? "Saving…" : saved.state === "failed" ? (
               <>
                 Your last change didn&apos;t save.{" "}
-                <Button variant="link" onClick={() => void saved.retry().catch((e: unknown) => error("Still not saved", e instanceof Error ? e.message : undefined))}>
+                <Button variant="link" onClick={retry}>
                   Try again
                 </Button>
               </>
@@ -374,7 +419,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
               "Changes save by themselves"
             )
           }
-          onChange={(patch) => (openDraft ? setDrafts((all) => all.map((d) => (d.key === openDraft.key ? { ...d, ...patch } : d))) : openPost && saved.change(openPost.id, patch))}
+          onChange={(how) => edit(open!, how)}
           onClose={() => {
             // A blank one nobody wrote in isn't worth keeping.
             if (openDraft && !openDraft.text.trim() && openDraft.slides[0].head === "Your question?") setDrafts((all) => all.filter((d) => d.key !== openDraft.key));
@@ -387,7 +432,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
       ) : null}
 
       {guide && guided ? (
-        <PostGuide key={`guide-${guide.id}`} post={guided} sent={guide.sent} actions={actions} onShare={() => void go(guide.id, guided)} onDone={finish} onClose={() => setGuide(null)} />
+        <PostGuide key={`guide-${guide.id}`} post={guided} sent={guide.sent} sharing={guide.sharing} actions={actions} onShare={() => void go(guide.id, guided)} onDone={finish} onClose={() => setGuide(null)} />
       ) : null}
 
       {settings ? (
@@ -414,42 +459,27 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
 
 const inCalendar = (p: SocialPostFields) => ({ date: p.date, title: p.text.split("\n")[0].trim() || "Nothing written yet", art: p.slides[0], pages: p.carousel ? p.slides.length : 1 });
 
-/** Drafts in this browser: read once, written a moment after each change. */
+const NONE: SocialDraft[] = [];
+
+/** Drafts in this browser, kept outside the page: see `draftStore`. */
 function useDrafts(key: string, onLost: () => void) {
-  const [drafts, setState] = useState<SocialDraft[]>([]);
-  const ready = useRef(false);
-  const warned = useRef(false);
-  const lost = useRef(onLost);
-  lost.current = onLost;
-
+  const store = draftStore(key);
+  const drafts = useSyncExternalStore(store.subscribe, store.get, () => NONE);
+  const lost = useSyncExternalStore(store.subscribe, store.lost, () => false);
+  const say = useRef(onLost);
+  say.current = onLost;
   useEffect(() => {
-    setState(readDrafts(key));
-    ready.current = true;
-  }, [key]);
-
-  const setDrafts = useCallback(
-    (change: (d: SocialDraft[]) => SocialDraft[]) =>
-      setState((d) => change(d)),
-    [],
-  );
-
-  const now = useRef(drafts);
-  now.current = drafts;
+    if (lost) say.current();
+  }, [lost]);
   useEffect(() => {
-    if (!ready.current) return;
-    const put = () => {
-      if (!writeDrafts(key, now.current) && !warned.current) {
-        warned.current = true;
-        lost.current();
-      }
-    };
-    const t = setTimeout(put, 250);
-    window.addEventListener("pagehide", put);
+    const elsewhere = (e: StorageEvent) => e.key === key && store.reload();
+    window.addEventListener("pagehide", store.flush);
+    window.addEventListener("storage", elsewhere);
     return () => {
-      clearTimeout(t);
-      window.removeEventListener("pagehide", put);
+      window.removeEventListener("storage", elsewhere);
+      window.removeEventListener("pagehide", store.flush);
+      store.flush();
     };
-  }, [drafts, key]);
-
-  return { drafts, setDrafts };
+  }, [key, store]);
+  return { drafts, setDrafts: store.set, store };
 }
