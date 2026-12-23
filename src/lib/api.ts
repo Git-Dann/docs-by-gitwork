@@ -2621,6 +2621,8 @@ export interface ScribeMeeting {
   id: string;
   clientId: string | null;
   calendarEventId: string | null;
+  /** FOUNDRY_OS is a recording someone made on their phone and filed under this client (§449). */
+  source?: "GOOGLE_MEET" | "FOUNDRY_OS";
   meetingCode: string | null;
   conferenceRecordName?: string | null;
   title: string;

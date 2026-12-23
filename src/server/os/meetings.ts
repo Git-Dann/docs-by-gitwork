@@ -8,12 +8,14 @@ import { OsIngestError } from "@/server/os/ingest";
 
 export const ownOsMeetings = (actor: OsActor) => ({ workspaceId: actor.workspaceId, ownerUserId: actor.userId, source: "FOUNDRY_OS" as const });
 
+export const CLIENT = { select: { id: true, name: true, slug: true } } as const;
+
 export async function listOsMeetings(actor: OsActor, limit = 50) {
   return prisma.meeting.findMany({
     where: ownOsMeetings(actor),
     orderBy: { startedAt: "desc" },
     take: Math.min(Math.max(limit, 1), 200),
-    select: { id: true, title: true, startedAt: true, durationMs: true, status: true, summary: true, osUpload: { select: { id: true } } },
+    select: { id: true, title: true, startedAt: true, durationMs: true, status: true, summary: true, client: CLIENT, osUpload: { select: { id: true } } },
   });
 }
 
@@ -22,7 +24,7 @@ export async function getOsMeeting(actor: OsActor, id: string) {
     where: { id, ...ownOsMeetings(actor) },
     select: {
       id: true, title: true, startedAt: true, durationMs: true, status: true, summary: true, decisions: true,
-      analysis: true, transcriptData: true, summaryError: true,
+      analysis: true, transcriptData: true, summaryError: true, client: CLIENT,
       actionItems: { select: { id: true, title: true, text: true, owner: true, dueDate: true, done: true }, orderBy: { createdAt: "asc" } },
       osUpload: { select: { id: true, audioDeleteAfter: true, audioDeletedAt: true } },
     },

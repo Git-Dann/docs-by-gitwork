@@ -3105,6 +3105,12 @@ export const osTranscriptSchema = z.object({
   turns: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), speaker: z.string().min(1).max(40) })).max(200_000),
 });
 export const osWorkerFailSchema = z.object({ error: z.string().min(1).max(1000) });
+export const osFileUnderClientSchema = z.object({ clientId: z.string().min(1).max(64).nullable() });
+/** Changes to one of your own recordings (§449): its name, where it's filed, or both. */
+export const osRecordingPatchSchema = z
+  .object({ title: z.string().trim().min(1).max(200).optional(), clientId: z.string().min(1).max(64).nullable().optional() })
+  .refine((b) => b.title !== undefined || b.clientId !== undefined, "Nothing to change.");
+export const osRecordingTitleSchema = z.object({ title: z.string().trim().min(1).max(200) });
 export const osActionItemPatchSchema = z.object({ done: z.boolean() });
 export const osChatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(20_000) })).min(1).max(100),

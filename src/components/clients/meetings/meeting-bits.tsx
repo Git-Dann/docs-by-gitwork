@@ -13,6 +13,7 @@ import {
   BriefcaseIcon,
   ChatBubbleLeftRightIcon,
   CheckIcon,
+  MicrophoneIcon,
   PlusIcon,
   UserGroupIcon,
   UserIcon,
@@ -53,7 +54,7 @@ const KIND_STYLE: Record<MeetingKind, { icon: ComponentType<{ className?: string
  * What kind of call it was. A client call wears the client's logo when they have one, so a
  * list of calls reads by who they were with; a team meeting and a 1:1 get a coloured icon.
  */
-export function MeetingKindTile({ kind, client, size = 32 }: { kind: MeetingKind | null; client?: MeetingClient | null; size?: number }) {
+export function MeetingKindTile({ kind, client, voice = false, size = 32 }: { kind: MeetingKind | null; client?: MeetingClient | null; /** Recorded on someone's phone (§449), not a call. */ voice?: boolean; size?: number }) {
   const label = kind ? MEETING_KIND_LABEL[kind] : "Call";
   if (kind === "client" && client?.logoUrl) {
     return (
@@ -68,7 +69,7 @@ export function MeetingKindTile({ kind, client, size = 32 }: { kind: MeetingKind
     );
   }
   const style = kind ? KIND_STYLE[kind] : null;
-  const Icon = style?.icon ?? VideoCameraIcon;
+  const Icon = voice ? MicrophoneIcon : (style?.icon ?? VideoCameraIcon);
   const tone = style ? SERIES_TONE_CLASS[style.tone].chip : "border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-3)]";
   return (
     <span
