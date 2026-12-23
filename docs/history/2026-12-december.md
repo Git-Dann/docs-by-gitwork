@@ -9121,3 +9121,12 @@ Tests in `connections.test.ts` send the routes the container's address and check
 
 Not built: writing back to any tool. Changes made in Foundry stay in Foundry and are counted as
 waiting. Each tool's adapter is tested against replies shaped like its API's, not a live account.
+
+## §446 — Social: a post that names someone not in the facts is rewritten, then flagged
+
+The writer's first live test (§444) named a real manufacturer that was in nobody's facts, although
+the prompt forbade it, and the card said nothing. `strangersIn` (`src/lib/social/clean.ts`) now
+compares every post, comment and image with what the writer was given and finds capitalised names
+that aren't there. One found means one rewrite that lists the words to drop; one that survives puts
+a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
+caught: people still read a post before posting it.

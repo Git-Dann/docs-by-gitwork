@@ -61,6 +61,30 @@ export function namesIn(text: string, names: string[]): string[] {
   return names.filter((n) => n.trim().length > 2 && new RegExp(`(?<![\\p{L}\\p{N}])${escape(n.trim())}(?![\\p{L}\\p{N}])`, "u").test(text));
 }
 
+/** Capitalised words anyone may use without it being about someone in particular. */
+const EVERYDAY = new Set(
+  ("i monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december " +
+    "christmas easter britain british england english scotland scottish wales welsh ireland irish europe european linkedin google excel whatsapp saas").split(" "),
+);
+const words = (s: string) => s.match(/[\p{L}\p{N}][\p{L}\p{N}&]*/gu) ?? [];
+
+/**
+ * Names in a post that nothing it was given mentions (§446): asked for a caravan post, the model
+ * has offered a real manufacturer from its own knowledge. A capital in the middle of a sentence is
+ * the sign of one. A name that starts a sentence can't be told from any other word, so it isn't
+ * caught here, and short all-capitals (AI, DMS, PDF) are left alone.
+ */
+export function strangersIn(text: string, vouched: string): string[] {
+  const known = new Set(words(vouched).map((w) => w.toLowerCase()));
+  const found = [...text.matchAll(/(?<=[\p{Ll}\p{N},;][*]? [*"“‘(]?)\p{Lu}[\p{L}\p{N}&]*/gu)].map((m) => m[0]);
+  return [...new Set(found)].filter((w) => !known.has(w.toLowerCase()) && !EVERYDAY.has(w.toLowerCase()) && !/^\p{Lu}{1,5}$/u.test(w));
+}
+
+/** Everything a post says, in the words and on the images. */
+export function saidIn(p: Pick<SocialPostFields, "text" | "comment" | "slides">): string {
+  return [p.text, p.comment, ...p.slides.flatMap((s) => [s.head, ...(s.kind === "code" ? [] : s.items)])].join("\n");
+}
+
 /** One post from the writer's JSON, or null when there is nothing usable in it. */
 export function cleanPost(raw: unknown, o: CleanOptions): Omit<SocialPostFields, "date"> | null {
   const p = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
