@@ -1235,3 +1235,4 @@ be resolved by reading. Do not renumber either one.
 
 - **§449** — Recordings: your phone's voice notes on the web, and filing one under a client
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
+- **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
