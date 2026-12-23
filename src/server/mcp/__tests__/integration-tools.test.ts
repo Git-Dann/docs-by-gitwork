@@ -97,5 +97,5 @@ it("has no way to pass a key, and offers exactly the tools a client can connect"
   await expect(call("create_integration_link", { tool: "LINEAR", apiKey: "x" })).rejects.toThrow();
   await expect(call("create_integration_link", { tool: "AI" })).rejects.toThrow();
   const offered = (tools.find((t) => t.name === "create_integration_link")!.inputSchema as { properties: { tool: { enum: string[] } } }).properties.tool.enum;
-  expect(offered).toEqual(PROVIDERS.filter((p) => p.id !== "AI").map((p) => p.id));
+  expect(offered).toEqual(PROVIDERS.filter((p) => !["AI", "PUSH"].includes(p.id)).map((p) => p.id));
 });

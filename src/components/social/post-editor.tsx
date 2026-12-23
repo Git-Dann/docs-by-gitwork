@@ -55,7 +55,7 @@ const TONES = [
 ] as const;
 
 /** Shorter than this may be notes for a post rather than the post. */
-const NOTES = 500;
+const NOTES = 300;
 
 /** On a phone the footer is two even columns, and an odd last button fills its row. */
 const wide = "col-span-2 sm:col-auto";

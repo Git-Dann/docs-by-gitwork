@@ -6112,7 +6112,8 @@ export async function getClientIntegrations(slug: string): Promise<import("@/typ
 }
 
 export type AddIntegrationBody =
-  | { provider: Exclude<import("@/types/integrations").IntegrationProviderId, "AI">; connectionId?: string }
+  | { provider: import("@/lib/integrations/providers").LinkedProviderId; connectionId?: string }
+  | { provider: "PUSH"; name?: string; connectionId?: string }
   | { provider: "AI"; name?: string; links: string[]; text?: string; brief?: string };
 
 export async function addClientIntegration(
@@ -6124,6 +6125,10 @@ export async function addClientIntegration(
 
 export async function removeClientIntegration(slug: string, id: string): Promise<{ ok: true }> {
   return apiFetch(`${integrationsPath(slug, id)}?remove=1`, { method: "DELETE" });
+}
+
+export async function setIntegrationStatuses(slug: string, id: string, statusNames: import("@/lib/integrations/status-map").SeenStatus[]): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {
+  return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ statusNames }) });
 }
 
 export async function setIntegrationSending(slug: string, id: string, sendChanges: boolean): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {

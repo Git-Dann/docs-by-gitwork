@@ -17,7 +17,8 @@ import { Prisma } from "@prisma/client";
 import { publicLinkUrl } from "@/lib/public-links";
 import { loadPublicHost } from "@/server/public-links";
 import { prisma } from "@/lib/prisma";
-import { PROVIDERS, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { isPush, PROVIDERS, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { statusPlaces, type SeenStatus } from "@/lib/integrations/status-map";
 import { splitLinks } from "@/lib/integrations/collect";
 import { recordAuditEntry } from "@/server/audit-log";
 import { assertWithinRateLimit } from "@/server/rate-limit";
@@ -26,7 +27,7 @@ import { openSecrets, sealSecrets, sealTokens } from "@/server/integrations/cred
 import { ADAPTERS } from "@/server/integrations/adapters";
 import { whyStuck } from "@/server/integrations/engine";
 import type { ProviderScope, ProviderSource } from "@/server/integrations/adapters/types";
-import { appBase } from "@/server/integrations/urls";
+import { appBase, pushUrl } from "@/server/integrations/urls";
 import { exchangeJiraCode, jiraAccessibleSites, jiraAuthorizeUrl, jiraOAuthConfigured, type JiraSite } from "@/server/integrations/jira/oauth";
 import type { ConnectLinkView, ConnectScopeGroup, IntegrationConnectionDTO, IntegrationProviderOption, IntegrationsResponse } from "@/types/integrations";
 
@@ -83,8 +84,14 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCou
     reviewCount,
     sendChanges: providerInfo(c.provider).writes ? c.sendChanges : null,
     ...stuck,
+    statuses: namedStatuses(c),
     createdAt: c.createdAt.toISOString(),
   };
+}
+
+function namedStatuses(c: ConnectionRow): IntegrationConnectionDTO["statuses"] {
+  const places = providerInfo(c.provider).namedStatuses ? statusPlaces(c.lastSyncStats, c.config) : [];
+  return places.length ? places : null;
 }
 
 /** Cards whose change the tool wouldn't take (§447). Only while changes are being sent. */
@@ -103,7 +110,7 @@ async function stuckCards(row: ConnectionRow): Promise<Stuck> {
 
 async function toDTO(row: ConnectionRow): Promise<IntegrationConnectionDTO> {
   const [linked, waiting, stuck] = await Promise.all([
-    prisma.integrationLink.count({ where: { connectionId: row.id } }),
+    prisma.integrationLink.count({ where: { connectionId: row.id, entityType: "TASK" } }),
     prisma.integrationReview.count({ where: { connectionId: row.id, status: "PENDING" } }),
     stuckCards(row),
   ]);
@@ -115,7 +122,7 @@ export async function listClientConnections(workspaceId: string, clientId: strin
   if (!rows.length) return [];
   const ids = rows.map((r) => r.id);
   const [links, reviews] = await Promise.all([
-    prisma.integrationLink.groupBy({ by: ["connectionId"], where: { connectionId: { in: ids } }, _count: { _all: true } }),
+    prisma.integrationLink.groupBy({ by: ["connectionId"], where: { connectionId: { in: ids }, entityType: "TASK" }, _count: { _all: true } }),
     prisma.integrationReview.groupBy({ by: ["connectionId"], where: { connectionId: { in: ids }, status: "PENDING" }, _count: { _all: true } }),
   ]);
   const linked = new Map(links.map((c) => [c.connectionId, c._count._all]));
@@ -219,6 +226,24 @@ export async function createCollector(input: {
   return toDTO(row);
 }
 
+/**
+ * An address an automation can send work to (§448), or a new one for a connection that's there:
+ * the old one stops working at once. It's shown this once, and only its hash is kept.
+ */
+export async function createPushAddress(input: { workspaceId: string; clientId: string; actorId: string; name?: string; connectionId?: string }): Promise<{ connection: IntegrationConnectionDTO; connectUrl: string }> {
+  const { workspaceId, clientId } = input;
+  const existing = input.connectionId ? await prisma.integrationConnection.findFirst({ where: { id: input.connectionId, workspaceId, clientId, provider: "PUSH" }, select: { id: true } }) : null;
+  if (input.connectionId && !existing) throw new IntegrationError("Connection not found.", 404);
+  if (!existing) await assertRoom(workspaceId, clientId);
+  const key = newToken();
+  const live = { status: "CONNECTED" as const, pushKeyHash: hashToken(key), lastSyncError: null };
+  const row = existing
+    ? await prisma.integrationConnection.update({ where: { id: existing.id }, data: live })
+    : await prisma.integrationConnection.create({ data: { workspaceId, clientId, provider: "PUSH", ...live, scopeKey: "push", scopeName: input.name?.trim() || "Automation", connectedAt: new Date(), createdById: input.actorId } });
+  await recordAuditEntry({ workspaceId, actorId: input.actorId, action: "integrations.push_address.created", target: clientId, metadata: { connectionId: row.id, replaced: Boolean(existing) } });
+  return { connection: await toDTO(row), connectUrl: pushUrl(key) };
+}
+
 function firstSourceName(links: string[]): string {
   if (!links.length) return "Pasted text";
   try {
@@ -233,7 +258,7 @@ export async function disconnectConnection(input: { workspaceId: string; clientI
   const res = await prisma.integrationConnection.updateMany({
     where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId },
     // Keys are dropped; links are kept so reconnecting later doesn't duplicate any card.
-    data: { status: "DISCONNECTED", credentials: null, connectTokenHash: null, connectExpiresAt: null, oauthStateHash: null, pendingSites: [] },
+    data: { status: "DISCONNECTED", credentials: null, connectTokenHash: null, connectExpiresAt: null, oauthStateHash: null, pendingSites: [], pushKeyHash: null },
   });
   if (res.count === 0) throw new IntegrationError("Connection not found.", 404);
   await recordAuditEntry({
@@ -268,6 +293,26 @@ export async function setSendChanges(input: { workspaceId: string; clientId: str
   });
   await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.sending.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider, sendChanges: input.sendChanges } });
   return toDTO(row);
+}
+
+/**
+ * Where the tool's statuses go on the board (§448). Everything is read again with the new answers,
+ * so cards already here move too, unless somebody has moved them since.
+ */
+export async function setStatusNames(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string; statusNames: SeenStatus[] }): Promise<IntegrationConnectionDTO> {
+  const where = { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId };
+  const c = await prisma.integrationConnection.findFirst({ where });
+  if (!c) throw new IntegrationError("Connection not found.", 404);
+  if (!providerInfo(c.provider).namedStatuses) throw new IntegrationError(`${providerInfo(c.provider).label} says what its statuses mean, so there's nothing to choose.`, 409);
+  const config = c.config && typeof c.config === "object" && !Array.isArray(c.config) ? c.config : {};
+  // Not during a run: it has the old answers, and would then say it was up to date.
+  const saved = await prisma.integrationConnection.updateMany({
+    where: { ...where, OR: [{ syncLockedUntil: null }, { syncLockedUntil: { lt: new Date() } }] },
+    data: { config: { ...config, statusNames: input.statusNames.map(({ name, status }) => ({ name, status })) }, ...(isPush(c.provider) ? {} : { lastSyncedAt: null }) },
+  });
+  if (!saved.count) throw new IntegrationError("It's syncing right now. Try again in a minute.", 409);
+  await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.statuses.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider } });
+  return toDTO(await prisma.integrationConnection.findFirstOrThrow({ where }));
 }
 
 // ── The client's side: the connect link ─────────────────────────────────────────────────────────

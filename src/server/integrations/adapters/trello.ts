@@ -32,6 +32,7 @@ export function trelloItem(card: unknown, lists: ReadonlyMap<string, string>): E
     }),
     parentId: null,
     archived: prop(card, "closed") === true,
+    finished: prop(card, "dueComplete") === true,
     meta: { key, status: list, assignee: null },
   };
 }

@@ -1,14 +1,14 @@
 "use client";
 
-/** A tool's own logo on the neutral tile, or an outline icon for the two that aren't a tool (§445). */
+/** A tool's own logo on the neutral tile, or an outline icon for the ones that aren't a tool (§445). */
 
-import { RssIcon, SparklesIcon } from "@heroicons/react/24/outline";
+import { BoltIcon, RssIcon, SparklesIcon } from "@heroicons/react/24/outline";
 import { PlatformMark } from "@/lib/platform-icons";
 import { providerInfo, type IntegrationProviderId } from "@/lib/integrations/providers";
 
 export function ProviderMark({ provider }: { provider: IntegrationProviderId }) {
   const info = providerInfo(provider);
-  const Icon = provider === "AI" ? SparklesIcon : RssIcon;
+  const Icon = provider === "AI" ? SparklesIcon : provider === "PUSH" ? BoltIcon : RssIcon;
   return (
     <span className="inline-flex shrink-0" role="img" aria-label={info.label} title={info.label}>
       {info.site ? (

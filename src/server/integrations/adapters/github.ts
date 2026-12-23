@@ -1,6 +1,7 @@
 /** GitHub: a repository's issues, with a fine-grained token (CLAUDE.md §445). Pull requests are left out. */
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
+import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { apiJson } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
 
@@ -50,6 +51,7 @@ export function githubItem(issue: unknown): ExternalItem | null {
       dueDate: prop(prop(issue, "milestone"), "due_on"),
     }),
     parentId: null,
+    releaseId: text(prop(prop(issue, "milestone"), "id"), 100),
     archived: false,
     meta: { key: `#${number}`, status: text(prop(issue, "state"), 50), assignee: text(prop(prop(issue, "assignee"), "login"), 200) },
   };
@@ -77,6 +79,19 @@ export const githubAdapter: ProviderAdapter = {
         out.push({ id: full, name: text(prop(r, "name"), 200) ?? full, url: httpUrl(prop(r, "html_url")), groupId: owner, groupName: owner });
       }
       if (repos.length < 100) break;
+    }
+    return out;
+  },
+  async releases({ secrets, scopeKey }) {
+    const out: ExternalRelease[] = [];
+    for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+      const list = asArray(await apiJson("GitHub", `${API}/repos/${repoPath(scopeKey)}/milestones?state=all&sort=due_on&direction=desc&per_page=100&page=${page}`, { headers: headers(secrets.apiKey) }));
+      for (const m of list) {
+        // A milestone has no start. One closed without a due date went out the day it was closed.
+        const r = externalRelease({ id: prop(m, "id"), name: prop(m, "title"), endDate: prop(m, "due_on") ?? prop(m, "closed_at"), released: prop(m, "state") === "closed" });
+        if (r) out.push(r);
+      }
+      if (list.length < 100) break;
     }
     return out;
   },

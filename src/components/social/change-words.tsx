@@ -30,7 +30,7 @@ export function ChangeWords({ notes, busy, disabled, onAsk }: { /** The words ma
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <SparklesIcon className="size-4 text-[var(--brand-600)]" aria-hidden />
-        {(notes ? [FROM_NOTES, ...ASKS] : ASKS).map((a) => (
+        {(notes ? [FROM_NOTES, ...ASKS.slice(0, 3)] : ASKS).map((a) => (
           <Button key={a.label} size="xs" loading={busy && which === a.label} disabled={busy || disabled} onClick={() => void send(a.label, a.ask)}>
             {a.label}
           </Button>
