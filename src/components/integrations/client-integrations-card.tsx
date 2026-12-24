@@ -18,6 +18,7 @@ import { Pager } from "@/components/ui/pager";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { AddIntegrationDialog } from "@/components/integrations/add-integration-dialog";
+import { IntegrationColumnsDialog } from "@/components/integrations/integration-columns-dialog";
 import { IntegrationReviewsDialog } from "@/components/integrations/integration-reviews-dialog";
 import { IntegrationStatusesDialog } from "@/components/integrations/integration-statuses-dialog";
 import { ProviderMark } from "@/components/integrations/provider-mark";
@@ -56,7 +57,7 @@ function syncLine(c: IntegrationConnectionDTO): string {
   return [`${reads ? "Read" : push ? "Last sent" : "Synced"} ${formatRelative(c.lastSyncedAt)}`, runSummary({ ...c.lastSyncStats, toReview: 0 }), c.lastSyncStats?.partial && "more to come"].filter(Boolean).join(" · ");
 }
 
-function ConnectionRow({ slug, c, onRelink, relinking, onReview, onStatuses }: { slug: string; c: IntegrationConnectionDTO; onRelink: () => void; relinking: boolean; onReview: () => void; onStatuses: () => void }) {
+function ConnectionRow({ slug, c, onRelink, relinking, onReview, onStatuses, onColumns }: { slug: string; c: IntegrationConnectionDTO; onRelink: () => void; relinking: boolean; onReview: () => void; onStatuses: () => void; onColumns: () => void }) {
   const sync = useSyncIntegration(slug);
   const disconnect = useDisconnectIntegration(slug);
   const remove = useRemoveIntegration(slug);
@@ -121,12 +122,19 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview, onStatuses }: {
             {c.linkedCount} {c.linkedCount === 1 ? "card" : "cards"} linked{c.instant ? ` · ${tool} tells us as things change` : ""}
           </p>
         ) : null}
-        {live && c.statuses ? (
-          <p className={unsure ? "text-[var(--warning-500)]" : undefined}>
+        {live && (c.statuses || c.ownColumns) ? (
+          <p className={cn("flex flex-wrap gap-x-3", unsure > 0 && "text-[var(--warning-500)]")}>
             {unsure ? `${unsure} ${unsure === 1 ? "status wasn't" : "statuses weren't"} recognised, so ${unsure === 1 ? "it's" : "they're"} in To do. ` : null}
-            <button type="button" onClick={onStatuses} className="app-button app-button-hyperlink" data-integration-statuses>
-              {unsure ? "Say where they go" : "Where statuses go"}
-            </button>
+            {c.statuses ? (
+              <button type="button" onClick={onStatuses} className="app-button app-button-hyperlink" data-integration-statuses>
+                {unsure ? "Say where they go" : "Where statuses go"}
+              </button>
+            ) : null}
+            {c.ownColumns ? (
+              <button type="button" onClick={onColumns} className="app-button app-button-hyperlink" data-integration-columns>
+                Match columns
+              </button>
+            ) : null}
           </p>
         ) : null}
         {note ? (
@@ -213,6 +221,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
   const [link, setLink] = useState<{ provider: IntegrationProviderId; url: string } | null>(null);
   const [reviewing, setReviewing] = useState<{ id: string; name: string } | null>(null);
   const [placing, setPlacing] = useState<IntegrationConnectionDTO | null>(null);
+  const [matching, setMatching] = useState<IntegrationConnectionDTO | null>(null);
   const [page, setPage] = useState(0);
   const connections = q.data?.connections ?? [];
   const current = Math.min(page, Math.max(0, Math.ceil(connections.length / INTEGRATIONS_PAGE_SIZE) - 1));
@@ -227,6 +236,8 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
       },
     );
   }
+
+  const readAgain = (id: string) => collect.mutate(id, { onError: (e) => error("Couldn't sync", e instanceof Error ? e.message : undefined) });
 
   function runCollector(id: string) {
     success("Reading", "This can take a minute. What it finds waits here for you to check.");
@@ -282,6 +293,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
                     relinking={relink.isPending && relink.variables?.provider !== "AI" && relink.variables?.connectionId === c.id}
                     onReview={() => setReviewing({ id: c.id, name: connectionName(c) })}
                     onStatuses={() => setPlacing(c)}
+                    onColumns={() => setMatching(c)}
                   />
                 ))}
               </ul>
@@ -315,10 +327,11 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           places={placing.statuses}
           onClose={() => setPlacing(null)}
           onSaved={() => {
-            if (!isPush(placing.provider)) collect.mutate(placing.id, { onError: (e) => error("Couldn't sync", e instanceof Error ? e.message : undefined) });
+            if (!isPush(placing.provider)) readAgain(placing.id);
           }}
         />
       ) : null}
+      {matching ? <IntegrationColumnsDialog slug={slug} id={matching.id} tool={providerInfo(matching.provider).label} sends={matching.sendChanges === true} onClose={() => setMatching(null)} onSaved={() => readAgain(matching.id)} /> : null}
       {reviewing ? <IntegrationReviewsDialog slug={slug} connectionId={reviewing.id} name={reviewing.name} onClose={() => setReviewing(null)} /> : null}
     </section>
   );

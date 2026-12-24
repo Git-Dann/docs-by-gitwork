@@ -4,7 +4,8 @@
  * in our words; the adapter writes it in the tool's.
  */
 
-import { columnFor, otherDate, saysDone, type ColumnField } from "@/lib/integrations/feed-map";
+import { parseChoices, type ColumnField, type ColumnOption } from "@/lib/integrations/columns";
+import { columnFor, otherDate, saysDone } from "@/lib/integrations/feed-map";
 import { priorityFromName, statusFromName, statusGuess } from "@/lib/integrations/item";
 import { releaseIdFromName } from "@/lib/integrations/release";
 import { labelMeaning } from "@/lib/integrations/write-back";
@@ -42,32 +43,46 @@ export type Cells = Map<Column, string | boolean | null>;
  */
 const statusColumns = (columns: readonly Column[], { status }: Fallbacks, ctx: WriteContext) =>
   status.filter((c) => {
-    if (["priority", "release"].some((f) => columnFor(f as ColumnField, columns)?.id === c.id)) return false;
+    if (["priority", "release"].some((f) => columnFor(f as ColumnField, columns, [], parseChoices(ctx.config))?.id === c.id)) return false;
     if (c.sure) return true;
     const reads = (c.options ?? []).map((o) => statusGuess(o));
     const said = (c.options ?? []).some((o) => placeStatus(ctx, { id: o, name: o, status: "TODO" }) !== "TODO");
     return said || (reads.includes("DONE") && reads.some((s) => s && s !== "DONE"));
   });
 
+/** A table's columns for the matching dialog (§481), and the ones that count whatever they're called. */
+export interface TableColumns {
+  columns: ColumnOption[];
+  status?: string;
+  due?: string;
+}
+export const offered = (columns: readonly Column[], { status, due }: Fallbacks): TableColumns => ({
+  columns: columns.flatMap((c) => (c.name ? [{ name: c.name, kind: c.kind === "fixed" ? ("other" as const) : c.kind }] : [])),
+  status: status[0]?.name,
+  due: due.find((c) => !otherDate(c.name))?.name,
+});
+
 const FIELDS: Record<string, ColumnField> = { description: "description", priority: "priority", dueDate: "due", release: "release" };
 const fallbackFor = (f: string, fallback: Fallbacks) => (f === "dueDate" ? fallback.due.filter((c) => !otherDate(c.name)) : []);
 
 /** Fields this table has no column for: ours stay on the card. */
 export function tableLacks(columns: readonly Column[], fallback: Fallbacks, ctx: WriteContext): string[] {
-  const without = Object.entries(FIELDS).flatMap(([f, c]) => (columnFor(c, columns, fallbackFor(f, fallback)) ? [] : [f]));
-  return columnFor("status", columns, statusColumns(columns, fallback, ctx)) || columnFor("done", columns) ? without : [...without, "status"];
+  const said = parseChoices(ctx.config);
+  const without = Object.entries(FIELDS).flatMap(([f, c]) => (columnFor(c, columns, fallbackFor(f, fallback), said) ? [] : [f]));
+  return columnFor("status", columns, statusColumns(columns, fallback, ctx), said) || columnFor("done", columns, [], said) ? without : [...without, "status"];
 }
 
 /** Which cells to change, by the field each is for. Refuses what can't be put there, in words. */
 export function tableCells<Raw>(job: Job<Raw>, label: string, columns: readonly Column[], fallback: Fallbacks): Map<string, Cells> {
   const { changes, wants, refuse, asIs, ctx } = job;
+  const said = parseChoices(ctx.config);
   const out = new Map<string, Cells>();
   const put = (f: string, c: Column, v: string | boolean | null) => void out.set(f, (out.get(f) ?? new Map()).set(c, v));
   const fixed = (f: string, c: Column) => refuse(f, `“${c.name.trim()}” isn't a kind of column we can change. Change it in ${label}.`);
 
   for (const f of Object.keys(FIELDS)) {
     if (!wants(f)) continue;
-    const c = columnFor(FIELDS[f], columns, fallbackFor(f, fallback));
+    const c = columnFor(FIELDS[f], columns, fallbackFor(f, fallback), said);
     if (!c) continue;
     const want = changes[f];
     if (f === "description") {
@@ -96,8 +111,8 @@ export function tableCells<Raw>(job: Job<Raw>, label: string, columns: readonly 
   }
 
   if (wants("status")) {
-    const c = columnFor("status", columns, statusColumns(columns, fallback, ctx));
-    const done = columnFor("done", columns);
+    const c = columnFor("status", columns, statusColumns(columns, fallback, ctx), said);
+    const done = columnFor("done", columns, [], said);
     const ticked = saysDone(done?.value);
     const places = c?.kind === "choice" ? (c.options ?? []).map((name) => ({ id: name, name, status: statusFromName(name) })) : [];
     const words = { one: "option", many: "options" };

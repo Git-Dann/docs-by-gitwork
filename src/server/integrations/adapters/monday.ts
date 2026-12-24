@@ -4,12 +4,13 @@
  * or Timeline column the due date, whatever the board calls them. No Status column: the group is.
  */
 
+import { parseChoices, settled, unclaimed, type Choices } from "@/lib/integrations/columns";
 import { asArray, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { columnFor, named, otherDate, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
 import { apiJson } from "@/server/integrations/adapters/http";
 import { hookId } from "@/server/integrations/adapters/hook-parts";
 import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
-import { merged, shiftDays, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
+import { merged, offered, shiftDays, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const ENDPOINT = "https://api.monday.com/v2";
@@ -42,13 +43,14 @@ const LINKED = ["board_relation", "mirror", "dependency"];
 /** "2026-12-01 - 2026-12-20" is due on the 20th; "2026-12-20 09:00" on the 20th too. */
 const lastDay = (v: unknown) => text(v, 100)?.match(/\d{4}-\d{2}-\d{2}/g)?.at(-1) ?? null;
 
-export function mondayItem(n: unknown): ExternalItem | null {
+export function mondayItem(n: unknown, said: Choices = {}): ExternalItem | null {
   const id = text(prop(n, "id"), 100);
   if (!id) return null;
   const cells = asArray(prop(n, "column_values")).map((c) => ({ name: text(prop(prop(c, "column"), "title"), 300) ?? "", type: text(prop(c, "type"), 50) ?? "", text: text(prop(c, "text"), 50_000) }));
+  const choices = settled(said, cells.map((c) => c.name));
   const only = (...types: string[]) => {
     const of = cells.filter((c) => types.includes(c.type));
-    return of.length === 1 && !(types[0] !== "status" && otherDate(of[0].name)) ? of[0].text : null;
+    return of.length === 1 && unclaimed(choices, of[0].name) && !(types[0] !== "status" && otherDate(of[0].name)) ? of[0].text : null;
   };
   // Two columns can share a name: the first is the one we read, and the one we change.
   const row: Record<string, unknown> = {};
@@ -61,7 +63,7 @@ export function mondayItem(n: unknown): ExternalItem | null {
     archived: ["archived", "deleted"].includes(text(prop(n, "state"), 50) ?? ""),
     status: cells.some((c) => c.type === "status") ? only("status") : prop(prop(n, "group"), "title"),
     due: lastDay(only("date") ?? only("timeline")),
-  });
+  }, choices);
 }
 
 const KIND: Record<string, Column["kind"]> = { text: "text", long_text: "text", date: "date", timeline: "date", status: "choice", checkbox: "tick" };
@@ -151,15 +153,15 @@ const mondayWriter = makeWriter<MondayRow>({
     const here = item && text(prop(prop(item, "board"), "id"), 100) === scopeKey && !["archived", "deleted"].includes(text(prop(item, "state"), 50) ?? "");
     return here ? mondayRow(item) : null;
   },
-  item: ({ item }) => mondayItem(item),
-  description: ({ columns }) => columnFor("description", columns)?.shown,
+  item: ({ item }, { config }) => mondayItem(item, parseChoices(config)),
+  description: ({ columns }, { config }) => columnFor("description", columns, [], parseChoices(config))?.shown,
   lacks: ({ columns, fallback }, ctx) => tableLacks(columns, fallback, ctx),
   async change(job) {
     const { ctx, changes, wants, raw, ref } = job;
     const key = ctx.secrets.apiKey;
     const cells = tableCells(job, "monday.com", raw.columns, raw.fallback);
     const { fields, body } = merged(cells, (c, v) => mondayCell(c as MondayColumn, v));
-    const words = columnFor("description", raw.columns);
+    const words = columnFor("description", raw.columns, [], parseChoices(ctx.config));
     const why = words?.type === "long_text" && words.shown && wants("description") ? await formatted(key, ref.id, words.id) : null;
     if (words && why) {
       job.refuse("description", why);
@@ -235,11 +237,19 @@ export const mondayAdapter: ProviderAdapter = {
     }
     return out;
   },
-  async *items({ secrets, scopeKey, since }) {
+  async columns({ secrets, scopeKey }) {
+    const board = asArray(prop(await query(secrets.apiKey, "query ($board: [ID!]) { boards(ids: $board) { columns { id title type } } }", { board: [scopeKey] }), "boards"))[0];
+    if (!board) throw new ProviderError("That board isn't in monday.com any more, or the token can't see it.", false, 422);
+    const cells = asArray(prop(board, "columns")).filter((c) => !["name", "subtasks"].includes(text(prop(c, "type"), 50) ?? ""));
+    const { columns, fallback } = mondayRow({ column_values: cells.map((c) => ({ id: prop(c, "id"), type: prop(c, "type"), text: null, column: { title: prop(c, "title") } })) });
+    return offered(columns, fallback);
+  },
+  async *items({ secrets, scopeKey, since, config }) {
+    const choices = parseChoices(config);
     let data = prop(asArray(prop(await query(secrets.apiKey, `query ($board: [ID!]) { boards(ids: $board) { items_page(limit: ${PAGE}) { cursor items { ${ITEM} } } } }`, { board: [scopeKey] }), "boards"))[0], "items_page");
     if (!data) throw new ProviderError("That board isn't in monday.com any more, or the token can't see it.", false, 422);
     for (;;) {
-      const items = withBlankReleases(asArray(prop(data, "items")).flatMap((n) => mondayItem(n) ?? []));
+      const items = withBlankReleases(asArray(prop(data, "items")).flatMap((n) => mondayItem(n, choices) ?? []));
       // It can't be asked for what changed, so what hasn't is dropped here.
       for (const i of items) if (!since || !i.updatedAt || i.updatedAt >= since) yield i;
       const cursor = text(prop(data, "cursor"), 5000);

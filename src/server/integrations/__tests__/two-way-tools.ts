@@ -639,6 +639,7 @@ export function monday(): FakeTool & { items: Map<string, Rec>; columns: Rec[]; 
       const v = body.variables as Record<string, string>;
       const data = (d: unknown) => json({ data: d });
       const bad = (code: string, message: string) => json({ data: null, errors: [{ message, extensions: { code } }] });
+      if (q.includes("columns { id title type }")) return data({ boards: [{ columns: [{ id: "name", title: "Name", type: "name" }, ...t.columns] }] });
       if (q.includes("items_page")) return data({ boards: [{ items_page: { cursor: null, items: [...t.items.values()] } }] });
       if (q.includes("rich_text")) return data({ items: [{ column_values: [{ rich_text: t.html }] }] });
       if (q.includes("items(ids")) return data({ items: (v.id as unknown as string[]).flatMap((id): Rec[] => (t.items.has(id) ? [t.items.get(id)!] : [])).map((i) => ({ board: { id: "555", groups: t.groups, columns: t.columns }, ...i })) });

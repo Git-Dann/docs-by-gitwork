@@ -7,6 +7,7 @@
 import type { ExternalItem } from "@/lib/integrations/item";
 import type { ExternalRelease } from "@/lib/integrations/release";
 import type { FieldMap } from "@/lib/integrations/three-way";
+import type { TableColumns } from "@/server/integrations/adapters/table";
 import type { IntegrationProviderId } from "@/lib/integrations/providers";
 
 /** Something the client can choose to sync: a project, team, repository, board or list. */
@@ -118,6 +119,8 @@ export interface ProviderAdapter {
   releases?(ctx: FetchContext): Promise<ExternalRelease[]>;
   writer?: ProviderWriter;
   hooks?: ProviderHooks;
+  /** For a table whose columns are the client's own: what they are now, for the team to match (§481). */
+  columns?(ctx: WriteContext): Promise<TableColumns>;
 }
 
 export class ProviderError extends Error {

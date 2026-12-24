@@ -9480,6 +9480,24 @@ an edit here waited as long to be sent.
 Not built: Notion (its notifications are set up by hand on its own site) and Airtable (each one
 costs calls from a small monthly allowance). Not tested on live accounts.
 
+## §481 — Integrations: say which column is which
+
+Notion, Airtable, monday.com and data feeds have the client's own columns, read by name (§448). When
+the name didn't match, the only fix was asking the client to rename theirs.
+
+- **Match columns** on the row: status, Done tick box, priority, due date, release and description,
+  each Automatic, a column, or not read. The columns are read from the tool as the dialog opens, and
+  Automatic says which one it would be (`columnByName`, the same code that reads the row).
+- The answers are column names on the connection's `config` (`src/lib/integrations/columns.ts`), and
+  apply both ways. ⚠️ `rowItem` and `columnFor` both take them: miss one and an edit lands in the
+  wrong column.
+- A column given to one field is never guessed for another, and one that's been renamed or deleted
+  is ignored, so the field goes back to being found by name.
+- **Not read** means the field isn't on the item at all, so ours is left alone. Blank would clear it.
+- Reconnecting a table that was disconnected keeps its answers, and the ones about statuses.
+- An Airtable tick box that isn't ticked is left out of what it sends; it's now read as "not done".
+- Schema: nothing.
+
 ## §465 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces

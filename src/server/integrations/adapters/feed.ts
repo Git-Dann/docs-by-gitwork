@@ -4,14 +4,14 @@
  * with a header attached, never to another host.
  */
 
-import { FEED_MAX_ITEMS, parseFeed } from "@/lib/integrations/feed-map";
-import type { ExternalItem } from "@/lib/integrations/item";
+import { parseChoices } from "@/lib/integrations/columns";
+import { columnNames, FEED_MAX_ITEMS, feedRows, parseFeed } from "@/lib/integrations/feed-map";
 import { fetchScannableUrl, UrlNotScannableError } from "@/server/pulse-lite/url-guard";
 import { ProviderError, type ProviderAdapter } from "@/server/integrations/adapters/types";
 
 const TIMEOUT_MS = 30_000;
 
-async function readFeed(secrets: Record<string, string>, note?: (m: string) => void): Promise<ExternalItem[]> {
+async function fetchFeed(secrets: Record<string, string>): Promise<string> {
   const headers: Record<string, string> = { Accept: "application/json, text/csv;q=0.9, */*;q=0.5", "User-Agent": "Foundry/1.0" };
   if (secrets.authorization) headers.Authorization = secrets.authorization;
   let res: Response;
@@ -23,7 +23,11 @@ async function readFeed(secrets: Record<string, string>, note?: (m: string) => v
   }
   if (res.status === 401 || res.status === 403) throw new ProviderError("That address needs a sign-in, or the Authorization header was refused.", true, 422);
   if (!res.ok) throw new ProviderError(`That address answered with an error (${res.status}).`);
-  const out = parseFeed(await res.text());
+  return res.text();
+}
+
+async function readFeed(secrets: Record<string, string>, config?: unknown, note?: (m: string) => void) {
+  const out = parseFeed(await fetchFeed(secrets), parseChoices(config));
   if ("error" in out) throw new ProviderError(out.error, false, 422);
   if (out.skipped) note?.(`${out.skipped} ${out.skipped === 1 ? "row was" : "rows were"} skipped: no title, or the same id twice.`);
   if (out.truncated) note?.(`Only the first ${FEED_MAX_ITEMS.toLocaleString("en-GB")} items were read.`);
@@ -42,9 +46,14 @@ export const feedAdapter: ProviderAdapter = {
     // The path can hold a private key (a published sheet's does), so only the site is named.
     return [{ id: "feed", name: `${u.hostname} (${items.length} ${items.length === 1 ? "item" : "items"})`, url: null, groupId: "feed", groupName: u.hostname }];
   },
+  async columns({ secrets }) {
+    const rows = feedRows(await fetchFeed(secrets));
+    if (!Array.isArray(rows)) throw new ProviderError(rows.error, false, 422);
+    return { columns: columnNames(rows).map((name) => ({ name, kind: "other" as const })) };
+  },
   // Always the whole list: a feed's own "updated" can't be relied on, and unchanged items cost
   // the engine nothing to write.
-  async *items({ secrets, note }) {
-    yield* await readFeed(secrets, note);
+  async *items({ secrets, config, note }) {
+    yield* await readFeed(secrets, config, note);
   },
 };
