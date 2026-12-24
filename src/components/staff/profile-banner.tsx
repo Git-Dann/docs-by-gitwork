@@ -9,9 +9,9 @@
  * Hiding a live page is deliberately not a button: it sits in the ⋯ menu and asks first, so a
  * page people are already sharing never goes dark from a stray click.
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowTopRightOnSquareIcon, LinkIcon, PencilSquareIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { ArrowTopRightOnSquareIcon, LinkIcon, PencilSquareIcon, PlusIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
 import { copyDocCard } from "@/lib/doc-card";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -20,6 +20,27 @@ import { AccountEditors, useOwnsPassword } from "@/components/account-settings-p
 import { PublicProfileEditor, pageUrl, toDraft } from "@/components/staff/public-profile-card";
 import { usePublicProfile, useSavePublicProfile } from "@/hooks/use-staff";
 import type { StaffProfile } from "@/lib/hr";
+import { isProfileEditTarget, type ProfileEditTarget } from "@/lib/public-profile";
+
+/**
+ * What's being edited on a profile, if anything. The page holding the banner owns it, so an Edit
+ * or Add anywhere on that page opens the same dialogs the banner does. With `fromLink`, an address
+ * ending `&edit=skills` (every Edit on the public page) opens there; the address is then tidied so
+ * a reload doesn't open it again.
+ */
+export function useProfileEditing({ fromLink = false }: { fromLink?: boolean } = {}) {
+  const [editing, setEditing] = useState<ProfileEditTarget | null>(null);
+  useEffect(() => {
+    if (!fromLink) return;
+    const url = new URL(window.location.href);
+    const wanted = url.searchParams.get("edit");
+    if (!isProfileEditTarget(wanted)) return;
+    setEditing(wanted);
+    url.searchParams.delete("edit");
+    window.history.replaceState(window.history.state, "", url);
+  }, [fromLink]);
+  return [editing, setEditing] as const;
+}
 
 export function ProfileBanner({
   profile: p,
@@ -27,6 +48,9 @@ export function ProfileBanner({
   self,
   actions,
   extraMenu = [],
+  editing,
+  onEditing,
+  gapsBelow = false,
 }: {
   profile: StaffProfile;
   displayName: string;
@@ -36,6 +60,11 @@ export function ProfileBanner({
   actions?: ReactNode;
   /** Archive, "Same person as…" and Delete: rare, so they live in the ⋯ menu. */
   extraMenu?: BannerMenuItem[];
+  /** From `useProfileEditing`, held by the page. */
+  editing: ProfileEditTarget | null;
+  onEditing: (target: ProfileEditTarget | null) => void;
+  /** The page underneath is already offering what's missing, so the banner only counts it. */
+  gapsBelow?: boolean;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -48,12 +77,15 @@ export function ProfileBanner({
   const pp = publicAccess ? (pub.data ?? null) : null;
   const first = displayName.trim().split(/\s+/)[0] || "they";
 
-  const [editing, setEditing] = useState(false);
-  const [photo, setPhoto] = useState(false);
   const [account, setAccount] = useState(false);
   const [confirmHide, setConfirmHide] = useState(false);
 
-  const subtitle = [p.jobTitle, p.department, p.pronouns].filter(Boolean).join(" · ");
+  // Somebody who can edit the page sees what's on it, word for word; anyone else, the directory.
+  const page = pp?.page ?? null;
+  const headline = page ? page.headline : [p.jobTitle, p.department].filter(Boolean).join(" · ");
+  const facts = page ? [page.company, page.location, page.yearsExperience ? `${page.yearsExperience}+ years' experience` : null].filter(Boolean).join(" · ") : "";
+  // Nobody can put up someone else's photo for them.
+  const todo = (pp?.completeness.todo ?? []).filter((t) => self || t.target !== "photo");
   const slug = pp ? pp.slug || pp.suggestedSlug : "";
   const url = pp ? pageUrl(slug) : "";
   const canHide = Boolean(pp?.enabled);
@@ -89,7 +121,7 @@ export function ProfileBanner({
   }
 
   const menu: BannerMenuItem[] = [];
-  if (self) menu.push({ label: "Change photo", onClick: () => setPhoto(true) });
+  if (self) menu.push({ label: "Change photo", onClick: () => onEditing("photo") });
   if (self && ownsPassword) menu.push({ label: "Name and password", onClick: () => setAccount(true) });
   if (canHide) menu.push({ label: self ? "Hide my page…" : "Hide page…", onClick: () => setConfirmHide(true), danger: true });
   menu.push(...extraMenu);
@@ -101,11 +133,16 @@ export function ProfileBanner({
         avatarUrl={p.avatarUrl}
         name={displayName}
         subtitle={
-          <p className="truncate" title={subtitle}>
-            {subtitle || "No job title yet"}
-          </p>
+          <>
+            <p className="text-[15px] leading-6 text-[var(--text-2)] [overflow-wrap:anywhere]">
+              {headline || "No job title yet"}
+              {(page?.pronouns ?? p.pronouns) ? <span className="ml-1.5 text-[13px] text-[var(--text-4)]">({page?.pronouns ?? p.pronouns})</span> : null}
+            </p>
+            {facts ? <p className="mt-0.5 text-[13px]">{facts}</p> : null}
+            {page?.bio ? <p className="mt-2 max-w-[62ch] text-[14px] leading-6 text-[var(--text-2)] [overflow-wrap:anywhere]">{page.bio}</p> : null}
+          </>
         }
-        onChangePhoto={self ? () => setPhoto(true) : undefined}
+        onChangePhoto={self ? () => onEditing("photo") : undefined}
         actions={
           <>
             {liveSlug ? (
@@ -115,9 +152,9 @@ export function ProfileBanner({
               </button>
             ) : null}
             {pp ? (
-              <button type="button" className="app-button app-button-secondary app-button-sm inline-flex items-center gap-1.5" onClick={() => setEditing(true)}>
+              <button type="button" className="app-button app-button-secondary app-button-sm inline-flex items-center gap-1.5" onClick={() => onEditing("intro")}>
                 <PencilSquareIcon aria-hidden className="h-4 w-4" />
-                {self ? "Edit my page" : "Edit page"}
+                {self ? "Edit profile" : "Edit page"}
               </button>
             ) : null}
             {actions}
@@ -164,20 +201,42 @@ export function ProfileBanner({
               <div className="h-1.5 overflow-hidden rounded-full bg-[var(--surface-2,var(--border-1))]">
                 <div className="h-full rounded-full bg-[var(--brand-600)] transition-[width] duration-500" style={{ width: `${pp.completeness.percent}%` }} />
               </div>
-              <p className="mt-2 truncate text-[12px] text-[var(--text-3)]" title={pp.completeness.missing.join(", ")}>
-                {pp.completeness.missing.length ? `Still to add: ${pp.completeness.missing.join(", ")}.` : "Everything is filled in."}
-              </p>
+              {todo.length && gapsBelow ? (
+                <p className="mt-2.5 text-[12px] text-[var(--text-3)]">
+                  {todo.length} {todo.length === 1 ? "thing" : "things"} left to add.
+                </p>
+              ) : todo.length ? (
+                <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Still to add">
+                  {todo.map((t) => (
+                    <li key={t.add}>
+                      <button
+                        type="button"
+                        aria-label={`Add ${t.add.toLowerCase()}`}
+                        onClick={() => onEditing(t.target)}
+                        className="inline-flex min-h-[28px] items-center gap-1 rounded-[6px] border border-dashed border-[var(--border-3)] px-2 text-[12px] font-medium text-[var(--text-2)] transition hover:border-[var(--brand-500)] hover:text-[var(--brand-700)]"
+                      >
+                        <PlusIcon aria-hidden className="h-3.5 w-3.5" />
+                        {t.add}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-[12px] text-[var(--text-3)]">Everything is filled in.</p>
+              )}
             </BannerTile>
           </div>
         ) : null}
       </ProfileBannerShell>
 
-      {editing && pp ? <PublicProfileEditor profile={pp} recordId={recordId} theirs={!self} first={first} onClose={() => setEditing(false)} /> : null}
+      {editing && editing !== "photo" && pp ? (
+        <PublicProfileEditor profile={pp} recordId={recordId} staffRecordId={p.recordId} theirs={!self} first={first} section={editing} onClose={() => onEditing(null)} />
+      ) : null}
 
       {self ? (
         <AccountEditors
-          photoOpen={photo}
-          onPhotoClose={() => setPhoto(false)}
+          photoOpen={editing === "photo"}
+          onPhotoClose={() => onEditing(null)}
           detailsOpen={account}
           onDetailsClose={() => setAccount(false)}
           onSaved={() => {

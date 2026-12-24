@@ -94,6 +94,7 @@ export function AccountEditors({
   function handleSave(result: AvatarEditResult) {
     updateAccount.mutate(result, {
       onSuccess: () => {
+        toast.success("Photo saved");
         onPhotoClose();
         onSaved?.();
       },
@@ -104,7 +105,8 @@ export function AccountEditors({
   return (
     <>
       <AvatarEditModal
-        open={photoOpen}
+        // Not before the account has loaded: the dialog starts from the photo they have.
+        open={photoOpen && !account.isPending}
         onClose={onPhotoClose}
         name={name}
         googleAvatarUrl={session?.user?.image ?? ""}

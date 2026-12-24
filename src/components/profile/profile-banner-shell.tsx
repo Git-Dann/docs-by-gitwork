@@ -12,9 +12,9 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { CameraIcon, EllipsisHorizontalIcon } from "@heroicons/react/24/outline";
-import { Avatar } from "@/components/ui/avatar";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { Pattern } from "@/components/profile/profile-card";
+import { ProfilePhoto } from "@/components/profile/profile-photo";
 import { cardColour, type ProfileCard } from "@/lib/profile-card";
 
 /** The page's own look when a person hasn't designed a card: the same as the public page's. */
@@ -63,14 +63,15 @@ export function ProfileBannerShell({
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
           <div className="flex min-w-0 flex-1 basis-[260px] items-start gap-4">
             <div className="relative -mt-10 shrink-0 sm:-mt-12">
-              <Avatar src={avatarUrl} name={name} size={88} className="ring-4 ring-[var(--surface-0)]" />
+              {/* The public page's own photo shape, so the two match. */}
+              <ProfilePhoto src={avatarUrl ?? null} name={name} className="block h-[88px] w-[88px] rounded-[20px] ring-4 ring-[var(--surface-0)]" textClass="text-[30px]" />
               {onChangePhoto ? (
                 <button
                   type="button"
                   onClick={onChangePhoto}
                   aria-label="Change photo"
                   title="Change photo"
-                  className="absolute -bottom-0.5 -right-0.5 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-2)] bg-[var(--surface-0)] text-[var(--text-2)] shadow-sm hover:text-[var(--brand-700)]"
+                  className="absolute -bottom-1.5 -right-1.5 flex h-8 w-8 items-center justify-center rounded-full border border-[var(--border-2)] bg-[var(--surface-0)] text-[var(--text-2)] shadow-sm hover:text-[var(--brand-700)]"
                 >
                   <CameraIcon aria-hidden className="h-4 w-4" />
                 </button>
@@ -78,7 +79,7 @@ export function ProfileBannerShell({
             </div>
             <div className="min-w-0 pt-3">
               {title ?? (
-                <h2 className="truncate font-display text-[26px] leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] sm:text-[30px]" title={name}>
+                <h2 style={{ fontFamily: "var(--font-display)" }} className="truncate text-[26px] font-normal leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] sm:text-[30px]" title={name}>
                   {name}
                 </h2>
               )}

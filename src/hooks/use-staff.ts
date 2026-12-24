@@ -71,6 +71,8 @@ export function useUpdateOwnDeveloperDetails() {
       }),
     onSuccess: (saved) => {
       qc.setQueryData(["staff", "me", "developer"], saved);
+      // Their stack is the skills on their profile.
+      void qc.invalidateQueries({ queryKey: ["staff", "public-profile"] });
       // Their card on People and in Code reads the same record.
       void qc.invalidateQueries({ queryKey: STAFF_KEY });
       void qc.invalidateQueries({ queryKey: ["codeclear"] });
@@ -92,7 +94,7 @@ export function usePublicProfile(recordId: string | null = null, { enabled = tru
   });
 }
 
-export function useSavePublicProfile(recordId: string | null = null) {
+export function useSavePublicProfile(recordId: string | null = null, staffRecordId: string | null = recordId) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (input: MyPublicProfileInput) =>
@@ -101,9 +103,16 @@ export function useSavePublicProfile(recordId: string | null = null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       }),
-    // Only this key: a broad ["staff"] invalidation would re-fetch the logged personal-details
-    // read (§94), and nothing else shows these fields.
-    onSuccess: (saved) => qc.setQueryData(publicProfileKey(recordId), saved),
+    // Only the places that show these fields: a broad ["staff"] invalidation would re-fetch the
+    // logged personal-details read (§94).
+    onSuccess: (saved) => {
+      qc.setQueryData(publicProfileKey(recordId), saved);
+      void qc.invalidateQueries({ queryKey: ["staff", "me", "developer"] });
+      if (staffRecordId) {
+        void qc.invalidateQueries({ queryKey: ["staff", "profile", staffRecordId] });
+        void qc.invalidateQueries({ queryKey: ["staff", "activity", staffRecordId] });
+      }
+    },
   });
 }
 

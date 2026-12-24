@@ -82,8 +82,10 @@ describe("public profile rules", () => {
     const none = { avatar: false, headline: false, bio: false, summary: false, location: false, achievements: false, links: false, skills: false };
     expect(profileCompleteness(none).percent).toBe(0);
     const all = Object.fromEntries(Object.keys(none).map((k) => [k, true])) as typeof none;
-    expect(profileCompleteness(all)).toEqual({ percent: 100, missing: [] });
+    expect(profileCompleteness(all)).toEqual({ percent: 100, missing: [], todo: [] });
     expect(profileCompleteness({ ...all, bio: false }).missing).toEqual(["a short bio"]);
+    // Each gap is a button that opens the place to fill it in.
+    expect(profileCompleteness({ ...all, skills: false, avatar: false }).todo).toEqual([{ add: "Photo", target: "photo" }, { add: "Skills", target: "skills" }]);
   });
 });
 
@@ -150,6 +152,29 @@ describe("the page", () => {
     );
     expect(bare).not.toContain(">About<");
     expect(bare).not.toContain(">Achievements<");
+  });
+});
+
+describe("the profile you see is the page visitors see (§472)", () => {
+  it("both are drawn from one set of parts, from one read", () => {
+    expect(read("src/components/profile/public-profile-view.tsx")).toContain("<ProfileSections");
+    expect(read("src/components/staff/profile-page-content.tsx")).toContain("<ProfileSections");
+    const server = read("src/server/public-profile.ts");
+    expect(server.match(/pageOf\(r, /g)?.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("the owner gets an Add for skills whatever their job, and an Edit on each part; a visitor gets neither", () => {
+    const bare = { ...DEMO_PUBLIC_PROFILE, skills: [] };
+    const owner = renderToStaticMarkup(React.createElement(PublicProfileView, { profile: bare, isOwner: true }));
+    expect(owner).toContain("/app/backstage?area=me&amp;edit=skills");
+    expect(owner).toContain("/app/backstage?area=me&amp;edit=experience");
+    const visitor = renderToStaticMarkup(React.createElement(PublicProfileView, { profile: bare }));
+    expect(visitor).not.toContain("edit=");
+    expect(visitor).not.toContain("Add to this profile");
+  });
+
+  it("choosing initials is not a photo address", () => {
+    expect(read("src/server/public-profile.ts")).toMatch(/url !== AVATAR_INITIALS \? url : null/);
   });
 });
 

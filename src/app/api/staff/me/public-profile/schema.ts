@@ -6,6 +6,7 @@ export const publicProfileSchema = z
   .object({
     enabled: z.boolean().optional(),
     slug: z.string().max(PROFILE_LIMITS.slugMax + 10).optional(),
+    pronouns: z.string().max(PROFILE_LIMITS.pronouns + 20).optional(),
     headline: z.string().max(PROFILE_LIMITS.headline + 50).optional(),
     bio: z.string().max(PROFILE_LIMITS.bio + 50).optional(),
     summary: z.string().max(PROFILE_LIMITS.summary + 200).optional(),
@@ -40,6 +41,9 @@ export const publicProfileSchema = z
       .partial()
       .nullable()
       .optional(),
+    // Trimmed, de-duplicated and capped by cleanSkills; this only bounds the request.
+    skills: z.array(z.string().max(200)).max(60).optional(),
+    yearsExperience: z.number().int().min(0).max(70).nullable().optional(),
     links: z.array(z.object({ label: z.string().max(100), url: z.string().max(PROFILE_LIMITS.url) })).max(PROFILE_LIMITS.links).optional(),
   })
   .strict();

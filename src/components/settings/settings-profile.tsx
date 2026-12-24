@@ -12,7 +12,7 @@
 import Link from "next/link";
 import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
-import { ProfileBanner } from "@/components/staff/profile-banner";
+import { ProfileBanner, useProfileEditing } from "@/components/staff/profile-banner";
 import { useMyStaffRecord, useStaffProfile } from "@/hooks/use-hr";
 import { useAccount } from "@/hooks/use-account";
 import { resolveAvatar } from "@/lib/avatar";
@@ -31,6 +31,7 @@ export function SettingsProfile() {
 function OwnBanner({ recordId }: { recordId: string }) {
   const profile = useStaffProfile(recordId);
   const account = useAccount().data;
+  const [editing, setEditing] = useProfileEditing();
   if (profile.isPending) return <p className="text-sm text-[var(--text-3)]">Loading…</p>;
   if (profile.isError || !profile.data) return <ProfileLinkRow />;
   const p = profile.data;
@@ -40,6 +41,8 @@ function OwnBanner({ recordId }: { recordId: string }) {
       profile={p}
       displayName={displayName}
       self
+      editing={editing}
+      onEditing={setEditing}
       actions={
         <Link href={FULL_PROFILE_HREF} className="app-button app-button-primary app-button-sm inline-flex items-center gap-1.5">
           Edit your full profile

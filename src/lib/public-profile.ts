@@ -7,6 +7,7 @@
 export const PROFILE_LIMITS = {
   slugMin: 3,
   slugMax: 40,
+  pronouns: 40,
   headline: 120,
   bio: 280,
   summary: 2000,
@@ -114,17 +115,44 @@ export function readLinks(raw: unknown): ProfileLink[] {
   return out;
 }
 
-/** What makes a profile feel finished, each with the words the editor shows when it's missing. */
-const COMPLETENESS: { key: keyof ProfileCompletenessInput; label: string }[] = [
-  { key: "avatar", label: "a photo" },
-  { key: "headline", label: "a headline" },
-  { key: "bio", label: "a short bio" },
-  { key: "summary", label: "an about section" },
-  { key: "location", label: "where you're based" },
-  { key: "achievements", label: "an achievement" },
-  { key: "links", label: "a link (LinkedIn, portfolio, GitHub…)" },
-  { key: "skills", label: "your skills" },
+/** The parts of a profile, in the page's own order. The editor has one screen for each, and every
+ *  "Edit" and "Add" on the page opens the one it's about. */
+export const PROFILE_SECTIONS = [
+  { id: "intro", label: "Intro" },
+  { id: "about", label: "About" },
+  { id: "skills", label: "Skills" },
+  { id: "experience", label: "Experience" },
+  { id: "numbers", label: "Headline numbers" },
+  { id: "work", label: "Work and clients" },
+  { id: "recommendations", label: "Recommendations" },
+  { id: "links", label: "Links and booking" },
+  { id: "page", label: "Address and card" },
+] as const;
+export type ProfileSectionId = (typeof PROFILE_SECTIONS)[number]["id"];
+/** What an "Add" can open: a section of the editor, or the photo dialog. */
+export type ProfileEditTarget = ProfileSectionId | "photo";
+
+export const isProfileEditTarget = (v: string | null | undefined): v is ProfileEditTarget =>
+  v === "photo" || PROFILE_SECTIONS.some((s) => s.id === v);
+
+/** What makes a profile feel finished: the words for it, the button that adds it, and where. */
+const COMPLETENESS: { key: keyof ProfileCompletenessInput; label: string; add: string; target: ProfileEditTarget }[] = [
+  { key: "avatar", label: "a photo", add: "Photo", target: "photo" },
+  { key: "headline", label: "a headline", add: "Headline", target: "intro" },
+  { key: "bio", label: "a short bio", add: "Short bio", target: "intro" },
+  { key: "summary", label: "an about section", add: "About", target: "about" },
+  { key: "skills", label: "skills", add: "Skills", target: "skills" },
+  { key: "achievements", label: "experience", add: "Experience", target: "experience" },
+  { key: "location", label: "a location", add: "Location", target: "intro" },
+  { key: "links", label: "a link (LinkedIn, portfolio, GitHub…)", add: "Links", target: "links" },
 ];
+
+export interface ProfileCompleteness {
+  percent: number;
+  missing: string[];
+  /** The same gaps as buttons: what to call each and what it opens. */
+  todo: { add: string; target: ProfileEditTarget }[];
+}
 
 export interface ProfileCompletenessInput {
   avatar: boolean;
@@ -137,9 +165,13 @@ export interface ProfileCompletenessInput {
   skills: boolean;
 }
 
-export function profileCompleteness(input: ProfileCompletenessInput): { percent: number; missing: string[] } {
-  const missing = COMPLETENESS.filter((c) => !input[c.key]).map((c) => c.label);
-  return { percent: Math.round(((COMPLETENESS.length - missing.length) / COMPLETENESS.length) * 100), missing };
+export function profileCompleteness(input: ProfileCompletenessInput): ProfileCompleteness {
+  const gaps = COMPLETENESS.filter((c) => !input[c.key]);
+  return {
+    percent: Math.round(((COMPLETENESS.length - gaps.length) / COMPLETENESS.length) * 100),
+    missing: gaps.map((c) => c.label),
+    todo: gaps.map((c) => ({ add: c.add, target: c.target })),
+  };
 }
 
 function validYear(v: unknown): boolean {

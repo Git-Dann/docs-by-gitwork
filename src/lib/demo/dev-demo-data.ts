@@ -116,7 +116,7 @@ import type { PulseScanDiff, ScanDiffItem } from "@/types/pulse";
 import { DEFAULT_NOTICE_CONTENT } from "@/lib/devsignal/processing-notice";
 import { resolveDemoPlatform } from "@/lib/demo/demo-platform";
 import { resolveDemoCommitments } from "@/lib/demo/demo-commitments";
-import { resolveDemoCandidate, resolveDemoStaff, resolveDemoTeamArchive } from "@/lib/demo/demo-staff";
+import { resolveDemoCandidate, setDemoOwnPhoto, resolveDemoStaff, resolveDemoTeamArchive } from "@/lib/demo/demo-staff";
 import { DEMO_PRESS_DOCS, demoPressAnalytics, demoPressListItem, getDemoPressDoc } from "@/lib/demo/demo-press";
 
 // ─── Demo identity ────────────────────────────────────────────────────────────
@@ -5432,6 +5432,11 @@ export function resolveDemoApi(
   if (needsYou !== undefined) return needsYou;
   switch (pathname) {
     case "/api/account":
+      if (init?.method === "PATCH") {
+        const patch = (typeof init.body === "string" ? JSON.parse(init.body) : (init.body ?? {})) as Partial<Pick<AccountProfile, "avatarUrl" | "avatarPosition">>;
+        demoAccount.account = { ...demoAccount.account, ...patch };
+        if (patch.avatarUrl !== undefined) setDemoOwnPhoto(patch.avatarUrl);
+      }
       return demoAccount;
     case "/api/clients":
       return demoClients;
