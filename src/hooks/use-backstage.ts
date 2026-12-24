@@ -58,8 +58,9 @@ function refreshLeave(qc: QueryClient) {
 
 // ─── Leave ─────────────────────────────────────────────────────────────────
 
-export function useLeaveRequests(scope: BackstageScope = "me", status?: LeaveStatus) {
+export function useLeaveRequests(scope: BackstageScope = "me", status?: LeaveStatus, opts: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled: opts.enabled ?? true,
     queryKey: QK.leave(scope, status),
     queryFn: () => listBackstageLeave({ scope, status }),
     staleTime: 30_000,
@@ -142,8 +143,9 @@ export function useSetLeaveAllowance() {
 
 // ─── Expenses ──────────────────────────────────────────────────────────────
 
-export function useExpenses(scope: BackstageScope = "me", status?: ExpenseStatus) {
+export function useExpenses(scope: BackstageScope = "me", status?: ExpenseStatus, opts: { enabled?: boolean } = {}) {
   return useQuery({
+    enabled: opts.enabled ?? true,
     queryKey: QK.expenses(scope, status),
     queryFn: () => listBackstageExpenses({ scope, status }),
     staleTime: 30_000,

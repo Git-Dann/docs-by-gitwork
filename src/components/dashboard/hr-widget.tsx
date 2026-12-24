@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useHrOverview } from "@/hooks/use-hr";
 import { COMING_UP_LABEL } from "@/lib/hr";
 import { formatDate } from "@/components/staff/profile-parts";
-import type { WidgetSize } from "@/components/app-overview";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 import { SkeletonWidget } from "@/components/ui/motion/skeleton";
 
 /**
@@ -16,7 +16,7 @@ import { SkeletonWidget } from "@/components/ui/motion/skeleton";
  * For HR card (`/api/staff/hr-overview`), which the server scopes to Gitwork staff for HR
  * who isn't an Admin.
  */
-export default function HrWidget({ index }: { size: WidgetSize; index: number }) {
+export default function HrWidget({ index }: { index: number }) {
   const overview = useHrOverview(true);
   if (overview.isPending) return <SkeletonWidget />;
 
@@ -26,11 +26,10 @@ export default function HrWidget({ index }: { size: WidgetSize; index: number })
   return (
     <div className="flex h-full flex-col">
       <TileHeader index={index} label="HR" href="/app/staff" hrefLabel="Staff" />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-        {overview.isError ? (
-          <p className="text-xs text-[var(--text-3)]">Couldn&apos;t load HR reminders.</p>
-        ) : (
-          <>
+      {!overview.data ? (
+        <LoadFailed what="HR reminders" onRetry={() => void overview.refetch()} retrying={overview.isFetching} />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
             <p className="flex items-baseline gap-1.5">
               <span className="text-[34px] leading-none text-[var(--text-1)]" style={{ fontFamily: "var(--font-display)" }}>
                 <CountUp value={comingUp.length} />
@@ -55,9 +54,8 @@ export default function HrWidget({ index }: { size: WidgetSize; index: number })
                 </ul>
               )}
             </div>
-          </>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }

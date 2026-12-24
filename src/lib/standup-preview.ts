@@ -35,3 +35,22 @@ export function standupPreviewGroups(
       ];
 }
 
+/**
+ * What to tell someone after they push. A push is saved whatever Slack does, so "posted" is only
+ * said when a channel took it, and a channel that refused is named.
+ */
+export function standupPushMessage(
+  phase: "AM" | "PM",
+  res: { posted?: number; slackFailures?: string[] } | null | undefined,
+): { text: string; ok: boolean } {
+  const posted = res?.posted ?? 0;
+  const failures = res?.slackFailures ?? [];
+  if (failures.length > 0) {
+    return { text: `Pushed to ${posted}. Couldn't post to ${failures.join("; ")}: check the bot is in that channel.`, ok: false };
+  }
+  if (posted > 0) return { text: `Pushed to ${posted} ${posted === 1 ? "channel" : "channels"}`, ok: true };
+  return {
+    text: phase === "PM" ? "Saved. Nothing done, in review or in progress to post." : "Saved. Nothing in progress to post.",
+    ok: false,
+  };
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { standupPreviewGroups } from "../standup-preview";
+import { standupPreviewGroups, standupPushMessage } from "../standup-preview";
 import type { TaskDTO } from "@/types/tasks";
 
 function task(id: string, status: string): TaskDTO {
@@ -32,5 +32,19 @@ describe("standupPreviewGroups", () => {
 
   it("is empty when no update is being sent", () => {
     expect(standupPreviewGroups(null, data)).toEqual([]);
+  });
+});
+
+describe("standupPushMessage", () => {
+  it("only says it went out when a channel took it", () => {
+    expect(standupPushMessage("AM", { posted: 2, slackFailures: [] })).toEqual({ text: "Pushed to 2 channels", ok: true });
+    expect(standupPushMessage("AM", { posted: 0 }).ok).toBe(false);
+    expect(standupPushMessage("PM", { posted: 0 }).text).toMatch(/^Saved\. Nothing done/);
+  });
+
+  it("names a channel that refused, even when others went through", () => {
+    const msg = standupPushMessage("PM", { posted: 1, slackFailures: ["Acme (not_in_channel)"] });
+    expect(msg.ok).toBe(false);
+    expect(msg.text).toContain("Pushed to 1. Couldn't post to Acme (not_in_channel)");
   });
 });

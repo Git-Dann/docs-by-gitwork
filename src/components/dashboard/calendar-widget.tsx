@@ -1,15 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import { VideoCameraIcon } from "@heroicons/react/24/solid";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/format";
 import { getCalendarEvents } from "@/lib/api";
 import type { CalendarEvent } from "@/lib/api";
-import type { WidgetSize } from "@/components/app-overview";
 import { SkeletonRows } from "@/components/ui/motion/skeleton";
 import { StatusDot } from "@/components/ui/motion/status-dot";
 import { TileHeader } from "@/components/dashboard/tile-header";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
+import { GoogleNotConnected } from "@/components/dashboard/google-not-connected";
 import { nowOrNext, startsIn } from "@/lib/hq-calendar";
 import { localToday } from "@/lib/my-work/views";
 
@@ -24,7 +24,9 @@ function formatTime(iso: string): string {
 
 function formatDate(iso: string): string {
   try {
-    const eventDay = iso.includes("T") ? iso.slice(0, 10) : iso;
+    // The day it falls on for whoever is reading, as the time beside it is: Google sends a
+    // timed event in the calendar's own zone.
+    const eventDay = iso.includes("T") ? localToday(new Date(iso)) : iso;
     const today = new Date();
     // §430: the person's own calendar day, not UTC's (a day behind 00:00–01:00 BST).
     const todayStr = localToday(today);
@@ -64,9 +66,8 @@ function MeetingJoinLink({ href, compact = false }: { href: string | null; compa
   );
 }
 
-export default function CalendarWidget({ size, index }: { size: WidgetSize; index: number }) {
-
-  const { data, isLoading } = useQuery({
+export default function CalendarWidget({ index }: { index: number }) {
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["integrations", "calendar"],
     queryFn: getCalendarEvents,
     staleTime: 1000 * 60 * 5,
@@ -82,52 +83,28 @@ export default function CalendarWidget({ size, index }: { size: WidgetSize; inde
     );
   }
 
-  // ── sm size: mini view ──────────────────────────────────────────────────────
-  if (size === "sm") {
-    const events = data?.events ?? [];
-    const nextEvent = events[0];
+  if (!data) {
     return (
       <div className="flex h-full flex-col">
         <TileHeader index={index} label="CALENDAR" />
-        {/* Body */}
-        <div className="flex flex-1 flex-col overflow-hidden p-4">
-          <div className="flex flex-1 flex-col items-center justify-center">
-            <p className="text-3xl tabular-nums text-[var(--text-1)]" style={{ fontFamily: "var(--font-display)" }}>{events.length}</p>
-            <p className="text-xs text-[var(--text-3)]">events upcoming</p>
-          </div>
-          {nextEvent && (
-            <div className="text-center">
-              <p className="truncate text-xs text-[var(--text-3)]">{nextEvent.summary}</p>
-              <MeetingJoinLink href={nextEvent.meetLink} compact />
-            </div>
-          )}
-        </div>
+        <LoadFailed what="your calendar" onRetry={() => void refetch()} retrying={isFetching} />
       </div>
     );
   }
 
   // ── Not connected ───────────────────────────────────────────────────────────
-  if (!data?.connected) {
+  if (!data.connected) {
     return (
       <div className="flex h-full flex-col">
         <TileHeader index={index} label="CALENDAR" />
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
-          <div className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-teal-50">
-            <VideoCameraIcon className="h-5 w-5 text-teal-400" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-[var(--text-1)]">Calendar not connected</p>
-            <p className="mt-0.5 text-xs text-[var(--text-3)]">
-              Sign out and back in to grant Calendar access
-            </p>
-          </div>
-          <Link
-            href="/api/auth/signout"
-            className="rounded-[6px] bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
-          >
-            Re-connect via Google
-          </Link>
-        </div>
+        <GoogleNotConnected
+          what="Calendar"
+          icon={
+            <div className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-teal-50">
+              <VideoCameraIcon className="h-5 w-5 text-teal-400" />
+            </div>
+          }
+        />
       </div>
     );
   }
@@ -143,7 +120,7 @@ export default function CalendarWidget({ size, index }: { size: WidgetSize; inde
     else groups.push({ label, events: [ev] });
   }
 
-  // ── md / lg: now/next, then a single-column timeline ─────────────────────────
+  // ── Now/next, then a single-column timeline ─────────────────────────────────
   const upNext = nowOrNext(events, new Date());
   return (
     <div className="flex h-full flex-col">

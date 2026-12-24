@@ -1,15 +1,17 @@
 "use client";
 
-import Link from "next/link";
 import { EnvelopeIcon } from "@heroicons/react/24/solid";
 import { useQuery } from "@tanstack/react-query";
 import { getGmailMessages } from "@/lib/api";
-import type { WidgetSize } from "@/components/app-overview";
 import { SkeletonRows } from "@/components/ui/motion/skeleton";
 import { TileHeader } from "@/components/dashboard/tile-header";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
+import { GoogleNotConnected } from "@/components/dashboard/google-not-connected";
 import { isAutomatedMail } from "@/lib/hq-mail";
 import { useEffect, useState } from "react";
 
+/** Messages listed; the tile scrolls. */
+const SHOWN = 9;
 const SHOW_ALL_KEY = "foundry.hq.mail.showAutomated.v1";
 
 /** Whether to show automated mail too, remembered per browser. Fails closed to "people only". */
@@ -38,9 +40,8 @@ function useShowAutomated(): [boolean, (v: boolean) => void] {
 function formatDate(dateStr: string): string {
   try {
     const d = new Date(dateStr);
-    const now = new Date();
-    const diff = now.getTime() - d.getTime();
-    if (diff < 86400000) {
+    // A time on its own means today; last night's mail gets its date.
+    if (d.toDateString() === new Date().toDateString()) {
       return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     }
     return d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
@@ -54,9 +55,9 @@ function parseFrom(from: string): string {
   return match ? match[1].replace(/"/g, "") : from.split("@")[0];
 }
 
-export default function GmailWidget({ size, index }: { size: WidgetSize; index: number }) {
+export default function GmailWidget({ index }: { index: number }) {
   const [showAutomated, setShowAutomated] = useShowAutomated();
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isFetching, refetch } = useQuery({
     queryKey: ["integrations", "gmail"],
     // Wrap so React Query's QueryFunctionContext isn't passed as the `query` arg.
     queryFn: () => getGmailMessages(),
@@ -73,46 +74,45 @@ export default function GmailWidget({ size, index }: { size: WidgetSize; index: 
     );
   }
 
-  if (!data?.connected) {
+  if (!data) {
     return (
       <div className="flex h-full flex-col">
         <TileHeader index={index} label="MAIL" />
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center">
-          <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-50">
-            <EnvelopeIcon className="h-5 w-5 text-sky-400" />
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-[var(--text-1)]">Gmail not connected</p>
-            <p className="mt-0.5 text-xs text-[var(--text-3)]">
-              Sign out and back in to grant Gmail access
-            </p>
-          </div>
-          <Link
-            href="/api/auth/signout"
-            className="rounded-[6px] bg-[var(--brand-700)] px-3 py-1.5 text-xs font-medium text-white transition-opacity hover:opacity-90"
-          >
-            Re-connect via Google
-          </Link>
-        </div>
+        <LoadFailed what="your mail" onRetry={() => void refetch()} retrying={isFetching} />
+      </div>
+    );
+  }
+
+  if (!data.connected) {
+    return (
+      <div className="flex h-full flex-col">
+        <TileHeader index={index} label="MAIL" />
+        <GoogleNotConnected
+          what="Gmail"
+          icon={
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-sky-50">
+              <EnvelopeIcon className="h-5 w-5 text-sky-400" />
+            </div>
+          }
+        />
       </div>
     );
   }
 
   const messages = data.messages ?? [];
-  const unread = messages.filter((m) => m.unread).length;
-  const displayCount = size === "lg" ? 12 : size === "md" ? 9 : 3;
   // People first. Bot notifications, newsletters and no-reply senders sit behind a
   // toggle rather than being dropped: the count says how many are folded away.
   const automated = messages.filter((m) => isAutomatedMail(m.from, m.subject));
   const shown = showAutomated ? messages : messages.filter((m) => !isAutomatedMail(m.from, m.subject));
-  const folded = showAutomated ? 0 : automated.length;
+  // Counted from what's listed, so "3 NEW" is never three newsletters folded out of sight.
+  const unread = shown.filter((m) => m.unread).length;
 
   return (
     <div className="flex h-full flex-col">
       <TileHeader
         index={index}
         label="MAIL"
-        status={unread > 0 ? `${unread} NEW` : `${messages.length} MSGS`}
+        status={unread > 0 ? `${unread} NEW` : `${shown.length} MSGS`}
         statusTone={unread > 0 ? "brand" : "muted"}
         href="https://mail.google.com/mail/u/0/#inbox"
         hrefLabel="Open Gmail"
@@ -125,7 +125,7 @@ export default function GmailWidget({ size, index }: { size: WidgetSize; index: 
               <p>{messages.length === 0 ? "Inbox empty" : "Nothing from people right now"}</p>
             </div>
           ) : (
-            shown.slice(0, displayCount).map((msg) => (
+            shown.slice(0, SHOWN).map((msg) => (
               <a
                 key={msg.id}
                 href={`https://mail.google.com/mail/u/0/#inbox/${encodeURIComponent(msg.threadId)}`}
@@ -144,7 +144,7 @@ export default function GmailWidget({ size, index }: { size: WidgetSize; index: 
                   <span className="shrink-0 text-xs text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>{formatDate(msg.date)}</span>
                 </div>
                 <p className="truncate text-sm text-[var(--text-2)]">{msg.subject}</p>
-                {size !== "sm" && <p className="truncate text-xs text-[var(--text-4)]">{msg.snippet}</p>}
+                <p className="truncate text-xs text-[var(--text-4)]">{msg.snippet}</p>
               </a>
             ))
           )}
@@ -158,7 +158,7 @@ export default function GmailWidget({ size, index }: { size: WidgetSize; index: 
           >
             {showAutomated
               ? "Hide notifications and newsletters"
-              : `${folded} notification${folded === 1 ? "" : "s"} and newsletter${folded === 1 ? "" : "s"} hidden · Show`}
+              : `${automated.length} notification${automated.length === 1 ? "" : "s"} and newsletter${automated.length === 1 ? "" : "s"} hidden · Show`}
           </button>
         ) : null}
       </div>
