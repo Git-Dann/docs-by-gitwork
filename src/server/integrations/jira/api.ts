@@ -213,9 +213,18 @@ export class JiraApi {
     return r.id;
   }
 
+  /** The newest first (§483). */
+  async comments(id: string, max: number): Promise<unknown[]> {
+    return asArray((await this.request<{ comments?: unknown }>(`/issue/${encodeURIComponent(id)}/comment?orderBy=-created&maxResults=${max}`)).comments);
+  }
+
+  async comment(id: string, body: unknown): Promise<unknown> {
+    return (await this.request<{ id?: unknown }>(`/issue/${encodeURIComponent(id)}/comment`, { method: "POST", body: { body }, once: true })).id;
+  }
+
   /** Ask to be told when an issue or version in the project changes. Its id (§480). */
   async addHook(url: string, jqlFilter: string): Promise<string> {
-    const events = ["jira:issue_created", "jira:issue_updated", "jira:version_created", "jira:version_updated", "jira:version_released", "jira:version_unreleased"];
+    const events = ["jira:issue_created", "jira:issue_updated", "comment_created", "jira:version_created", "jira:version_updated", "jira:version_released", "jira:version_unreleased"];
     const r = await this.request<{ webhookRegistrationResult?: unknown[] }>("/webhook", { method: "POST", body: { url, webhooks: [{ events, jqlFilter }] }, once: true });
     const made = asArray(r.webhookRegistrationResult)[0] as { createdWebhookId?: unknown; errors?: unknown } | undefined;
     if (typeof made?.createdWebhookId === "number") return String(made.createdWebhookId);

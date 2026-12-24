@@ -3,8 +3,9 @@
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { githubPriority, githubStatus, labelChanges } from "@/server/integrations/adapters/github";
+import { COMMENTS_PER_ITEM, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { RefusedError, type ProviderAdapter, type ProviderComments, type ProviderScope } from "@/server/integrations/adapters/types";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://gitlab.com/api/v4";
@@ -89,9 +90,26 @@ const gitlabWriter = makeWriter<unknown>({
   },
 });
 
+const gitlabComments: ProviderComments = {
+  everywhere: false,
+  async read({ secrets, scopeKey }, since, item) {
+    const iid = iidOf(item?.key ?? null);
+    if (!item || !iid) return [];
+    const list = asArray(await get(secrets.apiKey, `${project(scopeKey)}/issues/${iid}/notes?activity_filter=only_comments&order_by=created_at&sort=desc&per_page=${COMMENTS_PER_ITEM}`));
+    return list
+      .filter((n) => prop(n, "system") !== true && prop(n, "internal") !== true && prop(n, "confidential") !== true)
+      .flatMap((n) => externalComment(since, { id: prop(n, "id"), item: { id: item.id }, author: prop(prop(n, "author"), "name"), body: prop(n, "body"), at: prop(n, "created_at") }));
+  },
+  async add({ secrets, scopeKey }, item, body) {
+    if (hasCommands(body)) throw new RefusedError("GitLab", "a line that starts with / would be run as a command. Take it out and add the note again.");
+    return madeComment("GitLab", prop(await send(secrets.apiKey, "POST", `${project(scopeKey)}/issues/${iidOf(item.key)}/notes`, { body }), "id"));
+  },
+};
+
 export const gitlabAdapter: ProviderAdapter = {
   provider: "GITLAB",
   writer: gitlabWriter,
+  comments: gitlabComments,
   // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {

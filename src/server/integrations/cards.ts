@@ -8,6 +8,7 @@ import { providerInfo } from "@/lib/integrations/providers";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { recordAuditEntry } from "@/server/audit-log";
 import { assertClientAccess } from "@/server/client-assignments";
+import { canSendNotes } from "@/server/integrations/comment-send";
 import { IntegrationError } from "@/server/integrations/connections";
 import { createFromCard, whyStuck } from "@/server/integrations/engine";
 import { isAtLeast } from "@/types/auth";
@@ -31,7 +32,7 @@ export async function cardIntegration(user: EffectiveUser, taskId: string): Prom
     // The address is kept on the card itself, under the tool's name (engine.ts, itemMeta).
     const meta = (task.metadata as Record<string, { url?: unknown } | undefined> | null)?.[provider.toLowerCase()];
     const url = typeof meta?.url === "string" && /^https?:\/\//i.test(meta.url) ? meta.url : null;
-    return { linked: { tool: providerInfo(provider).label, key: link.externalKey, url, stuck: sendChanges ? whyStuck(link.holds) : [] }, canAddTo: [] };
+    return { linked: { tool: providerInfo(provider).label, key: link.externalKey, url, stuck: sendChanges ? whyStuck(link.holds) : [], canSendNotes: await canSendNotes(user, task) }, canAddTo: [] };
   }
   if (!isAtLeast(user.role, "ADMIN") || task.parentId || task.archivedAt) return { linked: null, canAddTo: [] };
   const open = await prisma.integrationConnection.findMany({

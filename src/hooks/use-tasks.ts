@@ -21,6 +21,7 @@ import {
   batchCreateTasks,
   importTasks,
   addTaskComment,
+  resendTaskComment,
   uploadTaskAttachment,
   deleteTaskAttachment,
   getClientTaskSummary,
@@ -343,13 +344,28 @@ export function useAddTaskComment() {
   const qc = useQueryClient();
   const { success, error } = useToast();
   return useMutation({
-    mutationFn: ({ id, body }: { id: string; body: string }) => addTaskComment(id, body),
-    onSuccess: (_data, vars) => {
+    mutationFn: ({ id, body, toClientTool }: { id: string; body: string; toClientTool?: boolean }) => addTaskComment(id, body, toClientTool),
+    onSuccess: (made, vars) => {
       void qc.invalidateQueries({ queryKey: QK.task(vars.id) });
       void qc.invalidateQueries({ queryKey: ["tasks", "list"] });
-      success("Note added");
+      if (made.sent?.state === "failed") error(`Added here, but not in ${made.sent.tool}`, made.sent.error ?? undefined);
+      else success(made.sent ? `Note added, and sent to ${made.sent.tool}` : "Note added");
     },
-    onError: () => error("Couldn't add note", "Please try again."),
+    onError: (e, vars) => error("Couldn't add note", vars.toClientTool && e instanceof Error ? e.message : "Please try again."),
+  });
+}
+
+export function useResendTaskComment(taskId: string) {
+  const qc = useQueryClient();
+  const { success, error } = useToast();
+  return useMutation({
+    mutationFn: (commentId: string) => resendTaskComment(taskId, commentId),
+    onSuccess: (c) => {
+      if (c?.sent?.state === "failed") error(`Still not in ${c.sent.tool}`, c.sent.error ?? undefined);
+      else success(c?.sent ? `Sent to ${c.sent.tool}` : "Sent");
+    },
+    onError: (e) => error("Couldn't send it", e instanceof Error ? e.message : undefined),
+    onSettled: () => void qc.invalidateQueries({ queryKey: QK.task(taskId) }),
   });
 }
 

@@ -784,7 +784,7 @@ const getTaskTool = tool({
       t.blockedReason ? `Blocked: ${t.blockedReason}${t.blockedResponse ? `\nClient replied: ${t.blockedResponse}` : ""}` : "",
       t.subtasks.length ? `Subtasks:\n${t.subtasks.map(taskLine).join("\n")}` : "",
       t.comments.length
-        ? `Latest comments:\n${t.comments.slice(-8).map((c) => `- ${c.author?.name ?? "Someone"} (${day(c.createdAt)}): ${c.body}`).join("\n")}`
+        ? `Latest comments:\n${t.comments.slice(-8).map((c) => `- ${c.from ? `${c.from.author} (the client's side, in ${c.from.tool})` : (c.author?.name ?? "Someone")} (${day(c.createdAt)}${c.sent?.state === "sent" ? `, also sent to the client in ${c.sent.tool}` : ""}): ${c.body}`).join("\n")}`
         : "",
     ].filter(Boolean);
     return {

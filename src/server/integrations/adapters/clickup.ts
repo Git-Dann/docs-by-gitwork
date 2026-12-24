@@ -1,9 +1,10 @@
 /** ClickUp: a list's tasks, with a personal API token (CLAUDE.md §445). */
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem, type FoundryTaskStatus } from "@/lib/integrations/item";
+import { externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
-import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
+import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments } from "@/server/integrations/adapters/types";
 import { makeWriter, placeFor, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.clickup.com/api/v2";
@@ -102,7 +103,7 @@ const clickupHooks: ProviderHooks = {
       if (team) break;
     }
     if (!team) throw new RefusedError("ClickUp", "that list's workspace can't be found");
-    const events = ["taskCreated", "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskDueDateUpdated", "taskMoved"];
+    const events = ["taskCreated", "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskDueDateUpdated", "taskMoved", "taskCommentPosted"];
     const made = await send(secrets.apiKey, "POST", `/team/${encodeURIComponent(team)}/webhook`, { endpoint: url, events, list_id: Number(scopeKey) });
     const hook = prop(made, "webhook");
     const secret = text(prop(hook, "secret"), 500);
@@ -119,10 +120,23 @@ const clickupHooks: ProviderHooks = {
   },
 };
 
+const clickupComments: ProviderComments = {
+  everywhere: false,
+  async read({ secrets }, since, item) {
+    if (!item) return [];
+    const list = asArray(prop(await get(secrets.apiKey, `/task/${encodeURIComponent(item.id)}/comment`), "comments"));
+    return list.flatMap((c) => externalComment(since, { id: prop(c, "id"), item: { id: item.id }, author: prop(prop(c, "user"), "username"), body: prop(c, "comment_text"), at: prop(c, "date") }));
+  },
+  async add({ secrets }, item, body) {
+    return madeComment("ClickUp", prop(await send(secrets.apiKey, "POST", `/task/${encodeURIComponent(item.id)}/comment`, { comment_text: body, notify_all: false }), "id"));
+  },
+};
+
 export const clickupAdapter: ProviderAdapter = {
   provider: "CLICKUP",
   writer: clickupWriter,
   hooks: clickupHooks,
+  comments: clickupComments,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await get(secrets.apiKey, "/user"), "user"), "username"), 200);

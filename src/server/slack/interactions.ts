@@ -383,7 +383,7 @@ async function handleBlockAction(
           description: ref.task.description,
           acceptanceCriteria: ref.task.acceptanceCriteria,
           recentComments: ref.task.comments.map((c) => ({
-            author: c.author?.name ?? c.author?.email ?? null,
+            author: c.author?.name ?? c.author?.email ?? c.externalAuthor,
             body: c.body,
           })),
         }),

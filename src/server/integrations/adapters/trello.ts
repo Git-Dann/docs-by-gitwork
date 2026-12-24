@@ -2,8 +2,9 @@
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { namedOptions, planLabels } from "@/lib/integrations/write-back";
+import { externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
+import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments } from "@/server/integrations/adapters/types";
 import { hookId } from "@/server/integrations/adapters/hook-parts";
 import { makeWriter, placeAndTick, placeStatus, type Place } from "@/server/integrations/adapters/writer";
 
@@ -134,10 +135,23 @@ const trelloHooks: ProviderHooks = {
   },
 };
 
+const trelloComments: ProviderComments = {
+  everywhere: true,
+  async read({ secrets, scopeKey }, since) {
+    const list = asArray(await apiJson("Trello", `${API}/boards/${encodeURIComponent(scopeKey)}/actions?filter=commentCard&limit=${PAGE}&since=${encodeURIComponent(since.toISOString())}&memberCreator_fields=fullName`, { headers: headers(secrets) }));
+    return list.flatMap((a) => externalComment(since, { id: prop(a, "id"), item: { id: prop(prop(prop(a, "data"), "card"), "id") }, author: prop(prop(a, "memberCreator"), "fullName"), body: prop(prop(a, "data"), "text"), at: prop(a, "date") }));
+  },
+  async add({ secrets }, item, body) {
+    const made = await apiJson("Trello", `${API}/cards/${encodeURIComponent(item.id)}/actions/comments`, { headers: headers(secrets), write: true, once: true, method: "POST", body: { text: body } });
+    return madeComment("Trello", prop(made, "id"));
+  },
+};
+
 export const trelloAdapter: ProviderAdapter = {
   provider: "TRELLO",
   writer: trelloWriter,
   hooks: trelloHooks,
+  comments: trelloComments,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(await apiJson("Trello", `${API}/members/me?fields=fullName`, { headers: headers(secrets) }), "fullName"), 200);

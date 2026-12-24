@@ -1,9 +1,10 @@
 /** Asana: a project's tasks, with a personal access token (CLAUDE.md §445). A task's section is its status. */
 
 import { asArray, httpUrl, itemFields, moment, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
+import { COMMENTS_PER_ITEM, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
-import type { ProviderAdapter, ProviderHooks, ProviderScope } from "@/server/integrations/adapters/types";
+import type { ProviderAdapter, ProviderHooks, ProviderScope, ProviderComments } from "@/server/integrations/adapters/types";
 import { makeWriter, placeAndTick, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://app.asana.com/api/1.0";
@@ -110,7 +111,8 @@ const asanaHooks: ProviderHooks = {
   handshake: "x-hook-secret",
   // Asana makes the secret and hands it to our address while this call is still waiting (hooks.ts).
   async subscribe({ secrets, scopeKey }, url) {
-    const filters = ["added", "changed", "undeleted"].map((action) => ({ resource_type: "task", action }));
+    // A comment doesn't count as the task changing, so it's asked for by itself (§483).
+    const filters = [...["added", "changed", "undeleted"].map((action) => ({ resource_type: "task", action })), { resource_type: "story", resource_subtype: "comment_added", action: "added" }];
     const made = await send(secrets.apiKey, "POST", "/webhooks", { resource: scopeKey, target: url, filters }, true);
     const secret = text(prop(made, "X-Hook-Secret"), 500);
     return { id: hookId("Asana", prop(prop(made, "data"), "gid")), ...(secret ? { secret } : {}) };
@@ -121,16 +123,31 @@ const asanaHooks: ProviderHooks = {
   genuine: ({ headers: h, body, secret }) => signed(h.get("x-hook-signature"), body, secret),
   about: (payload) =>
     asArray(prop(payload, "events")).flatMap((e) => {
-      const what = prop(e, "resource");
+      const what = prop(prop(e, "resource"), "resource_type") === "story" ? prop(e, "parent") : prop(e, "resource");
       const id = prop(what, "resource_type") === "task" ? text(prop(what, "gid"), 100) : null;
       return id ? [{ id, key: null }] : [];
     }),
+};
+
+const asanaComments: ProviderComments = {
+  everywhere: false,
+  async read({ secrets }, since, item) {
+    if (!item) return [];
+    const res = await apiJson("Asana", `${API}/tasks/${encodeURIComponent(item.id)}/stories?resource_subtype=comment_added&sort_ascending=false&limit=${COMMENTS_PER_ITEM}&created_after=${encodeURIComponent(since.toISOString())}&opt_fields=resource_subtype,text,created_at,created_by.name`, { headers: headers(secrets.apiKey) });
+    return asArray(prop(res, "data"))
+      .filter((s) => prop(s, "resource_subtype") === "comment_added")
+      .flatMap((s) => externalComment(since, { id: prop(s, "gid"), item: { id: item.id }, author: prop(prop(s, "created_by"), "name"), body: prop(s, "text"), at: prop(s, "created_at") }));
+  },
+  async add({ secrets }, item, body) {
+    return madeComment("Asana", prop(prop(await send(secrets.apiKey, "POST", `/tasks/${encodeURIComponent(item.id)}/stories`, { text: body }, true), "data"), "gid"));
+  },
 };
 
 export const asanaAdapter: ProviderAdapter = {
   provider: "ASANA",
   writer: asanaWriter,
   hooks: asanaHooks,
+  comments: asanaComments,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await apiJson("Asana", `${API}/users/me?opt_fields=name`, { headers: headers(secrets.apiKey) }), "data"), "name"), 200);

@@ -6,9 +6,10 @@ import { markdownToAdf, wouldLose } from "@/lib/integrations/markdown-adf";
 import type { FieldMap, FieldValue } from "@/lib/integrations/three-way";
 import { asArray, moment, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { externalRelease } from "@/lib/integrations/release";
+import { COMMENTS_PER_ITEM, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { JiraApi, JiraApiError, jqlString, type JiraFieldMeta } from "@/server/integrations/jira/api";
 import { jiraSigned } from "@/server/integrations/adapters/hook-parts";
-import { ProviderError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderWriter, type SendResult, type WriteContext } from "@/server/integrations/adapters/types";
+import { ProviderError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderWriter, type SendResult, type WriteContext, type ProviderComments } from "@/server/integrations/adapters/types";
 
 export function jiraItem(issue: JiraIssue, config: unknown, siteUrl: string | null): ExternalItem {
   const fields = issue.fields ?? {};
@@ -201,6 +202,18 @@ const jiraHooks: ProviderHooks = {
   },
 };
 
+const jiraComments: ProviderComments = {
+  everywhere: false,
+  async read(ctx, since, item) {
+    if (!item) return [];
+    return (await open(ctx).comments(item.id, COMMENTS_PER_ITEM))
+      // Only for some of their people: a role's, or an internal note on a service desk request.
+      .filter((c) => !prop(c, "visibility") && prop(c, "jsdPublic") !== false)
+      .flatMap((c) => externalComment(since, { id: prop(c, "id"), item: { id: item.id }, author: prop(prop(c, "author"), "displayName"), body: adfToText(prop(c, "body")), at: prop(c, "created") }));
+  },
+  add: async (ctx, item, body) => madeComment("Jira", await open(ctx).comment(item.id, markdownToAdf(body))),
+};
+
 export const jiraAdapter: ProviderAdapter = {
   provider: "JIRA",
   oldestFirst: true,
@@ -240,4 +253,5 @@ export const jiraAdapter: ProviderAdapter = {
   },
   writer: jiraWriter,
   hooks: jiraHooks,
+  comments: jiraComments,
 };
