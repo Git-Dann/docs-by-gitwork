@@ -5,14 +5,13 @@
 // locally. Runs only where a browser exists; CI has none, so there it is skipped —
 // the verdicts are covered by pulse-checks/__tests__/consent-tracking.test.ts.
 
-import { existsSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Browser, Page } from "puppeteer-core";
+import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { collectConsent } from "../consent-tracking-agent";
 import { evaluateConsentTracking } from "@/server/pulse-checks/consent-tracking";
+import { describeInChrome } from "./chrome";
 
-const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const executable = process.env.PUPPETEER_EXECUTABLE_PATH || (existsSync(MAC_CHROME) ? MAC_CHROME : "");
 const ORIGIN = "https://consent-fixture.test";
 const GA = "https://region1.google-analytics.com/g/collect?v=2&tid=G-TEST&en=page_view";
 
@@ -57,10 +56,9 @@ async function run(html: string) {
   return Object.fromEntries(evaluateConsentTracking(observation).map((c) => [c.checkKey, c.status]));
 }
 
-describe.skipIf(!executable)("consent collector in Chromium", () => {
+describeInChrome("consent collector in Chromium", () => {
   beforeAll(async () => {
-    const puppeteer = (await import("puppeteer-core")).default;
-    browser = await puppeteer.launch({ executablePath: executable, headless: true, args: ["--no-sandbox"] });
+    browser = await launchHeadlessBrowser();
   }, 30_000);
   afterAll(async () => { await browser?.close(); });
 

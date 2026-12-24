@@ -10333,3 +10333,18 @@ takes the apps' own sign-in. Sending one didn't: `/api/os/v1` only accepts a Fou
   said, and play from there. They're the recorder's, so a client's page doesn't show them.
 - A silent recording filed under a client stays on that client's page. Google Meet calls with no notes
   are still hidden there.
+
+## §493 — Pulse's browser tests pass every time on a Mac, and a very busy page no longer stops the typing check
+
+- **The typing check** (`typed-data-agent.ts`) writes down 600 requests and refuses the rest. It refused
+  them with the default reason, so a page that then tried to leave was replaced by Chromium's error page,
+  the form went with it, and Pulse said it could not type. Every refusal now uses `STAY` ("aborted"),
+  which leaves the page where it is. Nothing got out either way: the connection is cut before typing.
+- **Chrome sometimes didn't start on a Mac.** Chrome there runs from a temporary copy of itself, and with
+  several starting and stopping at once one could lose its copy half way (1 start in 163, measured).
+  `launchHeadlessBrowser` turns the copy off on a Mac only (`platformArgs`). Production is unchanged.
+- **Browser tests** use `describeInChrome` (`pulse-agents/__tests__/chrome.ts`) and
+  `launchHeadlessBrowser`, never their own path or launch; a test checks. Before, two files found the
+  Mac's Chrome but didn't say so, and three were skipped unless a variable was set.
+- The page that tries to send itself now takes each way of leaving in turn. Its count restarted whenever
+  it tried to leave, so some ways were only reached by luck.

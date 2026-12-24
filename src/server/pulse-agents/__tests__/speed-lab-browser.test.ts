@@ -2,18 +2,16 @@
 // Chromium. Skipped where there is no browser (CI); the analysis has pure tests of its own in
 // src/server/pulse-speed/__tests__/.
 
-import { existsSync } from "node:fs";
 import { createServer, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { gzipSync } from "node:zlib";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Browser } from "puppeteer-core";
 import type { SpeedLab } from "@/types/pulse-speed";
+import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { SPEED_LAB_MAX_BYTES } from "@/server/pulse-speed/analyse";
 import { measureSpeed } from "../speed-lab";
-
-const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const executable = process.env.PUPPETEER_EXECUTABLE_PATH || (existsSync(MAC_CHROME) ? MAC_CHROME : "");
+import { describeInChrome } from "./chrome";
 
 const filler = (n: number) => Array.from({ length: n }, (_, i) => `function unused_${i}(a,b){var c=a*${i}+b;return c%${i + 3}===0?"${(i * 7919) % 100003}":String(c)}`).join("\n");
 const rules = (n: number) => Array.from({ length: n }, (_, i) => `.never-${i}{color:#${(i * 4099 % 0xffffff).toString(16).padStart(6, "0")};margin:${i % 13}px}`).join("\n");
@@ -29,7 +27,7 @@ const FAST = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>
   <style>body{margin:0;font:16px sans-serif}</style></head><body><h1>Fast page</h1>
   <img src="/small.webp" fetchpriority="high" width="390" height="200" alt="Small"><p>Everything here is quick.</p><script defer src="/tiny.js"></script></body></html>`;
 
-describe.skipIf(!executable)("the speed lab in Chromium", () => {
+describeInChrome("the speed lab in Chromium", () => {
   let browser: Browser;
   let server: Server;
   let base = "";
@@ -37,8 +35,7 @@ describe.skipIf(!executable)("the speed lab in Chromium", () => {
   const lab: { slow?: SpeedLab; fast?: SpeedLab } = {};
 
   beforeAll(async () => {
-    const puppeteer = (await import("puppeteer-core")).default;
-    browser = await puppeteer.launch({ executablePath: executable, headless: true, args: ["--no-sandbox"], defaultViewport: null });
+    browser = await launchHeadlessBrowser({ defaultViewport: null });
     // Real picture files, drawn by the browser: a busy gradient, so PNG is a poor choice for them.
     const page = await browser.newPage();
     const draw = async (w: number, h: number, type: string) => Buffer.from(await page.evaluate(`(async () => {

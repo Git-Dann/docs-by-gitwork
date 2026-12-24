@@ -1279,3 +1279,4 @@ be resolved by reading. Do not renumber either one.
 - **§490** — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
 - **§491** — The Foundry apps can record: uploads on the ordinary sign-in, and questions about a recording
 - **§492** — Recordings: a silent one says so, and bookmarks reach Foundry
+- **§493** — Pulse's browser tests pass every time on a Mac, and a very busy page no longer stops the typing check

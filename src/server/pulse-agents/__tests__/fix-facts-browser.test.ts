@@ -5,14 +5,13 @@
 
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Browser, HTTPRequest } from "puppeteer-core";
 import { buildFixKit, kitFiles } from "@/lib/pulse-fix-kit";
 import { emptyFixFacts, type FixFacts } from "@/lib/pulse-fix-kit/facts";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { createFactCollector } from "../fix-facts";
-
-const suite = process.env.PUPPETEER_EXECUTABLE_PATH ? describe : describe.skip;
+import { describeInChrome } from "./chrome";
 
 const SITE = "https://www.fixture-shop.com";
 const CDN = "https://cdn.fixture-assets.com";
@@ -38,7 +37,7 @@ const BODIES: Record<string, [type: string, body: string | Buffer]> = {
   [`${UNSEEN}/inside-frame.js`]: ["text/javascript", ""],
 };
 
-suite("the generated Content-Security-Policy, enforced", () => {
+describeInChrome("the generated Content-Security-Policy, enforced", () => {
   let browser: Browser;
   beforeAll(async () => { browser = await launchHeadlessBrowser({}); }, 30_000);
   afterAll(async () => { await browser?.close(); });

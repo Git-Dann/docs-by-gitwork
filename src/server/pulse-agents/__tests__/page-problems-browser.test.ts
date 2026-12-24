@@ -4,13 +4,12 @@
 
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Browser } from "puppeteer-core";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { evaluatePageProblems } from "@/server/pulse-checks/page-problems";
 import { watchPageProblems } from "../page-problems-agent";
-
-const suite = process.env.PUPPETEER_EXECUTABLE_PATH ? describe : describe.skip;
+import { describeInChrome } from "./chrome";
 
 const FILES: Record<string, [string, string]> = {
   "/bad": ["text/html", `<!doctype html><title>Bad</title><link rel="stylesheet" href="/gone.css">
@@ -28,7 +27,7 @@ document.querySelector("#nope").focus();
   "/ok.js": ["text/javascript", "new ResizeObserver(() => {}).observe(document.documentElement); fetch('/ok.css').then((r) => r.text());"],
 };
 
-suite("listening to the browser", () => {
+describeInChrome("listening to the browser", () => {
   let browser: Browser, server: Server, base = "";
   beforeAll(async () => {
     server = createServer((req, res) => {

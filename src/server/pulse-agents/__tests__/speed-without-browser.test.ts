@@ -1,16 +1,14 @@
 // A page held up by one company and only decorated by another, in real Chromium. Skipped where
 // there is no browser; what the times mean has pure tests in src/server/pulse-speed/__tests__/.
-import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Browser } from "puppeteer-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { measureWithout } from "../speed-without-agent";
+import { describeInChrome } from "./chrome";
 
-const executable = process.env.PUPPETEER_EXECUTABLE_PATH || (existsSync("/Applications/Google Chrome.app") ? "mac" : "");
-
-describe.skipIf(!executable)("the page without one company", () => {
+describeInChrome("the page without one company", () => {
   let browser: Browser, server: Server, port = 0;
   beforeAll(async () => {
     server = createServer((req, res) => {
