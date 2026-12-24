@@ -16,7 +16,7 @@ function stopOf(reason: string | null | undefined): StepResult["stop"] {
 }
 
 export async function anthropicStep(apiKey: string, args: StepArgs): Promise<StepResult> {
-  const client = new Anthropic({ apiKey, maxRetries: 2 });
+  const client = new Anthropic({ apiKey, maxRetries: 2, ...(args.timeoutMs ? { timeout: args.timeoutMs } : {}) });
   const modelParams = args.thinking
     ? {
         thinking: { type: "adaptive" as const },
@@ -29,7 +29,7 @@ export async function anthropicStep(apiKey: string, args: StepArgs): Promise<Ste
     model: args.model,
     max_tokens: args.maxTokens,
     system: args.system,
-    tools: args.tools as Anthropic.Beta.BetaToolUnion[],
+    ...(args.tools.length ? { tools: args.tools as Anthropic.Beta.BetaToolUnion[] } : {}),
     ...(args.toolChoiceNone ? { tool_choice: { type: "none" as const } } : {}),
     messages: args.messages,
     ...modelParams,

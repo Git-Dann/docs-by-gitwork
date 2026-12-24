@@ -26,6 +26,8 @@ export interface StepArgs {
   /** Think before answering (the deeper model, the phone). Off for the everyday model. */
   thinking: boolean;
   effort: "low" | "medium";
+  /** How long one try may take, for work nobody is watching stream in. The SDK's own limit otherwise. */
+  timeoutMs?: number;
   /** Anthropic only: a cache point on the growing conversation too. */
   cacheConversation?: boolean;
   /** Streams the answer as it's written. Without it the call waits for the whole reply. */
