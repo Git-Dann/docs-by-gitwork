@@ -7,13 +7,14 @@
 // `SupportClientMembership` pattern but for the Portal `WorkspaceClient`.
 
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { type EffectiveUser, ForbiddenError, canSeeAllClients } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
 import type { ClientAssignmentDTO } from "@/types/tasks";
 
 /**
  * Client IDs a developer is implicitly linked to via the Code product: any client with
- * an OPEN placement (endDate null) on a Candidate whose email matches the user's email.
+ * a current placement (`currentPlacementWhere`) on a Candidate whose email matches the user's email.
  * This bridges Code placements → Portal/task visibility, so placing a dev on a client in
  * Code automatically scopes a restricted (`seeAllClients=off`) developer to that client —
  * no manual Settings → Team ClientAssignment needed. Candidate↔User is matched by email
@@ -23,8 +24,12 @@ export async function placementClientIds(user: EffectiveUser): Promise<string[]>
   if (!user.email) return [];
   const placements = await prisma.placement.findMany({
     where: {
-      endDate: null,
+      // Until the last day is over: an end date set ahead must not cut their access early.
+      ...currentPlacementWhere(),
       clientId: { not: null },
+      // Pausing, archiving or deleting a client takes its team off. Placements that already had an
+      // end date weren't closed by that before §487, so ask the client as well as the date.
+      client: { hidden: false, status: { notIn: ["ARCHIVED", "INACTIVE"] } },
       candidate: {
         workspaceId: user.workspaceId,
         email: { equals: user.email, mode: "insensitive" },

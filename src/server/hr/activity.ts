@@ -11,7 +11,6 @@
 import { prisma } from "@/lib/prisma";
 import { countByDay } from "@/lib/charts/activity-heatmap";
 import { decrypt } from "@/lib/encryption";
-import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import {
   canApproveBackstage,
   canManageHr,
@@ -30,7 +29,7 @@ import {
 } from "@/lib/hr";
 import { canSetLeaveAllowance, getLeaveAllowance } from "@/server/backstage";
 import { looksAfterEveryone } from "@/server/backstage-people";
-import { DEVELOPER_RECORD } from "@/server/codeclear-archived";
+import { DEVELOPER_RECORD, activeDeveloperWhere, archivedTeamEmails } from "@/server/codeclear-archived";
 import { GITWORK_EMPLOYMENT_TYPES } from "@/lib/staff";
 import { outstandingRequired, STAFF_DOCUMENT_LABEL, type StaffDocumentType } from "@/lib/hr-documents";
 
@@ -152,6 +151,13 @@ export async function getStaffActivity(user: EffectiveUser, recordId: string, no
   };
 }
 
+export interface HrOverview {
+  comingUp: ComingUpItem[];
+  missing: MissingDetail[];
+  /** Documents waiting for HR to check, for the people this viewer looks after. */
+  toCheck: number;
+}
+
 /**
  * HR's "Coming up" (contract ends, probation ends, supplier renewals, and right-to-work
  * expiries when the viewer may read personal details) and the active records missing
@@ -164,7 +170,7 @@ export async function getStaffActivity(user: EffectiveUser, recordId: string, no
 export async function getHrOverview(
   user: EffectiveUser,
   now = new Date(),
-): Promise<{ comingUp: ComingUpItem[]; missing: MissingDetail[] }> {
+): Promise<HrOverview> {
   if (!canManageHr(user)) throw new ForbiddenError("You don't have permission to see HR reminders");
   const today = day(now);
   // HR who isn't an Admin looks after Gitwork's own staff: no developers, and no supplier
@@ -172,15 +178,16 @@ export async function getHrOverview(
   // HR look after everyone instead (§380, Settings → Roles).
   const staffOnly = !(await looksAfterEveryone(user));
 
+  const leavers = await archivedTeamEmails(user.workspaceId);
   const [records, suppliers, sensitive, documents] = await Promise.all([
     prisma.candidate.findMany({
       where: {
         workspaceId: user.workspaceId,
-        archivedAt: null,
         NOT: { origin: "EXTERNAL" },
-        OR: [{ memberId: null }, { member: ACTIVE_MEMBER }],
         // Gitwork's own staff only (isGitworkStaff): Employee or Director, not a developer.
-        ...(staffOnly ? { employmentType: { in: [...GITWORK_EMPLOYMENT_TYPES] }, AND: [{ NOT: DEVELOPER_RECORD }] } : {}),
+        ...(staffOnly ? { employmentType: { in: [...GITWORK_EMPLOYMENT_TYPES] } } : {}),
+        // The people on Staff → People now, by the same rule: a leaver needs nothing chased.
+        AND: [activeDeveloperWhere(leavers), ...(staffOnly ? [{ NOT: DEVELOPER_RECORD }] : [])],
       },
       select: {
         id: true,
@@ -268,5 +275,6 @@ export async function getHrOverview(
     .filter((m) => m.missing.length)
     .sort((a, b) => b.missing.length - a.missing.length || a.name.localeCompare(b.name));
 
-  return { comingUp: comingUpWithin(items, today), missing };
+  const toCheck = documents.filter((d) => d.status === "TO_CHECK" && recordName.has(d.recordId)).length;
+  return { comingUp: comingUpWithin(items, today), missing, toCheck };
 }

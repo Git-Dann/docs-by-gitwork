@@ -14,14 +14,20 @@ import { cn } from "@/lib/format";
 import { usePermissions } from "@/hooks/use-permissions";
 import { ArticleMarkdown } from "@/components/handbook/article-markdown";
 import { ArticleHero } from "@/components/handbook/article-hero";
-import { HANDBOOK_CATEGORY_SUGGESTIONS, type HandbookRecord, type HandbookStatus } from "@/server/handbook";
+import { ConfirmDialog } from "@/components/settings/documents/confirm-dialog";
+import { useLeaveGuard } from "@/components/settings/documents/use-leave-guard";
+import { HANDBOOK_CATEGORY_SUGGESTIONS, HANDBOOK_LIMITS, estimateReadMinutes } from "@/lib/handbook";
+import type { HandbookRecord, HandbookStatus } from "@/server/handbook";
 
 type Mode = "write" | "split" | "preview";
 
-const STATUSES: HandbookStatus[] = ["DRAFT", "PUBLISHED", "ARCHIVED"];
+// What saving does, for each status.
+const STATUSES: { id: HandbookStatus; label: string; hint: string }[] = [
+  { id: "DRAFT", label: "Draft", hint: "Only Admins see a draft." },
+  { id: "PUBLISHED", label: "Published", hint: "Everyone in the business can read it once you save." },
+  { id: "ARCHIVED", label: "Archived", hint: "Out of the handbook. Admins can still find it under Archived." },
+];
 
-const inputClass =
-  "w-full rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-sm text-[var(--text-1)] outline-none transition focus:border-[var(--brand-500)] focus:ring-2 focus:ring-[var(--brand-focus-ring)]";
 const labelClass = "block font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]";
 
 const PLACEHOLDER = [
@@ -45,11 +51,6 @@ function csvToArray(value: string): string[] {
     .split(",")
     .map((t) => t.trim())
     .filter(Boolean);
-}
-
-function estimateReadMinutes(content: string): number | null {
-  const words = content.trim().split(/\s+/).filter(Boolean).length;
-  return words === 0 ? null : Math.max(1, Math.round(words / 200));
 }
 
 export function HandbookForm({
@@ -78,7 +79,20 @@ export function HandbookForm({
   const [mode, setMode] = useState<Mode>("split");
   const [error, setError] = useState<string | null>(null);
 
+  const [leaving, setLeaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+
   const saving = create.isPending || update.isPending;
+
+  const fields = JSON.stringify([title, summary, category, tags, keywords, status, content]);
+  const [opened] = useState(fields);
+  const dirty = fields !== opened && !saved;
+  useLeaveGuard(dirty);
+
+  function leave() {
+    if (onCancel) onCancel();
+    else router.push("/app/handbook");
+  }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -98,6 +112,7 @@ export function HandbookForm({
     };
     try {
       const result = isEdit ? await update.mutateAsync(payload) : await create.mutateAsync(payload);
+      setSaved(true);
       if (onSaved) onSaved(result.id);
       else router.push(`/app/handbook/${result.id}`);
     } catch (err) {
@@ -105,17 +120,14 @@ export function HandbookForm({
     }
   }
 
-  const showEditor = mode !== "preview";
-  const showPreview = mode !== "write";
-
   const modes: { id: Mode; label: string; icon: typeof EyeIcon; lgOnly?: boolean }[] = [
     { id: "write", label: "Write", icon: PencilSquareIcon },
     { id: "split", label: "Split", icon: ViewColumnsIcon, lgOnly: true },
     { id: "preview", label: "Preview", icon: EyeIcon },
   ];
 
-  // Writing the Handbook is Admin + Super Admin only. Developers/staff read it but never edit —
-  // the API enforces this too; this just avoids showing an editor that would fail to save.
+  // Writing the Handbook is for Admins. The middleware and the API both enforce it; this just
+  // avoids showing an editor that would fail to save.
   if (!canManageHandbook) {
     return (
       <div className="mx-auto max-w-xl">
@@ -129,7 +141,7 @@ export function HandbookForm({
           <div className="px-6 py-10 text-center">
             <h2 className="text-xl font-semibold text-[var(--text-1)]">The Handbook is read-only for your role</h2>
             <p className="mx-auto mt-2 max-w-sm text-sm text-[var(--text-3)]">
-              Only Admins can create or edit articles. You can read everything in the Handbook.
+              Only Admins can create or edit articles. You can read everything that&apos;s published.
             </p>
             <Link href="/app/handbook" className={cn("mt-5 inline-flex", buttonStyles({ variant: "secondary", size: "md" }))}>
               Back to the Handbook
@@ -149,15 +161,16 @@ export function HandbookForm({
             <span className="widget-header__label--number">01</span>
             {isEdit ? " // EDIT ARTICLE" : " // NEW ARTICLE"}
           </span>
-          <span className="widget-header__status">{isEdit ? "EDITING" : "DRAFT"}</span>
+          <span className="widget-header__status">{STATUSES.find((o) => o.id === status)?.label.toUpperCase()}</span>
         </div>
         <div className="space-y-5 px-5 py-5">
           <div>
             <label className={labelClass} htmlFor="hb-title">Title</label>
             <input
               id="hb-title"
-              className={cn(inputClass, "mt-1.5 text-[15px]")}
+              className={"app-input mt-1.5"}
               value={title}
+              maxLength={HANDBOOK_LIMITS.title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Our release process"
               autoFocus={!isEdit}
@@ -167,8 +180,9 @@ export function HandbookForm({
             <label className={labelClass} htmlFor="hb-summary">Summary</label>
             <input
               id="hb-summary"
-              className={cn(inputClass, "mt-1.5")}
+              className={"app-input mt-1.5"}
               value={summary}
+              maxLength={HANDBOOK_LIMITS.summary}
               onChange={(e) => setSummary(e.target.value)}
               placeholder="One line shown on the card and under the title."
             />
@@ -179,8 +193,9 @@ export function HandbookForm({
               <input
                 id="hb-category"
                 list="hb-category-options"
-                className={cn(inputClass, "mt-1.5")}
+                className={"app-input mt-1.5"}
                 value={category}
+                maxLength={HANDBOOK_LIMITS.category}
                 onChange={(e) => setCategory(e.target.value)}
                 placeholder="Release & Deploys"
               />
@@ -197,7 +212,7 @@ export function HandbookForm({
                 onChange={(e) => setStatus(e.target.value as HandbookStatus)}
               >
                 {STATUSES.map((s) => (
-                  <option key={s} value={s}>{s.charAt(0) + s.slice(1).toLowerCase()}</option>
+                  <option key={s.id} value={s.id}>{s.label}</option>
                 ))}
               </select>
             </div>
@@ -205,7 +220,7 @@ export function HandbookForm({
               <label className={labelClass} htmlFor="hb-tags">Tags</label>
               <input
                 id="hb-tags"
-                className={cn(inputClass, "mt-1.5")}
+                className={"app-input mt-1.5"}
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 placeholder="git, ci, deploys"
@@ -215,17 +230,17 @@ export function HandbookForm({
           <div>
             <label className={labelClass} htmlFor="hb-keywords">
               Hidden search tags
-              <span className="ml-1 font-sans font-normal normal-case tracking-normal text-[var(--text-4)]">— related terms so search finds this (optional)</span>
+              <span className="ml-1 font-sans font-normal normal-case tracking-normal text-[var(--text-3)]">optional</span>
             </label>
             <input
               id="hb-keywords"
-              className={cn(inputClass, "mt-1.5")}
+              className={"app-input mt-1.5"}
               value={keywords}
               onChange={(e) => setKeywords(e.target.value)}
               placeholder="shipping, release, rollback, pipeline"
             />
-            <p className="mt-1 text-[11px] text-[var(--text-4)]">
-              Not shown on the article. Related terms are auto-added, so search works even if you leave this blank.
+            <p className="mt-1 text-[11px] text-[var(--text-3)]">
+              Extra words people might search for. Terms related to the title, section and tags are already covered.
             </p>
           </div>
         </div>
@@ -242,6 +257,8 @@ export function HandbookForm({
             {modes.map((m) => {
               const Icon = m.icon;
               const active = mode === m.id;
+              // Split needs two columns. Below lg it shows the editor alone, so Write is lit.
+              const activeBelowLg = active || (mode === "split" && m.id === "write");
               return (
                 <button
                   key={m.id}
@@ -253,7 +270,8 @@ export function HandbookForm({
                     m.lgOnly && "hidden lg:inline-flex",
                     active
                       ? "bg-[var(--surface-0)] text-[var(--text-1)] shadow-[var(--shadow-xs)]"
-                      : "text-[var(--text-4)] hover:text-[var(--text-2)]",
+                      : "text-[var(--text-3)] hover:text-[var(--text-1)]",
+                    activeBelowLg && !active && "max-lg:bg-[var(--surface-0)] max-lg:text-[var(--text-1)] max-lg:shadow-[var(--shadow-xs)]",
                   )}
                 >
                   <Icon className="h-3.5 w-3.5" />
@@ -265,18 +283,19 @@ export function HandbookForm({
         </div>
 
         {/* Formatting hint */}
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border-2)] bg-[var(--surface-1)] px-5 py-2 font-mono text-[10px] text-[var(--text-4)]">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--border-2)] bg-[var(--surface-1)] px-5 py-2 font-mono text-[10px] text-[var(--text-3)]">
           <span className="font-semibold uppercase tracking-[0.1em] text-[var(--text-3)]">Blocks</span>
-          {[":::steps", ":::check", ":::avoid", ":::grid", ":::pills", ":::stats", "> [!TIP]", "| table |", "```code```"].map((t) => (
+          {["::: steps", "::: check", "::: avoid", "::: grid", "::: pills", "::: stats", "> [!TIP]", "| table |", "```code```"].map((t) => (
             <code key={t} className="rounded bg-[var(--surface-2)] px-1.5 py-0.5 text-[var(--text-3)]">{t}</code>
           ))}
         </div>
 
         {/* Panes — fixed height, each fills + scrolls internally (no clipping) */}
         <div className={cn("grid h-[62vh] min-h-[460px]", mode === "split" && "lg:grid-cols-2")}>
-          {showEditor && (
-            <div className={cn("h-full min-h-0", mode === "split" && "border-b border-[var(--border-2)] lg:border-b-0 lg:border-r")}>
+          {mode !== "preview" && (
+            <div className={cn("h-full min-h-0", mode === "split" && "border-[var(--border-2)] lg:border-r")}>
               <textarea
+                aria-label="Article content, in Markdown"
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 placeholder={PLACEHOLDER}
@@ -285,10 +304,10 @@ export function HandbookForm({
               />
             </div>
           )}
-          {showPreview && (
-            <div className="handbook-reader h-full min-h-0 overflow-y-auto" style={{ background: "var(--hb-cream)" }}>
+          {mode !== "write" && (
+            <div className={cn("handbook-reader h-full min-h-0 overflow-y-auto", mode === "split" && "hidden lg:block")} style={{ background: "var(--hb-cream)" }}>
               {title.trim() || summary.trim() ? (
-                <ArticleHero title={title} summary={summary} category={category} readMinutes={estimateReadMinutes(content)} />
+                <ArticleHero title={title} summary={summary} category={category.trim()} readMinutes={estimateReadMinutes(content)} status={status} />
               ) : null}
               <div className="px-6 py-8 sm:px-8">
                 <div className="mx-auto max-w-3xl">
@@ -301,22 +320,20 @@ export function HandbookForm({
       </section>
 
       {error && (
-        <p className="rounded-[6px] border border-[var(--danger-200)] bg-[var(--danger-50)] px-3 py-2 text-sm text-[var(--danger-700)]">
+        <p role="alert" className="rounded-[6px] border border-[var(--danger-200)] bg-[var(--danger-50)] px-3 py-2 text-sm text-[var(--danger-700)]">
           {error}
         </p>
       )}
 
       {/* Action bar */}
-      <div className="flex items-center justify-between gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3">
-        <p className="hidden text-xs text-[var(--text-4)] sm:block">
-          {status === "PUBLISHED" ? "Publishes to the handbook on save." : status === "DRAFT" ? "Saved as a draft — not shown in the library scope." : "Archived — hidden from the default views."}
-        </p>
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3">
+        <p className="text-xs text-[var(--text-3)]">{STATUSES.find((o) => o.id === status)?.hint}</p>
+        <div className="flex shrink-0 items-center gap-2">
           <Button
             type="button"
             variant="secondary"
             size="md"
-            onClick={() => onCancel ? onCancel() : router.push(isEdit && article ? `/app/handbook/${article.id}` : "/app/handbook")}
+            onClick={() => (dirty ? setLeaving(true) : leave())}
           >
             Cancel
           </Button>
@@ -325,6 +342,17 @@ export function HandbookForm({
           </Button>
         </div>
       </div>
+
+      <ConfirmDialog
+        open={leaving}
+        title={isEdit ? "Discard your changes?" : "Discard this article?"}
+        confirmLabel="Discard"
+        cancelLabel="Keep editing"
+        onClose={() => setLeaving(false)}
+        onConfirm={leave}
+      >
+        {isEdit ? "The article stays as it was before you started editing." : "Nothing you've written here has been saved."}
+      </ConfirmDialog>
     </form>
   );
 }

@@ -17,6 +17,7 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { ClientAvatar } from "@/components/codeclear/client-avatar";
 import { useClientList } from "@/hooks/use-proposals";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import { setCandidateCurrentClients } from "@/lib/api";
 import type { StaffPerson } from "@/lib/staff";
 
@@ -51,10 +52,7 @@ export function PersonClientsDialog({ person, onClose }: { person: StaffPerson; 
     setError(null);
     try {
       await setCandidateCurrentClients(person.recordId, picked);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["staff"] }),
-        queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] }),
-      ]);
+      await refreshStaff(queryClient);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "That didn't save. Try again.");
@@ -84,6 +82,13 @@ export function PersonClientsDialog({ person, onClose }: { person: StaffPerson; 
       <div className="min-h-0 flex-1 overflow-y-auto">
         {clientsQ.isLoading ? (
           <p className="px-4 py-8 text-center text-sm text-[var(--text-4)]">Loading clients…</p>
+        ) : clientsQ.isError ? (
+          <div role="alert" className="px-4 py-8 text-center text-sm text-[var(--text-3)]">
+            <p>Couldn&apos;t load the clients.</p>
+            <Button type="button" variant="secondary" size="sm" className="mt-3" onClick={() => void clientsQ.refetch()}>
+              Try again
+            </Button>
+          </div>
         ) : shown.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-[var(--text-4)]">{q ? "No client matches that." : "No clients yet."}</p>
         ) : (
@@ -118,7 +123,7 @@ export function PersonClientsDialog({ person, onClose }: { person: StaffPerson; 
       </div>
 
       <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-2)] px-4 py-3">
-        <p className="min-w-0 text-[12px] text-rose-700" role={error ? "alert" : undefined}>
+        <p className="min-w-0 text-[12px] text-[var(--danger-700)]" role={error ? "alert" : undefined}>
           {error ?? ""}
         </p>
         <div className="flex shrink-0 gap-2">

@@ -166,7 +166,7 @@ describe("the portfolio card", () => {
     expect(shared.slice(0, 400)).toContain(
       'candidate: { workspaceId, devGroup: { not: "PRO_BONO" } }',
     );
-    expect(shared.slice(0, 400)).toContain("endDate: null");
+    expect(shared.slice(0, 400)).toContain("...currentPlacementWhere()");
 
     for (const caller of ["computeDistinctDevCount", "computeClientDevTeams"]) {
       const fn = METRICS.slice(METRICS.indexOf(`export async function ${caller}`));

@@ -622,6 +622,7 @@ export function buildPeopleTools({ textResult }: PeopleToolDeps): ToolDef[] {
           {
             comingUp: o.comingUp.map((c) => ({ kind: c.kind, date: c.date, name: c.name })),
             missing: o.missing.map((m) => ({ name: m.name, missing: m.missing })),
+            documentsToCheck: o.toCheck,
           },
           `${o.comingUp.length} coming up, ${o.missing.length} record${o.missing.length === 1 ? "" : "s"} missing details.`,
         );

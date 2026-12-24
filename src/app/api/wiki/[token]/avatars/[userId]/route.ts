@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { avatarResponse } from "@/server/avatar-response";
 import { verifyWikiAccessCookie, wikiAccessCookieName } from "@/server/wiki-access";
 import { wikiStaffViewer } from "@/server/wiki-board-access";
@@ -51,7 +52,7 @@ export async function GET(
       prisma.placement.count({
         where: {
           clientId: wiki.clientId,
-          endDate: null,
+          ...currentPlacementWhere(),
           // Their Staff photo, or their own account's (the team row prefers the latter, §192).
           candidate: { OR: [{ avatarUrl: `/api/avatars/${userId}` }, { member: { userId } }] },
         },

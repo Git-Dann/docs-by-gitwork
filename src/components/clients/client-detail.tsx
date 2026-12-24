@@ -1129,7 +1129,7 @@ export function ClientDetail({ slug }: { slug: string }) {
 
       {/* ── DEVELOPERS — full width, a card per person ── */}
       <div className="motion-rise" style={rise()}>
-        <ClientDevelopersCard number={num.developers} clientId={client.id} clientName={client.name} clientSlug={slug} placements={placements ?? []} />
+        <ClientDevelopersCard number={num.developers} clientId={client.id} clientName={client.name} placements={placements ?? []} />
       </div>
 
       {/* ── TIMELINE: what happened on the work, week by week, and the weekly update draft ── */}
@@ -4071,7 +4071,7 @@ function ClientEditModal({
               {canManageCode ? (
                 <div>
                   <EditSectionHeading title="Developers" description="Who works on this client. Saved as you tick." />
-                  <AssignDevelopersPanel clientId={clientId} clientName={clientName} clientSlug={slug} />
+                  <AssignDevelopersPanel clientId={clientId} clientName={clientName} />
                 </div>
               ) : null}
             </div>

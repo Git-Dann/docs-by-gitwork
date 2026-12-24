@@ -5,6 +5,7 @@
  * demo share exactly the same rules.
  */
 
+import { isISODate } from "@/lib/calendar-date";
 import { daysUntil, type ProfileRelation } from "@/lib/hr";
 
 // ── Types ───────────────────────────────────────────────────────────────────────
@@ -194,8 +195,6 @@ export function outstandingRequired(employmentType: string | null, docs: Documen
 
 // ── Validation ──────────────────────────────────────────────────────────────────
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 export interface DocumentMetaInput {
   type?: unknown;
   title?: unknown;
@@ -217,13 +216,7 @@ export function normaliseDocumentMeta(input: DocumentMetaInput): { ok: true; val
   if (title.length > 120) return { ok: false, error: "Title must be 120 characters or fewer" };
   let expiresOn: string | null = null;
   if (input.expiresOn !== undefined && input.expiresOn !== null && input.expiresOn !== "") {
-    if (typeof input.expiresOn !== "string" || !DATE_RE.test(input.expiresOn)) {
-      return { ok: false, error: "Expiry must be a date (YYYY-MM-DD)" };
-    }
-    const d = new Date(`${input.expiresOn}T00:00:00Z`);
-    if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== input.expiresOn) {
-      return { ok: false, error: "Expiry must be a real date" };
-    }
+    if (typeof input.expiresOn !== "string" || !isISODate(input.expiresOn)) return { ok: false, error: "Expiry must be a real date (YYYY-MM-DD)" };
     expiresOn = input.expiresOn;
   }
   const visibility = (DOCUMENT_VISIBILITIES as readonly string[]).includes(String(input.visibility))

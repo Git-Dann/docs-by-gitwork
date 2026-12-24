@@ -308,6 +308,10 @@ carries a comment citing the wrong name, so at least one other build read the ol
 - **Don't add a card to the page body.** Dan's rule (Dec 2026): "there is so much it just
   doesn't become useful". A new HQ card goes in the tab it belongs to; a new figure replaces
   one of the four rather than making five.
+- **A failed load says so (§486).** `LoadFailed` in `tile-parts.tsx` ("Couldn't load X just now.
+  Try again"), for a tile or a card whose query has no data. Never let it fall through to 0, "all
+  clear", "not connected" or an endless skeleton. Data already on screen stays if a refresh fails.
+- **Anything that posts to Slack from HQ asks first (§486)**, showing what will be said and where.
 - Restricted developers get the focused `DevOverview` (My Day + My Clients); guests get only
   the tiles they were granted.
 - Cards reuse the `widget-card` + `widget-header` grammar and surface live info + light

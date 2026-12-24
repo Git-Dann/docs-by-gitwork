@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { standupPreviewGroups } from "../standup-preview";
+import { standupPreviewGroups, standupPushMessage } from "../standup-preview";
 import type { TaskDTO } from "@/types/tasks";
 
 function task(id: string, status: string): TaskDTO {
@@ -30,7 +30,26 @@ describe("standupPreviewGroups", () => {
     expect(groups.flatMap((g) => g.tasks).some((t) => t.id === "shipped")).toBe(false);
   });
 
+  it("⚠️ previews what will be posted, subtasks included, not just the day's own lists", () => {
+    const day = { doing: [], done: [], posting: { doing: [task("a subtask", "DOING")], done: [] } };
+    expect(standupPreviewGroups("AM", day).flatMap((g) => g.tasks).map((t) => t.id)).toEqual(["a subtask"]);
+  });
+
   it("is empty when no update is being sent", () => {
     expect(standupPreviewGroups(null, data)).toEqual([]);
+  });
+});
+
+describe("standupPushMessage", () => {
+  it("only says it went out when a channel took it", () => {
+    expect(standupPushMessage("AM", { posted: 2, slackFailures: [] })).toEqual({ text: "Pushed to 2 channels", ok: true });
+    expect(standupPushMessage("AM", { posted: 0 }).ok).toBe(false);
+    expect(standupPushMessage("PM", { posted: 0 }).text).toMatch(/^Saved\. Nothing done/);
+  });
+
+  it("names a channel that refused, even when others went through", () => {
+    const msg = standupPushMessage("PM", { posted: 1, slackFailures: ["Acme (not_in_channel)"] });
+    expect(msg.ok).toBe(false);
+    expect(msg.text).toContain("Pushed to 1. Couldn't post to Acme (not_in_channel)");
   });
 });

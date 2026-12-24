@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   workspace: { findMany: vi.fn(), updateMany: vi.fn() },
   workspaceMember: { findMany: vi.fn() },
-  staffDocument: { count: vi.fn() },
 }));
 const overview = vi.hoisted(() => vi.fn());
 const dispatch = vi.hoisted(() => vi.fn());
@@ -31,8 +30,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   db.workspace.findMany.mockResolvedValue([{ id: "w1", rolePermissions: null, modulesRestricted: false, enabledModules: [] }]);
   db.workspace.updateMany.mockResolvedValue({ count: 1 });
-  db.staffDocument.count.mockResolvedValue(0);
-  overview.mockResolvedValue({ comingUp: [{ kind: "contract-end", date: "2026-11-10", name: "Ali", href: "/app/staff/r3" }], missing: [] });
+  overview.mockResolvedValue({ comingUp: [{ kind: "contract-end", date: "2026-11-10", name: "Ali", href: "/app/staff/r3" }], missing: [], toCheck: 0 });
   email.mockResolvedValue({ ok: true, id: "e1" });
 });
 
@@ -78,7 +76,7 @@ describe("sendHrDigests", () => {
 
   it("stays quiet in a quiet week", async () => {
     db.workspaceMember.findMany.mockResolvedValue([member("sian", "STAFF", ["hr.manage"])]);
-    overview.mockResolvedValue({ comingUp: [], missing: [] });
+    overview.mockResolvedValue({ comingUp: [], missing: [], toCheck: 0 });
     const run = await sendHrDigests(MONDAY);
     expect(run.quiet).toBe(1);
     expect(dispatch).not.toHaveBeenCalled();

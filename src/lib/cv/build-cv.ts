@@ -22,6 +22,7 @@
  */
 
 import type { CvData, CvEngagement, CvLink } from "./types";
+import { isCurrentPlacement } from "@/lib/staff";
 
 /**
  * ⚠️ **A pixel budget, measured, not a line count.** The first cut of this priced
@@ -384,7 +385,7 @@ export function buildCvData(
       label: engagementLabel(p.clientPlatformName, p.projectName, p.clientName),
       period: periodLabel(p.startDate, p.endDate),
       startedAt: p.startDate,
-      current: !p.endDate,
+      current: isCurrentPlacement(p.endDate),
     }))
     // Newest first. An unparseable start date sorts last rather than throwing the
     // whole list into an arbitrary order.

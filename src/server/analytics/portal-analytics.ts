@@ -20,6 +20,7 @@
 
 import type { TaskStatus, TaskPriority, TaskLabel, ClientEngagementType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import {
   businessDaysBetween,
   computeClientDevCounts,
@@ -338,7 +339,7 @@ export async function getPortalAnalytics(
     }),
     // Workspace capacity/burn — distinct billable devs on an active placement + their rates.
     prisma.placement.findMany({
-      where: { endDate: null, candidate: { workspaceId, devGroup: { not: "PRO_BONO" } } },
+      where: { ...currentPlacementWhere(), candidate: { workspaceId, devGroup: { not: "PRO_BONO" } } },
       select: {
         candidateId: true,
         candidate: {

@@ -44,6 +44,7 @@ import { DateWithAttention, Field, HeaderAction, formatDate, label, today } from
 import { ActivityHeatmap } from "@/components/ui/easyui/activity-heatmap";
 import { DatePicker } from "@/components/ui/date-picker";
 import { usePublicProfile, useStaffRoster } from "@/hooks/use-staff";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
 import { useSetLeaveAllowance } from "@/hooks/use-backstage";
 import { formatLeaveYear } from "@/lib/leave-year";
 import {
@@ -58,14 +59,6 @@ import {
   useUpdateEmployment,
   useUpdateStaffPersonal,
 } from "@/hooks/use-hr";
-
-const ROLE_LABEL: Record<string, string> = {
-  SUPER_ADMIN: "Super Admin",
-  ADMIN: "Admin",
-  STAFF: "Staff",
-  DEVELOPER: "Developer",
-  GUEST: "Guest",
-};
 
 // ── 02 // EMPLOYMENT ────────────────────────────────────────────────────────────
 
@@ -144,6 +137,14 @@ function EmploymentCard({ profile, number, className }: { profile: StaffProfile;
                       {s.name}
                     </option>
                   ))}
+                  {/* The supplier they came through, still shown once it's archived (or before the
+                      list has loaded), so saving something else on this card can't drop it. */}
+                  {e.supplierId && !supplierOptions.some((s) => s.id === e.supplierId) ? (
+                    <option value={e.supplierId}>
+                      {e.supplierName ?? "Current supplier"}
+                      {suppliers.isSuccess ? " (archived)" : ""}
+                    </option>
+                  ) : null}
                 </select>
               </label>
             )}
@@ -428,20 +429,21 @@ function AccessLogCard({ recordId, number, className }: { recordId: string; numb
 // ── Archive / restore / delete ──────────────────────────────────────────────────
 
 /**
- * The record-level actions, beside the name. Each asks once before it acts: archiving
- * someone who signs in removes their Foundry access immediately, and delete cannot be
- * undone. Delete only appears when the record has no history (the server decides).
- */
-/**
  * The record's actions, for the banner. Restore is a button (an archived record's one job);
  * Archive, "Same person as…" and Delete are rare and hard to undo, so they sit in the banner's
- * ⋯ menu and each opens a dialog that says what will happen.
+ * ⋯ menu and each opens a dialog that says what will happen. Delete only appears when the
+ * record has no history (the server decides).
  */
 function usePersonActions(profile: StaffProfile, basePath: string): { menu: BannerMenuItem[]; buttons: ReactNode; dialogs: ReactNode } {
   const router = useRouter();
   const l = profile.lifecycle;
   const [confirm, setConfirm] = useState<"archive" | "delete" | "merge" | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Opened fresh each time: the last attempt's error is not this one's.
+  const ask = (what: "archive" | "delete" | "merge" | null) => {
+    setError(null);
+    setConfirm(what);
+  };
   const setArchived = useSetArchived();
   const remove = useDeleteStaffRecord();
   const busy = setArchived.isPending || remove.isPending;
@@ -462,9 +464,9 @@ function usePersonActions(profile: StaffProfile, basePath: string): { menu: Bann
   };
 
   const menu: BannerMenuItem[] = [];
-  if (l.canMerge && !l.archived) menu.push({ label: "Same person as…", onClick: () => setConfirm("merge") });
-  if (l.canArchive && !l.archived) menu.push({ label: "Archive…", onClick: () => setConfirm("archive"), danger: true });
-  if (l.canDelete) menu.push({ label: "Delete…", onClick: () => setConfirm("delete"), danger: true });
+  if (l.canMerge && !l.archived) menu.push({ label: "Same person as…", onClick: () => ask("merge") });
+  if (l.canArchive && !l.archived) menu.push({ label: "Archive…", onClick: () => ask("archive"), danger: true });
+  if (l.canDelete) menu.push({ label: "Delete…", onClick: () => ask("delete"), danger: true });
 
   const buttons =
     l.canArchive && l.archived && l.restorable ? (
@@ -482,14 +484,14 @@ function usePersonActions(profile: StaffProfile, basePath: string): { menu: Bann
 
   const dialogs = (
     <>
-      <Modal open={confirm === "merge"} onClose={() => setConfirm(null)} title="SAME PERSON AS…" panelClassName="w-full max-w-lg">
+      <Modal open={confirm === "merge"} onClose={() => ask(null)} title="SAME PERSON AS…" panelClassName="w-full max-w-lg">
         <div className="p-5">
-          <MergePanel profile={profile} basePath={basePath} onCancel={() => setConfirm(null)} />
+          <MergePanel profile={profile} basePath={basePath} onCancel={() => ask(null)} />
         </div>
       </Modal>
       <Modal
         open={confirm === "archive" || confirm === "delete"}
-        onClose={() => setConfirm(null)}
+        onClose={() => ask(null)}
         title={confirm === "delete" ? "DELETE RECORD" : "ARCHIVE"}
         panelClassName="w-full max-w-md"
       >
@@ -501,7 +503,7 @@ function usePersonActions(profile: StaffProfile, basePath: string): { menu: Bann
             </p>
           ) : null}
           <div className="flex justify-end gap-2">
-            <button type="button" className="app-button app-button-secondary app-button-sm" onClick={() => setConfirm(null)} disabled={busy}>
+            <button type="button" className="app-button app-button-secondary app-button-sm" onClick={() => ask(null)} disabled={busy}>
               Cancel
             </button>
             <button type="button" className="app-button app-button-danger app-button-sm" onClick={() => void run(confirm === "delete" ? "delete" : "archive")} disabled={busy}>
@@ -617,12 +619,21 @@ function MergePanel({ profile, basePath, onCancel }: { profile: StaffProfile; ba
 
 // ── Activity and time off ───────────────────────────────────────────────────────
 
+/** Both cards below read the same request: until it lands, say so, and say when it hasn't. */
+function NotLoaded({ failed }: { failed: boolean }) {
+  return failed ? (
+    <p role="alert" className="text-[13px] text-[var(--danger-500)]">Couldn&apos;t load this. Refresh the page to try again.</p>
+  ) : (
+    <p className="text-[13px] text-[var(--text-3)]">Loading…</p>
+  );
+}
+
 /** Tasks they completed per day (EasyUI's Activity Heatmap), and every client they've been placed on. */
-function ActivityCard({ activity, hasLogin, number }: { activity: StaffActivity | undefined; hasLogin: boolean; number: string }) {
+function ActivityCard({ activity, failed, hasLogin, number }: { activity: StaffActivity | undefined; failed: boolean; hasLogin: boolean; number: string }) {
   return (
     <WidgetCard number={number} name="Activity" status={activity && hasLogin ? `${activity.completedTotal} tasks in 26 weeks` : undefined} statusTone="muted">
       {!activity ? (
-        <p className="text-[13px] text-[var(--text-3)]">Loading…</p>
+        <NotLoaded failed={failed} />
       ) : (
         <div className="space-y-5">
           {hasLogin ? (
@@ -674,7 +685,7 @@ function ActivityCard({ activity, hasLogin, number }: { activity: StaffActivity 
  * allowance. The year runs from their start date when they have one. Whoever handles their
  * leave can change their days here (`allowance.canEdit`, decided on the server).
  */
-function TimeOffCard({ activity, number }: { activity: StaffActivity | undefined; number: string }) {
+function TimeOffCard({ activity, failed, number }: { activity: StaffActivity | undefined; failed: boolean; number: string }) {
   const a = activity?.allowance;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState("");
@@ -701,7 +712,7 @@ function TimeOffCard({ activity, number }: { activity: StaffActivity | undefined
       action={a?.canEdit && !editing ? <HeaderAction onClick={start} label="Edit holiday allowance">Edit allowance</HeaderAction> : undefined}
     >
       {!activity ? (
-        <p className="text-[13px] text-[var(--text-3)]">Loading…</p>
+        <NotLoaded failed={failed} />
       ) : (
         <div className="space-y-4">
           {a ? (
@@ -804,6 +815,8 @@ export function StaffProfileView({
   const profile = useStaffProfile(recordId);
   const activity = useStaffActivity(recordId);
   const roster = useStaffRoster();
+  // The business's own name for their role (§391), as on People and the org chart.
+  const { labelFor } = useWorkspaceRoles();
   const [editingDirectory, setEditingDirectory] = useState(false);
   const [editing, setEditing] = useProfileEditing({ fromLink: mode === "me" });
   const [tab, setTab] = useState<"profile" | "details" | null>(null);
@@ -843,7 +856,7 @@ export function StaffProfileView({
     <WidgetCard
       number={num}
       name="Overview"
-      status={p.role ? ROLE_LABEL[p.role] ?? p.role : "No login"}
+      status={p.role ? labelFor(p.role, p.customRole) : "No login"}
       statusTone={p.role ? "info" : "muted"}
       action={
         p.access.editDirectory && rosterPerson && !editingDirectory ? (
@@ -903,10 +916,10 @@ export function StaffProfileView({
   const achievements = (num: string) => (self && !runsTheBusiness ? <AchievementsCard number={num} /> : null);
   const myDeveloper = (num: string) => mode === "me" && p.isDeveloper ? <MyDeveloperCard number={num} /> : null;
   const employment = (num: string) => p.employment ? <EmploymentCard key={JSON.stringify(p.employment)} profile={p} number={num} /> : null;
-  const timeOff = (num: string) => p.lifecycle.hasLogin ? <TimeOffCard activity={activity.data} number={num} /> : null;
+  const timeOff = (num: string) => p.lifecycle.hasLogin ? <TimeOffCard activity={activity.data} failed={activity.isError} number={num} /> : null;
   const notes = (num: string) => showDeveloper ? <DeveloperNotesCard recordId={p.recordId} number={num} /> : null;
   const activityCard = (num: string) =>
-    runsTheBusiness ? null : <ActivityCard activity={activity.data} hasLogin={p.lifecycle.hasLogin} number={num} />;
+    runsTheBusiness ? null : <ActivityCard activity={activity.data} failed={activity.isError} hasLogin={p.lifecycle.hasLogin} number={num} />;
   // Documents are personal: the person, their manager (only what's shared with them) and HR.
   const documents = (num: string) => p.access.employment ? <DocumentsCard recordId={p.recordId} number={num} /> : null;
   const personal = (num: string) => p.access.sensitive ? <PersonalCard profile={p} number={num} /> : null;

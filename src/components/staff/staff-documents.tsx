@@ -301,13 +301,16 @@ function AddDocument({
   const refresh = useDocumentsInvalidate(recordId);
   const attach = useLinkDocument(recordId);
 
+  // Only what's on screen is sent: a date typed for a passport must not follow a switch to a CV.
+  const expires = EXPIRING_TYPES.includes(type) ? expiresOn : "";
+
   const form = (file: File) => {
     const fd = new FormData();
     fd.set("file", file);
     fd.set("type", type);
     // "Other" is named after its file; every other type is named after the type.
     fd.set("title", type === "OTHER" ? file.name.replace(/\.[^.]+$/, "") : "");
-    if (expiresOn) fd.set("expiresOn", expiresOn);
+    if (expires) fd.set("expiresOn", expires);
     if (canManage) fd.set("visibility", visibility);
     return fd;
   };
@@ -330,7 +333,8 @@ function AddDocument({
             Expires
             <DatePicker className="mt-1 w-full" value={expiresOn} onChange={setExpiresOn} />
           </label>
-        ) : canManage ? (
+        ) : null}
+        {canManage ? (
           <label className={label}>
             Who can see it
             <select className="app-select mt-1 w-full" value={visibility} onChange={(e) => setVisibility(e.target.value as DocumentVisibility)}>
@@ -376,7 +380,7 @@ function AddDocument({
             disabled={!link.trim() || attach.isPending}
             onClick={() =>
               attach.mutate(
-                { type, link: link.trim(), expiresOn: expiresOn || null, visibility },
+                { type, link: link.trim(), expiresOn: expires || null, visibility },
                 { onSuccess: onDone },
               )
             }

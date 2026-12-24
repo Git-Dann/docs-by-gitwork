@@ -2,7 +2,8 @@ import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { assertCan, canManageCode, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
-import { placementUpdateSchema } from "@/server/validators";
+import { placementLinkProblem } from "@/server/codeclear-placements";
+import { endsBeforeStart, placementUpdateSchema } from "@/server/validators";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
@@ -31,11 +32,33 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         candidateId,
         candidate: { workspaceId: workspace.id },
       },
-      select: { id: true },
+      select: { id: true, clientId: true, clientPlatformId: true, startDate: true, endDate: true },
     });
     if (!placement) return apiError("Placement not found.", 404);
 
     const body = placementUpdateSchema.parse(await request.json());
+
+    // Checked against what is stored too: "schedule off" sends only an end date.
+    const startDate = body.startDate ?? placement.startDate;
+    const endDate = body.endDate !== undefined ? body.endDate : placement.endDate;
+    if ((body.startDate || body.endDate) && endsBeforeStart(startDate, endDate)) {
+      return apiError("The end date is before the start.", 400);
+    }
+
+    // The repo scope belongs to the client it was set for, so moving the block to another client
+    // drops it unless new values came with the move.
+    const movedClient = body.clientId !== undefined && body.clientId !== placement.clientId;
+    if (movedClient) {
+      body.clientPlatformId ??= null;
+      body.repoPaths ??= [];
+      body.repoBranch ??= null;
+    }
+    const problem = await placementLinkProblem({
+      workspaceId: workspace.id,
+      clientId: body.clientId !== undefined ? body.clientId : placement.clientId,
+      clientPlatformId: body.clientPlatformId,
+    });
+    if (problem) return apiError(problem, 404);
 
     // If the client is being switched, validate it exists in this workspace
     // and grab its name so clientName stays in sync (when not also sent).

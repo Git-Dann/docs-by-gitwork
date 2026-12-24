@@ -21,7 +21,7 @@ export function DevSignalEntryBanner() {
         <p className="font-mono text-xs uppercase tracking-[0.2em] text-blue-600">DevSignal</p>
         <p className="mt-0.5 text-sm font-medium text-[var(--text-1)]">Developer vetting &amp; staging review</p>
         <p className="text-sm text-[var(--text-3)]">
-          Assess candidates through the pipeline, then promote the right ones into Code.
+          Assess candidates through the pipeline, then promote the right ones into Staff.
         </p>
       </div>
       <span className="font-mono text-sm text-blue-600">Open →</span>

@@ -15,6 +15,7 @@ import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { loadClientStandups } from "@/server/wiki-standups";
 import type { StandupFeed } from "@/lib/wiki-standups";
 import { bytesForPrisma } from "@/lib/prisma-bytes";
@@ -785,7 +786,7 @@ async function managerKeysFor(managerIds: readonly (string | null)[]): Promise<M
 }
 
 /**
- * The client's delivery team: distinct Staff records with an open placement (endDate null), for
+ * The client's delivery team: distinct Staff records with a current placement, for
  * the dashboard hero stack and the Team page.
  *
  * Off Bench (pro bono) people are included (§388). They are on the project and the person who
@@ -794,7 +795,7 @@ async function managerKeysFor(managerIds: readonly (string | null)[]): Promise<M
  */
 async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
   const placements = await prisma.placement.findMany({
-    where: { clientId, endDate: null },
+    where: { clientId, ...currentPlacementWhere() },
     orderBy: { startDate: "asc" },
     select: {
       candidate: {

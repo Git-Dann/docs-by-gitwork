@@ -28,6 +28,9 @@ import {
 } from "./stages/types";
 import { DEV_SIGNAL_AUDIT_EVENTS, recordAuditEvent } from "./audit";
 import { getCalibrationReport } from "./calibration-report";
+import { PROMOTED_TO_STAFF } from "./promoted-staff";
+import { hasConsent } from "./consent";
+import { isDuplicateHandle } from "@/server/codeclear-placements";
 
 /** Days a minted /vet/[token] link stays valid. */
 const TOKEN_TTL_DAYS = 30;
@@ -152,9 +155,24 @@ export interface NewCandidateInput {
   primaryStack?: string | null;
 }
 
+export class DevSignalError extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+    this.name = "DevSignalError";
+  }
+}
+
+/**
+ * `selfServe` is someone applying at /apply. They may only ever start a new record: GitHub
+ * usernames are public, so handing back the record behind one gave a stranger that person's
+ * contact details, and let them rewrite them. A reviewer picking an existing developer is fine.
+ */
 async function resolveOrCreateCandidate(
   workspaceId: string,
-  args: { candidateId?: string; candidate?: NewCandidateInput },
+  args: { candidateId?: string; candidate?: NewCandidateInput; selfServe?: boolean },
 ): Promise<string> {
   if (args.candidateId) {
     const existing = await prisma.candidate.findFirst({
@@ -166,26 +184,41 @@ async function resolveOrCreateCandidate(
   }
   if (!args.candidate) throw new Error("Provide candidateId or candidate details.");
   const { name, githubHandle, email, primaryStack } = args.candidate;
-  // A vetting candidate: EXTERNAL + unpublished so it never leaks into Code.
-  const candidate = await prisma.candidate.upsert({
-    where: { workspaceId_githubHandle: { workspaceId, githubHandle } },
-    update: {},
-    create: {
-      workspaceId,
-      name,
-      githubHandle,
-      email: email ?? null,
-      primaryStack: primaryStack ?? "Unknown",
-      techStacks: primaryStack ? [primaryStack] : [],
-      signalSources: ["GITHUB"],
-      origin: "EXTERNAL",
-      published: false,
-      status: "SOURCED",
-    },
+  // GitHub usernames ignore case, so "Octocat" is the same person as "octocat".
+  const existing = await prisma.candidate.findFirst({
+    where: { workspaceId, githubHandle: { equals: githubHandle, mode: "insensitive" } },
     select: { id: true },
   });
-  return candidate.id;
+  if (existing) {
+    if (args.selfServe) throw new DevSignalError(ALREADY_APPLIED, 409);
+    return existing.id;
+  }
+  try {
+    // A vetting candidate: EXTERNAL + unpublished so it never leaks into Code.
+    const candidate = await prisma.candidate.create({
+      data: {
+        workspaceId,
+        name,
+        githubHandle,
+        email: email ?? null,
+        primaryStack: primaryStack ?? "Unknown",
+        techStacks: primaryStack ? [primaryStack] : [],
+        signalSources: ["GITHUB"],
+        origin: "EXTERNAL",
+        published: false,
+        status: "SOURCED",
+      },
+      select: { id: true },
+    });
+    return candidate.id;
+  } catch (error) {
+    if (!isDuplicateHandle(error)) throw error;
+    throw new DevSignalError(ALREADY_APPLIED, 409);
+  }
 }
+
+const ALREADY_APPLIED =
+  "There's already an application for that GitHub username. Use the private link you were given, or ask your Gitwork contact for a new one.";
 
 // ─── assessment lifecycle ──────────────────────────────────────────────────
 
@@ -195,10 +228,13 @@ export async function createAssessment(args: {
   clientId?: string | null;
   candidateId?: string;
   candidate?: NewCandidateInput;
+  /** Someone applying for themselves at /apply. */
+  selfServe?: boolean;
 }): Promise<DevSignalAssessmentDTO> {
   const candidateId = await resolveOrCreateCandidate(args.workspaceId, {
     candidateId: args.candidateId,
     candidate: args.candidate,
+    selfServe: args.selfServe,
   });
   const snapshot = await resolveConfigSnapshot(args.workspaceId, args.clientId);
   const token = randomBytes(24).toString("base64url");
@@ -332,6 +368,8 @@ async function persistStageResult(
   input: DevSignalStageResultInput,
   weight: number,
   actorId?: string | null,
+  /** Set when a person decided this result rather than a stage. */
+  decided?: { reason: string },
 ): Promise<void> {
   const now = new Date();
   const data = {
@@ -347,6 +385,10 @@ async function persistStageResult(
     flags: input.flags as unknown as Prisma.InputJsonValue,
     durationMs: input.durationMs ?? null,
     finishedAt: now,
+    humanOverride: Boolean(decided),
+    overrideBy: decided ? actorId ?? null : null,
+    overrideAt: decided ? now : null,
+    overrideReason: decided?.reason ?? null,
   };
   // Idempotent: one row per (assessment, stage) — re-running overwrites.
   await prisma.devSignalStageResult.upsert({
@@ -375,9 +417,12 @@ export async function runAssessment(
 ): Promise<DevSignalAssessmentDTO | null> {
   const assessment = await prisma.devSignalAssessment.findFirst({
     where: { id, workspaceId },
-    select: { id: true, candidateId: true, clientId: true, configSnapshot: true },
+    select: { id: true, candidateId: true, clientId: true, configSnapshot: true, consent: true },
   });
   if (!assessment) return null;
+  if (!hasConsent(assessment.consent)) {
+    throw new DevSignalError("They haven't agreed to the processing notice yet. Send them their link first.", 409);
+  }
 
   const snapshot = assessment.configSnapshot as unknown as DevSignalConfigSnapshot;
   const registry = opts.registry ?? createDefaultRegistry();
@@ -483,6 +528,7 @@ export async function applyStageResult(
   workspaceId: string,
   assessmentId: string,
   input: DevSignalStageResultInput,
+  by: { actorId?: string | null; decided?: { reason: string } } = {},
 ): Promise<DevSignalAssessmentDTO | null> {
   const assessment = await prisma.devSignalAssessment.findFirst({
     where: { id: assessmentId, workspaceId },
@@ -491,8 +537,8 @@ export async function applyStageResult(
   if (!assessment) return null;
   const snapshot = assessment.configSnapshot as unknown as DevSignalConfigSnapshot;
   const weight = snapshot.stages[input.stageId]?.weight ?? 0;
-  await persistStageResult(workspaceId, assessmentId, assessment.candidateId, input, weight, null);
-  return recomputeAndPersistScore(workspaceId, assessmentId);
+  await persistStageResult(workspaceId, assessmentId, assessment.candidateId, input, weight, by.actorId, by.decided);
+  return recomputeAndPersistScore(workspaceId, assessmentId, by.actorId);
 }
 
 // ─── leadership interview (human scorecard, stage 7) ─────────────────────────
@@ -541,6 +587,43 @@ export async function recordInterview(
   });
 }
 
+// ─── identity (a person confirms it, stage 6) ────────────────────────────────
+
+/**
+ * A reviewer says whether they've confirmed who this is, and how. There is no paid identity check
+ * wired in, so until this is recorded the stage stays with a person, and every score with it. It
+ * keeps the answer and the reviewer's own words, never a document or its number.
+ */
+export async function recordIdentity(
+  workspaceId: string,
+  id: string,
+  args: { confirmed: boolean; how: string; actorId?: string | null },
+): Promise<DevSignalAssessmentDTO | null> {
+  const assessment = await prisma.devSignalAssessment.findFirst({ where: { id, workspaceId }, select: { consent: true } });
+  if (!assessment) return null;
+  if (!hasConsent(assessment.consent)) {
+    throw new DevSignalError("They haven't agreed to the processing notice yet. Send them their link first.", 409);
+  }
+  return applyStageResult(
+    workspaceId,
+    id,
+    {
+      stageId: "identity_verification",
+      stageName: DEV_SIGNAL_STAGE_NAMES.identity_verification,
+      stageVersion: "reviewer-v1",
+      status: args.confirmed ? "PASS" : "FAIL",
+      weight: 0,
+      subScores: [],
+      rawSignals: { provider: "reviewer", status: args.confirmed ? "verified" : "unverified" },
+      evidence: [],
+      flags: args.confirmed
+        ? []
+        : [{ severity: "block", code: "identity_not_confirmed", message: "A reviewer couldn't confirm who this is." }],
+    },
+    { actorId: args.actorId, decided: { reason: args.how } },
+  );
+}
+
 // ─── decisions + promotion (the human gate) ──────────────────────────────────
 
 export async function recordDecision(
@@ -577,19 +660,19 @@ export async function recordDecision(
 
 /**
  * THE human gate. Promoting is the only path that sets APPROVED_FOR_CODE and
- * flips the candidate into the Code roster (published = true). Nothing else may
- * do this — no stage, no auto-run.
+ * moves the candidate onto Staff as a developer (PROMOTED_TO_STAFF). Nothing
+ * else may do this: no stage, no auto-run.
  */
 export async function promoteToCode(
   workspaceId: string,
   id: string,
   args: { actorId?: string | null; reason?: string },
-): Promise<{ ok: true; assessment: DevSignalAssessmentDTO } | { ok: false; error: string }> {
+): Promise<{ ok: true; assessment: DevSignalAssessmentDTO } | { ok: false; error: string } | null> {
   const assessment = await prisma.devSignalAssessment.findFirst({
     where: { id, workspaceId },
     select: { id: true, candidateId: true, status: true, decision: true, promotedToCode: true },
   });
-  if (!assessment) return { ok: false, error: "Assessment not found." };
+  if (!assessment) return null;
 
   await recordAuditEvent({
     workspaceId,
@@ -599,7 +682,7 @@ export async function promoteToCode(
     actorId: args.actorId,
   });
 
-  if (assessment.promotedToCode) return { ok: false, error: "Already promoted to Code." };
+  if (assessment.promotedToCode) return { ok: false, error: "They're already on Staff." };
   if (assessment.decision === "REJECTED") return { ok: false, error: "A rejected assessment cannot be promoted." };
   if (assessment.status === "DRAFT" || assessment.status === "RUNNING") {
     return { ok: false, error: "Run the assessment before promoting." };
@@ -614,15 +697,14 @@ export async function promoteToCode(
         promotedToCodeBy: args.actorId ?? null,
         promotedToCodeAt: now,
         decision: "APPROVED_FOR_CODE",
-        decisionReason: args.reason ?? "Promoted into Code",
+        decisionReason: args.reason ?? "Promoted to Staff",
         decisionBy: args.actorId ?? null,
         decisionAt: now,
       },
     }),
-    // Flip the candidate into the Code roster.
     prisma.candidate.update({
       where: { id: assessment.candidateId },
-      data: { published: true, status: "CODECLEAR_COMPLETE" },
+      data: PROMOTED_TO_STAFF,
     }),
   ]);
 
@@ -660,6 +742,16 @@ export async function createOutcomeLink(
     select: { id: true, candidateId: true },
   });
   if (!assessment) return null;
+  const { placementId, retained, churned, tenureDays, clientRating, notes } = args;
+  if (!placementId && !notes?.trim() && retained == null && churned == null && tenureDays == null && clientRating == null) {
+    throw new DevSignalError("Add a rating, a status, a tenure, a placement or a note first.");
+  }
+  if (
+    placementId &&
+    !(await prisma.placement.findFirst({ where: { id: placementId, candidateId: assessment.candidateId }, select: { id: true } }))
+  ) {
+    throw new DevSignalError("That placement isn't theirs.");
+  }
 
   const link = await prisma.devSignalOutcomeLink.create({
     data: {
@@ -695,23 +787,25 @@ export async function createOutcomeLink(
 
 // ─── analytics ────────────────────────────────────────────────────────────
 
+/** The steps every candidate does themselves. */
+const FUNNEL_STAGES = ["coding_challenge", "video_assessment", "identity_verification"] as const;
+
 export async function getAssessmentAnalytics(workspaceId: string) {
-  const [rows, promoted, outcomeLinks, consented, stageCounts] = await Promise.all([
+  const [rows, promoted, outcomeLinks, consented, candidateStages] = await Promise.all([
     prisma.devSignalAssessment.findMany({
       where: { workspaceId },
-      select: { status: true, decision: true, finalScore: true },
+      select: { status: true, decision: true, finalScore: true, promotedToCode: true },
     }),
     prisma.devSignalAssessment.count({ where: { workspaceId, promotedToCode: true } }),
     prisma.devSignalOutcomeLink.count({ where: { workspaceId } }),
     prisma.devSignalAssessment.count({ where: { workspaceId, consent: { not: Prisma.DbNull } } }),
-    // One StageResult row per (assessment, stage) → count = assessments that reached each stage.
-    prisma.devSignalStageResult.groupBy({
-      by: ["stageId"],
-      where: { workspaceId, stageId: { in: ["coding_challenge", "video_assessment", "identity_verification"] } },
-      _count: { _all: true },
+    // One row per (assessment, stage), so the rows for a stage are the assessments that reached it.
+    prisma.devSignalStageResult.findMany({
+      where: { workspaceId, stageId: { in: [...FUNNEL_STAGES] } },
+      select: { assessmentId: true, stageId: true },
     }),
   ]);
-  const stageReached = (id: string) => stageCounts.find((s) => s.stageId === id)?._count._all ?? 0;
+  const stageReached = (id: string) => candidateStages.filter((s) => s.stageId === id).length;
 
   const byStatus: Record<string, number> = {};
   const byDecision: Record<string, number> = {};
@@ -729,9 +823,11 @@ export async function getAssessmentAnalytics(workspaceId: string) {
   // any DevSignal admin) so score views can honestly flag "provisional".
   const calibration = await getCalibrationReport(workspaceId);
 
-  // Completion funnel — where candidates drop off. "Submitted" = reached a
-  // terminal state (a human is reviewing or it's done), not still in-flight.
-  const submitted = rows.filter((r) => r.status !== "DRAFT" && r.status !== "RUNNING").length;
+  // Completion funnel: where candidates drop off. "Submitted" is every step handed in. It used
+  // to go by status, which moves on after the first step or when a reviewer runs the stages.
+  const stepsIn = new Map<string, number>();
+  for (const s of candidateStages) stepsIn.set(s.assessmentId, (stepsIn.get(s.assessmentId) ?? 0) + 1);
+  const submitted = [...stepsIn.values()].filter((n) => n === FUNNEL_STAGES.length).length;
   const funnel = [
     { key: "invited", label: "Invited", n: rows.length },
     { key: "consented", label: "Consented", n: consented },
@@ -745,6 +841,9 @@ export async function getAssessmentAnalytics(workspaceId: string) {
     total: rows.length,
     byStatus,
     byDecision,
+    awaitingDecision: rows.filter(
+      (r) => r.status === "PENDING_HUMAN" && !r.promotedToCode && (r.decision === "NONE" || r.decision === "NEEDS_MORE_INFO"),
+    ).length,
     promotedToCode: promoted,
     averageFinalScore: scoreCount > 0 ? Math.round(scoreSum / scoreCount) : null,
     outcomeLinks,

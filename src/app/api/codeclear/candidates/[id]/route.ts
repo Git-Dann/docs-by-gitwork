@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
+import { DUPLICATE_HANDLE, isDuplicateHandle, rateCardInWorkspace } from "@/server/codeclear-placements";
 import { codeClearDetailInclude, serializeCandidateDetails } from "@/server/codeclear";
 import {
   assertCan,
@@ -69,6 +70,9 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     if (!existing) {
       return apiError("Candidate not found.", 404);
+    }
+    if (body.rateCardPersonId && !(await rateCardInWorkspace(workspace.id, body.rateCardPersonId))) {
+      return apiError("Rate card entry not found in this workspace.", 404);
     }
 
     // Atomic: candidate update + (optional) rate-card sync both succeed
@@ -256,6 +260,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
     return apiOk({ candidate: serializeCandidateDetails(fresh, { canViewRates: showRates }) });
   } catch (error) {
+    if (isDuplicateHandle(error)) return apiError(DUPLICATE_HANDLE, 409);
     return fromError(error);
   }
 }

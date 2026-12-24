@@ -27,7 +27,7 @@ import { call, discoverRoutes, judge, keyOf, plan, type Outcome, type Verdict } 
 const KNOWN_FILE = join(__dirname, "known-leaks.json");
 const REPORT_FILE = join(__dirname, ".report.md");
 const UPDATE = process.env.ISOLATION_UPDATE === "1";
-const UNCOVERED_CEILING = 58;
+const UNCOVERED_CEILING = 56;
 /**
  * Writes that ended `rejected` (a 4xx other than 401/403/404) or `error`. Every write is sent a
  * real body (bodies.ts, §369), so one of these means a route refused or failed on its body before

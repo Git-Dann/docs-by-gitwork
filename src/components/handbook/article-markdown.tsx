@@ -8,7 +8,7 @@ import {
   XMarkIcon,
   ArrowRightIcon,
 } from "@heroicons/react/24/outline";
-import { renderInline } from "@/lib/markdown";
+import { renderInline as renderInlineShared, type InlineRenderOptions } from "@/lib/markdown";
 
 /**
  * Handbook article renderer — an XSS-safe, infographic-grade renderer for the editorial reading
@@ -24,7 +24,30 @@ import { renderInline } from "@/lib/markdown";
  *   ::: grid             — `### Card Title` + body lines → responsive card grid
  *   ::: pills [EYEBROW]  — `- item` lines → row of green-dot pills
  *   ::: stats            — `- Label` (or `Label :: caption`) lines → dark numbered stat band
+ *
+ * Nothing an author types is dropped: a line the grammar doesn't know (an unfinished `:::`, a
+ * directive with no closing line) is shown as text.
  */
+
+// The reader is warm paper in light AND dark mode, so its inline marks use its own palette. The
+// app's `--text-1` turns pale in dark mode, which made bold text and `code` vanish here (§488).
+const INLINE: InlineRenderOptions = {
+  linkClassName: "font-medium text-[var(--hb-blue)] underline underline-offset-2",
+  codeClassName: "rounded-[4px] bg-black/[0.06] px-1 py-0.5 font-mono text-[0.9em] text-[var(--hb-ink)]",
+  strongClassName: "font-semibold text-[var(--hb-ink)]",
+  internalLinksInPlace: true,
+};
+/** The same, on the reader's navy panels. */
+const INLINE_ON_DARK: InlineRenderOptions = {
+  ...INLINE,
+  linkClassName: "font-medium text-white underline underline-offset-2",
+  codeClassName: "rounded-[4px] bg-white/10 px-1 py-0.5 font-mono text-[0.9em] text-white",
+  strongClassName: "font-semibold text-white",
+};
+
+function renderInline(text: string, key: string, options: InlineRenderOptions = INLINE): ReactNode[] {
+  return renderInlineShared(text, key, options);
+}
 
 type Admonition = "NOTE" | "TIP" | "WARNING" | "IMPORTANT";
 
@@ -36,7 +59,7 @@ type Block =
   | { kind: "admonition"; type: Admonition; lines: string[] }
   | { kind: "quote"; lines: string[] }
   | { kind: "ul"; items: string[] }
-  | { kind: "ol"; items: string[] }
+  | { kind: "ol"; items: string[]; start: number }
   | { kind: "table"; header: string[]; rows: string[][] }
   | { kind: "hr" }
   | { kind: "p"; lines: string[] }
@@ -55,10 +78,17 @@ function splitRow(line: string): string[] {
 function isTableSeparator(line: string): boolean {
   return /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)+\|?\s*$/.test(line);
 }
+/** A directive's items: one per `- ` line. A line without a bullet carries on the item above it. */
 function bullets(lines: string[]): string[] {
-  return lines
-    .filter((l) => /^\s*(?:[-*]|\d+\.)\s+/.test(l))
-    .map((l) => l.replace(/^\s*(?:[-*]|\d+\.)\s+/, "").trim());
+  const items: string[] = [];
+  for (const l of lines) {
+    if (l.trim() === "") continue;
+    const m = /^\s*(?:[-*]|\d+\.)\s+(.*)$/.exec(l);
+    if (m) items.push(m[1].trim());
+    else if (items.length) items[items.length - 1] += ` ${l.trim()}`;
+    else items.push(l.trim());
+  }
+  return items;
 }
 function toRoman(n: number): string {
   const map: [number, string][] = [
@@ -83,12 +113,30 @@ function parseGridCards(lines: string[]): Card[] {
       cards.push(cur);
     } else if (cur) {
       cur.body.push(l);
+    } else if (l.trim() !== "") {
+      cur = { title: "", body: [l] }; // text before the first title gets a card of its own
+      cards.push(cur);
     }
   }
   return cards;
 }
 
-function parseBlocks(src: string): Block[] {
+/** ``` with an optional language. A line with backticks further along is inline code instead. */
+const FENCE_RE = /^```([^`]*)$/;
+
+/** Whether this line starts something other than a paragraph, so a paragraph above it ends here. */
+function startsBlock(lines: string[], i: number): boolean {
+  const l = lines[i];
+  const t = l.trim();
+  return (
+    t === "" || FENCE_RE.test(t) || /^:::/.test(t) || /^(#{1,6})\s+/.test(t) ||
+    /^\s*[-*]\s+/.test(l) || /^\s*\d+\.\s+/.test(l) || /^\s*>\s?/.test(l) ||
+    /^(-{3,}|\*{3,}|_{3,})$/.test(t) ||
+    (l.includes("|") && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
+  );
+}
+
+export function parseBlocks(src: string): Block[] {
   const lines = src.replace(/\r\n/g, "\n").split("\n");
   const blocks: Block[] = [];
   let i = 0;
@@ -97,9 +145,10 @@ function parseBlocks(src: string): Block[] {
     const line = lines[i];
     if (line.trim() === "") { i += 1; continue; }
 
-    // Directive block.
+    // Directive block. Without its closing `:::` it isn't one yet: turning everything below it
+    // into its items would scramble the preview while the author is still typing.
     const dir = DIRECTIVE_OPEN_RE.exec(line.trim());
-    if (dir) {
+    if (dir && lines.slice(i + 1).some((l) => l.trim() === ":::")) {
       const name = dir[1].toLowerCase();
       const heading = (dir[2] ?? "").trim();
       const inner: string[] = [];
@@ -115,9 +164,9 @@ function parseBlocks(src: string): Block[] {
     }
 
     // Fenced code.
-    const fence = /^```(\w*)\s*$/.exec(line.trim());
+    const fence = FENCE_RE.exec(line.trim());
     if (fence) {
-      const lang = fence[1] ?? "";
+      const lang = fence[1].trim().split(/\s+/)[0];
       const code: string[] = [];
       i += 1;
       while (i < lines.length && !/^```\s*$/.test(lines[i].trim())) { code.push(lines[i]); i += 1; }
@@ -163,23 +212,18 @@ function parseBlocks(src: string): Block[] {
     }
     if (/^\s*\d+\.\s+/.test(line)) {
       const items: string[] = [];
+      const start = parseInt(line.trim(), 10);
       while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) { items.push(lines[i].replace(/^\s*\d+\.\s+/, "")); i += 1; }
-      blocks.push({ kind: "ol", items });
+      blocks.push({ kind: "ol", items, start });
       continue;
     }
 
-    const para: string[] = [];
-    while (i < lines.length) {
-      const l = lines[i];
-      if (
-        l.trim() === "" || /^```/.test(l.trim()) || /^:::/.test(l.trim()) ||
-        /^(#{1,6})\s+/.test(l.trim()) || /^\s*[-*]\s+/.test(l) || /^\s*\d+\.\s+/.test(l) ||
-        /^\s*>\s?/.test(l) || /^(-{3,}|\*{3,}|_{3,})$/.test(l.trim())
-      ) break;
-      para.push(l);
-      i += 1;
-    }
-    if (para.length) blocks.push({ kind: "p", lines: para });
+    // A paragraph, and the catch-all. It ALWAYS takes the current line, whatever it looks like: a
+    // line no branch above wanted used to be left where it was, and the loop never ended (§488).
+    const para: string[] = [line];
+    i += 1;
+    while (i < lines.length && !startsBlock(lines, i)) { para.push(lines[i]); i += 1; }
+    blocks.push({ kind: "p", lines: para });
   }
 
   return blocks;
@@ -187,11 +231,12 @@ function parseBlocks(src: string): Block[] {
 
 // ── Rendering ──────────────────────────────────────────────────────────────────
 
-const ADMONITION_STYLE: Record<Admonition, { label: string; icon: typeof InformationCircleIcon; bar: string; icon_c: string }> = {
-  NOTE: { label: "Note", icon: InformationCircleIcon, bar: "var(--hb-blue)", icon_c: "var(--hb-blue)" },
-  TIP: { label: "Tip", icon: LightBulbIcon, bar: "var(--hb-green)", icon_c: "var(--hb-green)" },
-  WARNING: { label: "Watch out", icon: ExclamationTriangleIcon, bar: "#d97706", icon_c: "#d97706" },
-  IMPORTANT: { label: "Important", icon: FireIcon, bar: "var(--hb-red)", icon_c: "var(--hb-red)" },
+// `color` is the label's text as well as the stroke, so each clears 4.5:1 on the warm panel.
+const ADMONITION_STYLE: Record<Admonition, { label: string; icon: typeof InformationCircleIcon; color: string }> = {
+  NOTE: { label: "Note", icon: InformationCircleIcon, color: "var(--hb-blue)" },
+  TIP: { label: "Tip", icon: LightBulbIcon, color: "#166534" },
+  WARNING: { label: "Watch out", icon: ExclamationTriangleIcon, color: "#92400e" },
+  IMPORTANT: { label: "Important", icon: FireIcon, color: "#b91c1c" },
 };
 
 function inlineLines(lines: string[], key: string): ReactNode[] {
@@ -200,27 +245,27 @@ function inlineLines(lines: string[], key: string): ReactNode[] {
   );
 }
 
-function renderCardBody(lines: string[], key: string): ReactNode {
-  const bl = parseBlocks(lines.join("\n"));
+/** Blocks inside a card or a callout: paragraphs at that box's size, everything else as usual. */
+function renderNested(lines: string[], key: string, opts: { paragraph: string; ticks?: boolean }): ReactNode {
   return (
     <div className="space-y-2">
-      {bl.map((b, i) => {
-        if (b.kind === "ul")
+      {parseBlocks(lines.join("\n")).map((b, i) => {
+        if (b.kind === "p")
+          return <p key={i} className={opts.paragraph}>{inlineLines(b.lines, `${key}-p${i}`)}</p>;
+        if (b.kind === "ul" && opts.ticks)
           return (
             <ul key={i} className="space-y-1.5">
               {b.items.map((it, j) => (
                 <li key={j} className="flex gap-2 text-[14px] leading-6 text-[var(--hb-body)]">
-                  <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--hb-green)]" />
-                  <span>{renderInline(it, `${key}-c${i}-${j}`)}</span>
+                  <CheckIcon className="mt-1 h-4 w-4 shrink-0 text-[var(--hb-green)]" />
+                  <span className="min-w-0">{renderInline(it, `${key}-c${i}-${j}`)}</span>
                 </li>
               ))}
             </ul>
           );
-        return (
-          <p key={i} className="text-[14px] leading-6 text-[var(--hb-body)]">
-            {inlineLines(b.kind === "p" ? b.lines : [b.kind === "heading" ? b.text : ""], `${key}-p${i}`)}
-          </p>
-        );
+        // A numbered section title belongs to the article, not to a box inside it.
+        const block = b.kind === "heading" ? { ...b, level: Math.max(b.level, 3) } : b;
+        return <div key={i}>{renderBlock(block, i, { n: 0 }, -1, `${key}-n${i}`)}</div>;
       })}
     </div>
   );
@@ -231,7 +276,7 @@ function ChecklistCard({ block, k }: { block: Extract<Block, { kind: "checklist"
   const Icon = dark ? XMarkIcon : CheckIcon;
   return (
     <div
-      className="rounded-[14px] border p-5"
+      className="rounded-[10px] border p-5"
       style={
         dark
           ? { background: "var(--hb-navy)", borderColor: "var(--hb-navy)" }
@@ -246,8 +291,8 @@ function ChecklistCard({ block, k }: { block: Extract<Block, { kind: "checklist"
       <ul className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
         {block.items.map((it, j) => (
           <li key={j} className="flex items-start gap-2 text-[14px] leading-6" style={{ color: dark ? "var(--hb-on-dark)" : "var(--hb-body)" }}>
-            <Icon className="mt-0.5 h-4 w-4 shrink-0" style={{ color: dark ? "var(--hb-red)" : "var(--hb-green)" }} />
-            <span>{renderInline(it, `${k}-${j}`)}</span>
+            <Icon className="mt-1 h-4 w-4 shrink-0" style={{ color: dark ? "#f87171" : "var(--hb-green)" }} />
+            <span className="min-w-0">{renderInline(it, `${k}-${j}`, dark ? INLINE_ON_DARK : INLINE)}</span>
           </li>
         ))}
       </ul>
@@ -255,8 +300,13 @@ function ChecklistCard({ block, k }: { block: Extract<Block, { kind: "checklist"
   );
 }
 
-function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstParagraphIdx: number): ReactNode {
-  const key = `hb-${idx}`;
+function renderBlock(
+  block: Block,
+  idx: number,
+  romanRef: { n: number },
+  firstParagraphIdx: number,
+  key = `hb-${idx}`,
+): ReactNode {
   switch (block.kind) {
     case "heading": {
       const text = renderInline(block.text, `${key}-h`);
@@ -264,9 +314,9 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
         romanRef.n += 1;
         const num = toRoman(romanRef.n);
         return (
-          <h2 key={key} className="mt-12 flex items-baseline gap-3 first:mt-0">
+          <h2 key={key} className={idx === 0 ? "flex items-baseline gap-3" : "mt-12 flex items-baseline gap-3"}>
             <span className="hb-serif shrink-0 text-[22px] italic leading-none text-[var(--hb-blue)]">{num}.</span>
-            <span className="hb-serif text-[28px] leading-tight tracking-[-0.01em] text-[var(--hb-ink)]">{text}</span>
+            <span className="hb-serif min-w-0 text-[24px] leading-tight sm:text-[28px] tracking-[-0.01em] text-[var(--hb-ink)]">{text}</span>
           </h2>
         );
       }
@@ -280,7 +330,7 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
     }
     case "code":
       return (
-        <div key={key} className="overflow-x-auto rounded-[12px] border border-[var(--hb-border)]" style={{ background: "#0f172a" }}>
+        <div key={key} className="overflow-hidden rounded-[10px] border border-[var(--hb-border)]" style={{ background: "#0f172a" }}>
           {block.lang ? (
             <div className="flex items-center gap-2 border-b border-white/10 px-4 py-2">
               <span className="h-1.5 w-1.5 rounded-full" style={{ background: "#5b8def" }} />
@@ -296,14 +346,16 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
       const s = ADMONITION_STYLE[block.type];
       const Icon = s.icon;
       return (
-        <div key={key} className="rounded-[12px] border border-[var(--hb-border)] bg-[var(--hb-card)] p-0.5">
-          <div className="rounded-[10px] px-4 py-3.5" style={{ borderLeft: `3px solid ${s.bar}`, background: "var(--hb-panel)" }}>
-            <div className="hb-mono mb-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: s.bar }}>
-              <Icon className="h-4 w-4" style={{ color: s.icon_c }} />
-              {s.label}
-            </div>
-            <p className="text-[15px] leading-7 text-[var(--hb-body)]">{inlineLines(block.lines, `${key}-a`)}</p>
+        <div
+          key={key}
+          className="rounded-[10px] rounded-l-none border border-l-[3px] border-[var(--hb-border)] bg-[var(--hb-panel)] px-4 py-3.5"
+          style={{ borderLeftColor: s.color }}
+        >
+          <div className="hb-mono mb-1 flex items-center gap-2 text-[10px] font-semibold uppercase tracking-[0.14em]" style={{ color: s.color }}>
+            <Icon className="h-4 w-4" />
+            {s.label}
           </div>
+          {renderNested(block.lines, `${key}-a`, { paragraph: "text-[15px] leading-7 text-[var(--hb-body)]" })}
         </div>
       );
     }
@@ -319,7 +371,7 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
           {block.items.map((l, i) => (
             <li key={i} className="flex gap-2.5">
               <span className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-[var(--hb-blue)]" />
-              <span>{renderInline(l, `${key}-li${i}`)}</span>
+              <span className="min-w-0">{renderInline(l, `${key}-li${i}`)}</span>
             </li>
           ))}
         </ul>
@@ -329,15 +381,15 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
         <ol key={key} className="space-y-2 text-[16px] leading-7 text-[var(--hb-body)]">
           {block.items.map((l, i) => (
             <li key={i} className="flex gap-3">
-              <span className="hb-mono mt-0.5 shrink-0 text-[12px] font-semibold text-[var(--hb-blue)]">{String(i + 1).padStart(2, "0")}</span>
-              <span>{renderInline(l, `${key}-li${i}`)}</span>
+              <span className="hb-mono mt-0.5 shrink-0 text-[12px] font-semibold text-[var(--hb-blue)]">{String(block.start + i).padStart(2, "0")}</span>
+              <span className="min-w-0">{renderInline(l, `${key}-li${i}`)}</span>
             </li>
           ))}
         </ol>
       );
     case "table":
       return (
-        <div key={key} className="overflow-x-auto rounded-[12px] border border-[var(--hb-border)]">
+        <div key={key} className="overflow-x-auto rounded-[10px] border border-[var(--hb-border)]">
           <table className="w-full border-collapse text-left text-sm">
             <thead>
               <tr style={{ background: "var(--hb-panel)" }} className="border-b border-[var(--hb-border)]">
@@ -364,11 +416,11 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
       return <hr key={key} className="border-t border-[var(--hb-border)]" />;
     case "steps":
       return (
-        <div key={key} className="rounded-[16px] border border-[var(--hb-border)] p-5" style={{ background: "var(--hb-panel)" }}>
+        <div key={key} className="rounded-[10px] border border-[var(--hb-border)] p-5" style={{ background: "var(--hb-panel)" }}>
           <div className="flex flex-wrap items-center gap-2">
             {block.items.map((it, i) => (
               <span key={i} className="flex items-center gap-2">
-                <span className="inline-flex items-center gap-2 rounded-full border border-[var(--hb-border)] bg-[var(--hb-card)] px-3.5 py-1.5">
+                <span className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--hb-border)] bg-[var(--hb-card)] px-3.5 py-1.5">
                   <span className="hb-mono text-[10px] font-semibold text-[var(--hb-blue)]">{String(i + 1).padStart(2, "0")}</span>
                   <span className="text-[13px] font-medium text-[var(--hb-ink)]">{renderInline(it, `${key}-s${i}`)}</span>
                 </span>
@@ -384,9 +436,11 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
       return (
         <div key={key} className="grid gap-4 sm:grid-cols-2">
           {block.cards.map((c, i) => (
-            <div key={i} className="rounded-[14px] border border-[var(--hb-border)] bg-[var(--hb-card)] p-5">
-              <h3 className="hb-serif text-[19px] leading-tight text-[var(--hb-ink)]">{renderInline(c.title, `${key}-ct${i}`)}</h3>
-              <div className="mt-2">{renderCardBody(c.body, `${key}-cb${i}`)}</div>
+            <div key={i} className="rounded-[10px] border border-[var(--hb-border)] bg-[var(--hb-card)] p-5">
+              {c.title ? (
+                <h3 className="hb-serif mb-2 text-[19px] leading-tight text-[var(--hb-ink)]">{renderInline(c.title, `${key}-ct${i}`)}</h3>
+              ) : null}
+              {renderNested(c.body, `${key}-cb${i}`, { paragraph: "text-[14px] leading-6 text-[var(--hb-body)]", ticks: true })}
             </div>
           ))}
         </div>
@@ -397,7 +451,7 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
           {block.eyebrow ? <div className="hb-mono mb-2.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--hb-muted)]">{block.eyebrow}</div> : null}
           <div className="flex flex-wrap gap-2">
             {block.items.map((it, i) => (
-              <span key={i} className="inline-flex items-center gap-2 rounded-full border border-[var(--hb-border)] bg-[var(--hb-card)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--hb-ink)]">
+              <span key={i} className="inline-flex items-center gap-2 rounded-[6px] border border-[var(--hb-border)] bg-[var(--hb-card)] px-3.5 py-1.5 text-[13px] font-medium text-[var(--hb-ink)]">
                 <span className="h-1.5 w-1.5 rounded-full bg-[var(--hb-green)]" />
                 {renderInline(it, `${key}-pl${i}`)}
               </span>
@@ -407,14 +461,15 @@ function renderBlock(block: Block, idx: number, romanRef: { n: number }, firstPa
       );
     case "stats":
       return (
-        <div key={key} className="grid grid-cols-2 overflow-hidden rounded-[16px] sm:grid-cols-3" style={{ background: "var(--hb-navy)" }}>
+        <div key={key} className="grid grid-cols-2 overflow-hidden rounded-[10px] sm:grid-cols-3" style={{ background: "var(--hb-navy)" }}>
           {block.items.map((it, i) => {
-            const [label, caption] = it.split("::").map((s) => s.trim());
+            const [label, ...rest] = it.split("::").map((s) => s.trim());
+            const caption = rest.join(" :: ");
             return (
               <div key={i} className="border-b border-r border-white/10 p-5">
                 <div className="hb-serif text-[26px] leading-none" style={{ color: "#5b8def" }}>{String(i + 1).padStart(2, "0")}</div>
-                <div className="hb-serif mt-2 text-[17px] leading-snug" style={{ color: "var(--hb-on-dark)" }}>{label}</div>
-                {caption ? <div className="mt-1 text-[12px]" style={{ color: "var(--hb-on-dark-muted)" }}>{caption}</div> : null}
+                <div className="hb-serif mt-2 text-[17px] leading-snug" style={{ color: "var(--hb-on-dark)" }}>{renderInline(label, `${key}-sl${i}`, INLINE_ON_DARK)}</div>
+                {caption ? <div className="mt-1 text-[12px]" style={{ color: "var(--hb-on-dark-muted)" }}>{renderInline(caption, `${key}-sc${i}`, INLINE_ON_DARK)}</div> : null}
               </div>
             );
           })}

@@ -29,9 +29,11 @@ export async function POST(request: NextRequest) {
       message: "Too many attempts — please wait a minute.",
     });
     const { password } = unlockSchema.parse(await request.json());
+    const cookie = accessCookieValue();
+    if (!cookie) return apiError("Applications aren't open at the moment. Please ask your Gitwork contact.", 503);
     if (!isPasswordCorrect(password)) return apiError("Incorrect access password.", 401);
     const jar = await cookies();
-    jar.set(APPLY_COOKIE, accessCookieValue(), {
+    jar.set(APPLY_COOKIE, cookie, {
       httpOnly: true,
       sameSite: "lax",
       secure: process.env.NODE_ENV === "production",

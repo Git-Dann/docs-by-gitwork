@@ -116,4 +116,21 @@ describe("mergedFields", () => {
     expect(mergedFields({ ...keep, archivedAt: new Date() }, drop)).toMatchObject({ archivedAt: null, archivedById: null });
     expect(mergedFields({ ...keep, archivedAt: new Date() }, { ...drop, archivedAt: new Date() }).archivedAt).toBeUndefined();
   });
+
+  it("keeps a public profile that only the dropped record had", () => {
+    const f = mergedFields(
+      { ...keep, profilePublic: false, profileSlug: null, profileSummary: null, profileLinks: [] },
+      { ...drop, profilePublic: true, profileSlug: "hassaan", profileSummary: "Builds apps", profileLinks: [{ label: "Site", url: "https://x.co" }] },
+    );
+    expect(f).toMatchObject({ profilePublic: true, profileSlug: "hassaan", profileSummary: "Builds apps" });
+    expect(f.profileLinks).toHaveLength(1);
+  });
+
+  it("a live page keeps its own address, and a merge never publishes one nobody had live", () => {
+    const live = mergedFields({ ...keep, profilePublic: true, profileSlug: "h" }, { ...drop, profilePublic: true, profileSlug: "hassaan" });
+    expect(live).not.toHaveProperty("profileSlug");
+    const neither = mergedFields({ ...keep, profilePublic: false, profileSlug: null }, { ...drop, profilePublic: false, profileSlug: "hassaan" });
+    expect(neither.profileSlug).toBe("hassaan");
+    expect(neither).not.toHaveProperty("profilePublic");
+  });
 });

@@ -22,8 +22,11 @@ describe("challenge catalog", () => {
 describe("summarizeTelemetry", () => {
   it("aggregates events + computes paste ratio", () => {
     const events: TelemetryEvent[] = [
+      // What one letter sends: the key, and the change it made. One character, not two.
       { t: 500, type: "keystroke", size: 1 },
+      { t: 501, type: "edit", size: 1 },
       { t: 600, type: "keystroke", size: 1 },
+      { t: 601, type: "edit", size: 1 },
       { t: 700, type: "paste", size: 8 },
       { t: 900, type: "run" },
       { t: 1000, type: "blur" },
@@ -48,7 +51,7 @@ describe("summarizeTelemetry", () => {
 
 describe("evaluateChallenge", () => {
   const telemetry = summarizeTelemetry([
-    { t: 100, type: "keystroke", size: 50 },
+    { t: 100, type: "edit", size: 50 },
     { t: 200, type: "run" },
     { t: 300, type: "run" },
   ]);

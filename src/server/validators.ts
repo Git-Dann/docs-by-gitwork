@@ -4,6 +4,7 @@ import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
 import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
 import { SuiteItemsSchema } from "@/lib/press-billing";
 import { z } from "zod";
+import { HANDBOOK_LIMITS } from "@/lib/handbook";
 import { COLLECT_LIMITS } from "@/lib/integrations/collect";
 import { LINKED_PROVIDERS } from "@/lib/integrations/providers";
 import { RELEASE_LIMITS, safeReleaseDocUrl } from "@/lib/tasks/releases";
@@ -647,6 +648,13 @@ const placementRepoScopeFields = {
     .transform((value) => (value === "" || value === undefined ? undefined : value)),
 };
 
+/** End dates are days ("2026-12-24" is stored as that midnight), so the day they start is fine. */
+export function endsBeforeStart(start: Date | null | undefined, end: Date | null | undefined): boolean {
+  if (!start || !end) return false;
+  return end.toISOString().slice(0, 10) < start.toISOString().slice(0, 10);
+}
+const placementDates = { message: "The end date is before the start.", path: ["endDate"] };
+
 export const placementCreateSchema = z.object({
   clientId: z.string().cuid().optional(),
   clientName: requiredTrimmedString,
@@ -657,7 +665,7 @@ export const placementCreateSchema = z.object({
   allocationPercent: z.coerce.number().int().min(1).max(100).optional(),
   notes: optionalTrimmedString,
   ...placementRepoScopeFields,
-});
+}).refine((value) => !endsBeforeStart(value.startDate, value.endDate), placementDates);
 
 // Update an existing placement. Superset of fields — iOS "schedule off"
 // just sends { endDate }, the web edit form sends the full set. All fields
@@ -1818,9 +1826,9 @@ export const foremanFindingActionSchema = z.object({
 export const handbookStatusSchema = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
 
 export const handbookCreateSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(160),
-  summary: z.string().max(400).nullish(),
-  category: z.string().trim().max(60).nullish(),
+  title: z.string().trim().min(1, "Title is required").max(HANDBOOK_LIMITS.title),
+  summary: z.string().max(HANDBOOK_LIMITS.summary).nullish(),
+  category: z.string().trim().max(HANDBOOK_LIMITS.category).nullish(),
   content: z.string().max(200000).nullish(),
   tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   keywords: z.array(z.string().trim().min(1).max(60)).max(60).optional(),
@@ -1828,9 +1836,9 @@ export const handbookCreateSchema = z.object({
 });
 
 export const handbookUpdateSchema = z.object({
-  title: z.string().trim().min(1).max(160).optional(),
-  summary: z.string().max(400).nullish(),
-  category: z.string().trim().max(60).nullish(),
+  title: z.string().trim().min(1).max(HANDBOOK_LIMITS.title).optional(),
+  summary: z.string().max(HANDBOOK_LIMITS.summary).nullish(),
+  category: z.string().trim().max(HANDBOOK_LIMITS.category).nullish(),
   content: z.string().max(200000).nullish(),
   tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   keywords: z.array(z.string().trim().min(1).max(60)).max(60).optional(),
@@ -1963,8 +1971,8 @@ export const broadcastCreateSchema = z.object({
 // ─── DevSignal (developer vetting engine) ────────────────────────────────────
 
 const devSignalNewCandidateSchema = z.object({
-  name: z.string().min(1),
-  githubHandle: z.string().min(1),
+  name: requiredTrimmedString,
+  githubHandle: githubHandleSchema,
   email: z.string().email().optional(),
   primaryStack: z.string().min(1).optional(),
 });
@@ -2069,6 +2077,12 @@ export const devSignalInterviewSchema = z.object({
     .max(20),
   verdict: z.enum(["PASS", "WARN", "FAIL", "NEEDS_SECOND_REVIEW"]),
   notes: z.string().max(4000).optional(),
+});
+
+export const devSignalIdentitySchema = z.object({
+  confirmed: z.boolean(),
+  /** How they checked, in their own words. Kept with the result, so it's never optional. */
+  how: z.string().trim().min(3, "Say how you checked.").max(500),
 });
 
 export const vetVideoSubmitSchema = z

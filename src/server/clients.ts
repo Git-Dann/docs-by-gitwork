@@ -5,6 +5,7 @@ import { normalisePlatformLinks } from "@/lib/platform-links";
 import { Prisma } from "@prisma/client";
 import { getClientLookupKey, normalizeClientName, slugifyClientName } from "@/lib/clients";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { encryptNullable, decryptNullable } from "@/lib/encryption";
 import type {
   ClientBankReveal,
@@ -1307,7 +1308,7 @@ export async function deleteClientRecord(workspaceId: string, slug: string): Pro
     // and restricted members stop reaching it. Restoring it does not bring either back.
     await Promise.all([
       prisma.placement.updateMany({
-        where: { clientId: existing.id, endDate: null },
+        where: { clientId: existing.id, ...currentPlacementWhere() },
         data: { endDate: new Date() },
       }),
       prisma.clientAssignment.deleteMany({ where: { clientId: existing.id } }),
@@ -2383,7 +2384,7 @@ export async function setClientStatus(
   ) {
     const [{ count: placementsClosed }, { count: assignmentsRemoved }] = await Promise.all([
       prisma.placement.updateMany({
-        where: { clientId: persisted.id, endDate: null },
+        where: { clientId: persisted.id, ...currentPlacementWhere() },
         data: { endDate: new Date() },
       }),
       prisma.clientAssignment.deleteMany({ where: { clientId: persisted.id } }),

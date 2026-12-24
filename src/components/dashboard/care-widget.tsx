@@ -5,7 +5,7 @@ import { LifebuoyIcon } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
 import { useSupportClients, useClientQueueSummaries } from "@/hooks/use-support";
 import { formatAge, isLongWait } from "@/components/care/care-constants";
-import type { WidgetSize } from "@/components/app-overview";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 import { SkeletonRows } from "@/components/ui/motion/skeleton";
 import { TileHeader } from "@/components/dashboard/tile-header";
 import { partitionCareClients } from "@/lib/care-mode";
@@ -29,7 +29,7 @@ import { partitionCareClients } from "@/lib/care-mode";
  * renders the `widget-header` strip and body only — adding `widget-card` here would double the
  * border.
  */
-export default function CareWidget({ index }: { size: WidgetSize; index: number }) {
+export default function CareWidget({ index }: { index: number }) {
   const clientsQ = useSupportClients();
   const summariesQ = useClientQueueSummaries();
 
@@ -38,6 +38,15 @@ export default function CareWidget({ index }: { size: WidgetSize; index: number 
       <div className="flex h-full flex-col">
         <TileHeader index={index} label="CARE" href="/app/care" />
         <SkeletonRows count={3} className="p-4" />
+      </div>
+    );
+  }
+
+  if (!clientsQ.data || (summariesQ.isError && !summariesQ.data)) {
+    return (
+      <div className="flex h-full flex-col">
+        <TileHeader index={index} label="CARE" href="/app/care" />
+        <LoadFailed what="Care" />
       </div>
     );
   }

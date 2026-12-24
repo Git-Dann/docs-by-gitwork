@@ -17,6 +17,7 @@ import { CurrentClientPicker } from "@/components/codeclear/current-client-picke
 import { AvailabilityBadge, CandidateNotes, EditDevModal, ExternalLinks } from "@/components/codeclear/candidate-parts";
 import { HeaderAction } from "@/components/staff/profile-parts";
 import { useBulkUpdateCodeClearCandidates, useCodeClearCandidate } from "@/hooks/use-codeclear";
+import { useToast } from "@/components/ui/toast";
 import { useClientList } from "@/hooks/use-proposals";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatMoney, useUsdToGbpRate } from "@/hooks/use-fx";
@@ -37,6 +38,7 @@ export function DeveloperCard({ recordId, number }: { recordId: string; number: 
   const query = useCodeClearCandidate(recordId);
   const clients = useClientList();
   const bulk = useBulkUpdateCodeClearCandidates();
+  const toast = useToast();
   const { canViewRates, canManageCode, isAdminOrAbove } = usePermissions();
   const fx = useUsdToGbpRate();
   const fxRate = canViewRates ? fx.data?.rate ?? null : null;
@@ -101,7 +103,10 @@ export function DeveloperCard({ recordId, number }: { recordId: string; number: 
                   className="shrink-0 text-[12px] text-[var(--brand-600)] hover:underline disabled:opacity-50"
                   disabled={bulk.isPending}
                   onClick={() =>
-                    bulk.mutate({ action: "SET_DEV_GROUP", ids: [c.id], devGroup: c.devGroup === "PRO_BONO" ? "BENCH" : "PRO_BONO" })
+                    bulk.mutate(
+                      { action: "SET_DEV_GROUP", ids: [c.id], devGroup: c.devGroup === "PRO_BONO" ? "BENCH" : "PRO_BONO" },
+                      { onError: (e) => toast.error("Couldn't move them", e instanceof Error ? e.message : undefined) },
+                    )
                   }
                 >
                   Move to {c.devGroup === "PRO_BONO" ? "Bench" : "Off Bench"}
@@ -149,7 +154,13 @@ export function DeveloperNotesCard({ recordId, number }: { recordId: string; num
   const c = query.data?.candidate ?? null;
   return (
     <WidgetCard number={number} name="Notes" status={c ? (c.notes.length ? String(c.notes.length) : "Empty") : undefined} statusTone="muted">
-      {c ? <CandidateNotes candidate={c} /> : <p className="text-[13px] text-[var(--text-3)]">Loading…</p>}
+      {c ? (
+        <CandidateNotes candidate={c} />
+      ) : query.isError ? (
+        <p role="alert" className="text-[13px] text-[var(--danger-500)]">Couldn&rsquo;t load their notes. Refresh to try again.</p>
+      ) : (
+        <p className="text-[13px] text-[var(--text-3)]">Loading…</p>
+      )}
     </WidgetCard>
   );
 }

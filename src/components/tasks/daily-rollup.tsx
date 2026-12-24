@@ -4,6 +4,7 @@ import { groupForReport } from "@/lib/standup-report";
 import { useState } from "react";
 import {
   CheckCircleIcon,
+  ExclamationTriangleIcon,
   MegaphoneIcon,
   PaperAirplaneIcon,
   SunIcon,
@@ -23,6 +24,7 @@ import {
 } from "@/hooks/use-tasks";
 
 import { TaskAvatar } from "@/components/tasks/task-avatar";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 
 export function DailyRollup({
@@ -44,8 +46,8 @@ export function DailyRollup({
   const { data, isPending, isFetching, refetch } = useRollupRoster(enabled);
   const publish = usePublishRollup();
   const pushPm = usePushPmUpdates();
-  const [result, setResult] = useState<string | null>(null);
-  const [pmResult, setPmResult] = useState<string | null>(null);
+  const [result, setResult] = useState<Outcome | null>(null);
+  const [pmResult, setPmResult] = useState<Outcome | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   // Review-before-send: opening the modal fetches the compiled preview for the
   // chosen phase (AM = in-progress, PM = done-today).
@@ -66,14 +68,17 @@ export function DailyRollup({
     try {
       const r = await publish.mutateAsync(override);
       setResult(
-        r.channel && !r.posted
-          ? "Slack didn't take the roll-up. Check Foundry is in that channel, then try again."
-          : r.channel
-          ? `Published ${r.taskCount} task${r.taskCount === 1 ? "" : "s"} across ${r.clientCount} client${r.clientCount === 1 ? "" : "s"}.`
-          : "Saved, but no roll-up Slack channel is configured.",
+        !r.channel
+          ? { ok: false, text: "Saved, but no roll-up Slack channel is configured." }
+          : !r.posted
+            ? { ok: false, text: "Slack didn't take the roll-up. Check Foundry is in that channel, then try again." }
+            : {
+                ok: true,
+                text: `Published ${r.taskCount} task${r.taskCount === 1 ? "" : "s"} across ${r.clientCount} client${r.clientCount === 1 ? "" : "s"}.`,
+              },
       );
     } catch (e) {
-      setResult(e instanceof Error ? e.message : "Publish failed");
+      setResult({ ok: false, text: e instanceof Error ? e.message : "Publish failed" });
     }
   }
 
@@ -82,25 +87,27 @@ export function DailyRollup({
     try {
       const r = await pushPm.mutateAsync(phase);
       const phaseWord = phase === "AM" ? "morning" : "end-of-day";
+      // Anything short of posted keeps the dialog open with the reason in it: it used to land on
+      // the card behind, so the button looked like it had done nothing.
       if (!r.configured) {
-        setPmResult(
-          "No #updates channel set — pick one in Settings → Integrations (Daily PM updates).",
-        );
-      } else if (r.devCount === 0) {
-        setPmResult(
-          `No developers have posted a ${phaseWord} update yet today.`,
-        );
-      } else if (!r.posted) {
-        setPmResult("Slack didn't take the update. Check Foundry is in that channel, then try again.");
+        setPmResult({ ok: false, text: "No #updates channel set. Pick one in Settings → Integrations (Daily PM updates)." });
         return;
-      } else {
-        setPmResult(
-          `Pushed ${r.devCount} ${phaseWord} update${r.devCount === 1 ? "" : "s"} (${r.taskCount} task${r.taskCount === 1 ? "" : "s"}) to #updates.`,
-        );
       }
+      if (r.devCount === 0) {
+        setPmResult({ ok: false, text: `No developers have posted a ${phaseWord} update yet today.` });
+        return;
+      }
+      if (!r.posted) {
+        setPmResult({ ok: false, text: "Slack didn't take the update. Check Foundry is in that channel, then try again." });
+        return;
+      }
+      setPmResult({
+        ok: true,
+        text: `Pushed ${r.devCount} ${phaseWord} update${r.devCount === 1 ? "" : "s"} (${r.taskCount} task${r.taskCount === 1 ? "" : "s"}) to #updates.`,
+      });
       setReviewing(false);
     } catch (e) {
-      setPmResult(e instanceof Error ? e.message : "Push failed");
+      setPmResult({ ok: false, text: e instanceof Error ? e.message : "Push failed" });
     }
   }
 
@@ -146,9 +153,11 @@ export function DailyRollup({
       <div className="widget-body space-y-3">
         {isPending ? (
           <Skeleton className="h-32 rounded-[8px]" />
+        ) : !data ? (
+          <LoadFailed what="the team's standups" onRetry={() => void refetch()} retrying={isFetching} />
         ) : total === 0 ? (
           <p className="py-6 text-center text-xs text-[var(--text-4)]">
-            No developers on the roster yet — run the team seed to populate it.
+            No developers yet. Mark someone as a developer in Staff and they&apos;ll show here.
           </p>
         ) : (
           <>
@@ -232,12 +241,7 @@ export function DailyRollup({
                     </Button>
                   ) : null}
                 </div>
-                {result ? (
-                  <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--text-2)]">
-                    <CheckCircleIcon className="h-4 w-4 text-emerald-600" />
-                    {result}
-                  </span>
-                ) : null}
+                {result ? <OutcomeLine outcome={result} className="mt-2" /> : null}
               </div>
             ) : null}
 
@@ -278,12 +282,7 @@ export function DailyRollup({
                   </Button>
                 </div>
               </div>
-              {pmResult ? (
-                <span className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-[var(--text-2)]">
-                  <CheckCircleIcon className="h-4 w-4 text-emerald-600" />
-                  {pmResult}
-                </span>
-              ) : null}
+              {pmResult?.ok ? <OutcomeLine outcome={pmResult} className="mt-2" /> : null}
             </div>
           </>
         )}
@@ -427,6 +426,9 @@ export function DailyRollup({
             </>
           )}
 
+          {pmResult && !pmResult.ok ? (
+            <OutcomeLine outcome={pmResult} className="shrink-0 border-t border-[var(--border-2)] px-4 py-3" />
+          ) : null}
           <div className="flex shrink-0 items-center justify-end gap-2 border-t border-[var(--border-2)] px-4 py-3">
             <Button
               type="button"
@@ -454,6 +456,19 @@ export function DailyRollup({
         </div>
       </Modal>
     </section>
+  );
+}
+
+/** What came of a push. Only a post that went out gets the tick. */
+type Outcome = { ok: boolean; text: string };
+
+function OutcomeLine({ outcome, className }: { outcome: Outcome; className?: string }) {
+  const Icon = outcome.ok ? CheckCircleIcon : ExclamationTriangleIcon;
+  return (
+    <p role="status" className={cn("flex items-start gap-1.5 text-xs font-medium text-[var(--text-2)]", className)}>
+      <Icon aria-hidden className={cn("h-4 w-4 shrink-0", outcome.ok ? "text-[var(--success-text)]" : "text-[var(--warning-text)]")} />
+      {outcome.text}
+    </p>
   );
 }
 

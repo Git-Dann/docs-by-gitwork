@@ -44,6 +44,7 @@ import {
   staffOnlyView,
 } from "@/server/backstage-people";
 import { leaveYearFor } from "@/lib/leave-year";
+import { currentPlacementWhere } from "@/lib/staff";
 import { COUNTS_TO_ALLOWANCE_WHERE, countsToAllowance, defaultCountsToAllowance } from "@/lib/leave-allowance";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────
@@ -1131,7 +1132,7 @@ export async function listWorkspaceMembers(user: EffectiveUser): Promise<Backsta
   const placements = await prisma.placement.findMany({
     where: {
       clientId: { not: null },
-      OR: [{ endDate: null }, { endDate: { gte: now } }],
+      ...currentPlacementWhere(now),
       candidate: {
         workspaceId: user.workspaceId,
         email: { not: null },

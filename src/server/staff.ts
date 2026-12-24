@@ -23,6 +23,7 @@ import {
 import { isSeedAccount, seedAccountUserWhere } from "@/server/seed-accounts";
 import {
   departmentsOf,
+  isCurrentPlacement,
   isEmploymentType,
   normaliseStaffDetails,
   sortStaff,
@@ -79,7 +80,7 @@ export async function linkStaffRecords(workspaceId: string): Promise<number> {
     members.map((m) => ({ id: m.id, email: m.user.email })),
   );
   for (const link of links) {
-    // memberId is unique: the guard makes a race with a second request a no-op, not an error.
+    // `memberId: null` makes a second request that got here first a no-op, not an overwrite.
     await prisma.candidate.updateMany({
       where: { id: link.recordId, memberId: null },
       data: { memberId: link.memberId },
@@ -131,8 +132,7 @@ function recordFields(r: RecordRow | null | undefined) {
       placedClientIds: [],
     };
   }
-  const now = Date.now();
-  const current = r.placements.filter((p) => !p.endDate || p.endDate.getTime() >= now);
+  const current = r.placements.filter((p) => isCurrentPlacement(p.endDate));
   return {
     recordId: r.id,
     preferredName: r.preferredName,
@@ -182,25 +182,16 @@ export async function listStaff(workspaceId: string, view: "active" | "archived"
         staffRecords: { select: RECORD_SELECT, orderBy: { createdAt: "asc" }, take: 1 },
       },
     }),
-    // Records with no active member behind them: developers and contractors who never
-    // sign in. Leavers are excluded the same way the developer lists exclude them, and
-    // so are DevSignal's external candidates, who are not on the team.
+    // Records with no login behind them: developers and contractors who never sign in. Anyone
+    // with a login, archived or not, is in `members` above. DevSignal's external candidates
+    // aren't on the team.
     prisma.candidate.findMany({
-      where: archived
-        ? {
-            workspaceId,
-            memberId: null,
-            AND: [{ NOT: { origin: "EXTERNAL" } }, { OR: [{ archivedAt: { not: null } }, archivedDeveloperWhere(archivedEmails)] }],
-          }
-        : {
-            workspaceId,
-            archivedAt: null,
-            AND: [
-              activeDeveloperWhere(archivedEmails),
-              { NOT: { origin: "EXTERNAL" } },
-              { OR: [{ memberId: null }, { member: { archivedAt: { not: null } } }] },
-            ],
-          },
+      where: {
+        workspaceId,
+        memberId: null,
+        NOT: { origin: "EXTERNAL" },
+        AND: [archived ? archivedDeveloperWhere(archivedEmails) : activeDeveloperWhere(archivedEmails)],
+      },
       select: RECORD_SELECT,
     }),
   ]);
@@ -277,29 +268,42 @@ export async function createStaffRecord(
   if (name.length > 120) throw new StaffInputError("Name must be 120 characters or fewer");
 
   await assertManagerInWorkspace(workspaceId, details.value.managerRecordId);
-  const created = await prisma.candidate.create({
-    data: {
-      workspaceId,
-      name,
-      email,
-      avatarUrl,
-      memberId,
-      githubHandle: null,
-      primaryStack: "",
-      origin: "INTERNAL",
-      preferredName: details.value.preferredName ?? null,
-      pronouns: details.value.pronouns ?? null,
-      jobTitle: details.value.jobTitle ?? null,
-      department: details.value.department ?? null,
-      employmentType: details.value.employmentType ?? null,
-      startDate: details.value.startDate ? new Date(`${details.value.startDate}T00:00:00Z`) : null,
-      managerId: details.value.managerRecordId ?? null,
-      // Decided now, by whoever made the record: never inferred from the role later.
-      isDeveloper: details.value.isDeveloper ?? false,
-    },
-    select: { id: true },
+  const data = {
+    workspaceId,
+    name,
+    email,
+    avatarUrl,
+    memberId,
+    githubHandle: null,
+    primaryStack: "",
+    origin: "INTERNAL",
+    preferredName: details.value.preferredName ?? null,
+    pronouns: details.value.pronouns ?? null,
+    jobTitle: details.value.jobTitle ?? null,
+    department: details.value.department ?? null,
+    employmentType: details.value.employmentType ?? null,
+    startDate: details.value.startDate ? new Date(`${details.value.startDate}T00:00:00Z`) : null,
+    managerId: details.value.managerRecordId ?? null,
+    // Decided now, by whoever made the record: never inferred from the role later.
+    isDeveloper: details.value.isDeveloper ?? false,
+  } satisfies Prisma.CandidateUncheckedCreateInput;
+  if (!memberId) {
+    const created = await prisma.candidate.create({ data, select: { id: true } });
+    return { recordId: created.id };
+  }
+  // One record per login. memberId can't be unique in the database (§2), so two requests at once
+  // (a double click, HR and the person both setting it up) take turns, and the second gets the
+  // record the first one made.
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`staff-record:${memberId}`}))`;
+    const existing = await tx.candidate.findFirst({
+      where: { workspaceId, memberId },
+      orderBy: { createdAt: "asc" },
+      select: { id: true },
+    });
+    const { id } = existing ?? (await tx.candidate.create({ data, select: { id: true } }));
+    return { recordId: id };
   });
-  return { recordId: created.id };
 }
 
 async function assertManagerInWorkspace(workspaceId: string, managerRecordId: string | null | undefined, self?: string) {
@@ -380,35 +384,7 @@ export async function applyInviteDeveloperFlag(
  */
 export async function createOwnStaffRecord(workspaceId: string, membershipId: string): Promise<{ recordId: string }> {
   const existing = await getOwnStaffRecordId(workspaceId, membershipId);
-  if (existing) return { recordId: existing };
-  const member = await prisma.workspaceMember.findFirst({
-    where: { id: membershipId, workspaceId, ...ACTIVE_MEMBER },
-    select: { id: true, user: { select: { name: true, email: true, avatarUrl: true } } },
-  });
-  if (!member) throw new StaffInputError("You're not an active member of this workspace");
-  try {
-    const created = await prisma.candidate.create({
-      data: {
-        workspaceId,
-        name: member.user.name?.trim() || member.user.email,
-        email: member.user.email,
-        avatarUrl: member.user.avatarUrl ?? null,
-        memberId: member.id,
-        githubHandle: null,
-        primaryStack: "",
-        origin: "INTERNAL",
-      },
-      select: { id: true },
-    });
-    return { recordId: created.id };
-  } catch (err) {
-    // memberId is unique, so a second click that raced this one fails here. Theirs won;
-    // hand back the record it made rather than an error.
-    if ((err as { code?: string }).code !== "P2002") throw err;
-    const raced = await getOwnStaffRecordId(workspaceId, membershipId);
-    if (!raced) throw err;
-    return { recordId: raced };
-  }
+  return existing ? { recordId: existing } : createStaffRecord(workspaceId, { memberId: membershipId });
 }
 
 const OWN_DEVELOPER_SELECT = {

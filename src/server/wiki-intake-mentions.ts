@@ -10,6 +10,7 @@
  */
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { getSlackBotToken, postMessage } from "@/server/slack/client";
 import {
@@ -76,7 +77,7 @@ async function directory(
     const [assigned, placed] = await Promise.all([
       prisma.clientAssignment.findMany({ where: { clientId: wiki.clientId }, select: { userId: true } }),
       prisma.placement.findMany({
-        where: { endDate: null, clientId: wiki.clientId, candidate: { workspaceId } },
+        where: { ...currentPlacementWhere(), clientId: wiki.clientId, candidate: { workspaceId } },
         select: { candidate: { select: { email: true } } },
       }),
     ]);

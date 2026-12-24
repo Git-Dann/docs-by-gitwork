@@ -7,19 +7,24 @@ import {
   recordHandbookView,
 } from "@/server/handbook";
 import { handbookUpdateSchema } from "@/server/validators";
-import { assertCan, canManageHandbook, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canManageHandbook, canReadHandbook, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageHandbook, "view the handbook");
-    const { id } = await params;
-    const article = await getHandbookArticle(await workspaceIdForRequest(request), id);
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canReadHandbook, "view the handbook");
+    const { id } = await params; // an id or a slug
+    const workspaceId = await workspaceIdForRequest(request);
+    // A reader asking for a draft gets the same answer as for one that doesn't exist.
+    const article = await getHandbookArticle(workspaceId, id, {
+      publishedOnly: Boolean(user && !canManageHandbook(user)),
+    });
     if (!article) return apiError("Article not found", 404);
     // Fire-and-forget view counter — never blocks the read.
-    void recordHandbookView(await workspaceIdForRequest(request), id);
+    void recordHandbookView(workspaceId, article.id);
     return apiOk({ article });
   } catch (error) {
     return fromError(error);
@@ -35,7 +40,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const data = handbookUpdateSchema.parse(body);
     const article = await updateHandbookArticle(await workspaceIdForRequest(request), id, {
       ...data,
-      // The last editor becomes the recorded author.
+      // Whoever last changed the text is its author; the server module decides if it changed.
       authorId: user?.id ?? undefined,
     });
     if (!article) return apiError("Article not found", 404);

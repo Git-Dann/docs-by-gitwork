@@ -6,7 +6,6 @@ import Link from "next/link";
 import { RocketLaunchIcon } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
 import { useClientList } from "@/hooks/use-proposals";
-import type { WidgetSize } from "@/components/app-overview";
 import { SkeletonWidget } from "@/components/ui/motion/skeleton";
 
 /**
@@ -22,7 +21,7 @@ import { SkeletonWidget } from "@/components/ui/motion/skeleton";
  * No new fetch: `useClientList` already carries the completeness, attached
  * server-side by `listDerivedClients`.
  */
-export default function LaunchpadWidget({ index }: { size: WidgetSize; index: number }) {
+export default function LaunchpadWidget({ index }: { index: number }) {
   const { data, isLoading } = useClientList();
 
   if (isLoading) {

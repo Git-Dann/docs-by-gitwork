@@ -10120,6 +10120,164 @@ whoever can open the client in Portal gets the player. That is everyone on staff
 - The client never hears it: a wiki share is the summary, not the recording.
 - ⚠️ It applies to recordings filed before this too.
 
+## §486 — The dashboard, reviewed: failures drawn as "all clear", Slack posts that didn't ask, and dead cards taken out
+
+A pass over HQ for fixes, not features.
+
+**Said something that wasn't true**
+- A failed request came out as an answer: 0 documents, "No clients yet", "Calendar not connected",
+  "Nothing waiting on you", "No developers… run the team seed", or a grey block for good. Every tile,
+  figure and card now says it couldn't load and offers another go (`LoadFailed`, `tile-parts.tsx`).
+- The Desk said "posted ✓" for a standup Slack had refused. It shares My Day's wording now
+  (`standupPushMessage`). The roll-up ticked its own failures green, and put the reason for a failed
+  push behind the open dialog.
+- Mail's "N NEW" counted newsletters it had folded away; last night's mail showed a time with no date;
+  Calendar grouped by the calendar's day, not the reader's. Clients' "ACTIVE" counted all of them.
+
+**Did something without asking**
+- The Desk's Push AM and Push PM went to every client channel on one click. They open My Day's preview
+  (`push-confirm-modal.tsx`, moved out of `my-day.tsx`). The per-task button asks as well.
+- **The preview reads what the post reads.** The post carries subtasks and My Day's lists don't, so a
+  client the preview never showed could get an update, and someone whose only work was subtasks was
+  told there was nothing to send. `MyDayDTO.posting` is the post's own read. A channel that refuses
+  is named with its client.
+- A business without Docs or Backstage isn't told those "couldn't load": it was refused, for good.
+
+**Didn't work**
+- An expenses reviewer never saw a claim on the Desk: it checked the leave permission for both. An
+  Admin holding neither was shown a section the server refuses. ⚠️ Admins don't get
+  `backstage.approve` or `backstage.expenses` by role; `can()` in `dashboard-config.ts` says they do,
+  so don't use it for those two.
+- On a phone an in-progress task had no title: its ID, client, date and button took the row.
+- Lists in tiles jumped to the top on every refresh or resize (`measure` in `app-overview.tsx`).
+- "Show 0 more in progress"; two "more" links under Upcoming; the Agentic card numbered 02 after tile
+  06; My Day's 01 to 03 whatever sat above it. `+ Task` was hover-only, so touch never had it.
+- The onboarding email said Gitwork whoever sent it, and Docs left declined documents out of its split.
+
+**Taken out**
+- Seven cards nothing imported (approvals, CodeClear, meeting summary, overdue tasks, Proof, sign-off,
+  tasks), the tile `size` prop and the layouts it could never reach, the Standups figure that was
+  always off, and the client helpers only those used. Their API routes stay.
+- "N need a look" and its dots on Clients, as §396 did in Portal.
+
+## §487 — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
+
+A pass over People, profiles, HR, Developers, Pipeline and DevSignal. No schema change. The four
+gaps it found are closed at the end.
+
+**DevSignal, what a candidate can reach**
+
+- **`/apply` handed over an existing developer's record.** Typing somebody's GitHub username (they are
+  public) returned a private link to *their* record: name, email, location and links, and the right to
+  edit them. Applying now only ever starts a new record (`DevSignalError`, 409); a reviewer can still
+  assess someone already on file. A link to someone on the team or on the roster neither shows nor
+  changes their details, and skips those two steps (`detailsLocked`).
+- ⚠️ **`DEVSIGNAL_ACCESS_PASSWORD` must be set in production or `/apply` stays shut.** The fallback
+  was a word in this public repo. `accessPassword()` is null on production without it.
+- **A candidate who paused was locked out.** "Submitted" was read from `status`, which moves on after
+  the first step. It is now every step handed in, or a person's decision. The completion funnel had
+  the same fault. Going back to a step already sent says so, rather than refusing the form.
+- **A recording that couldn't be transcribed was filed with nothing in it**, and the step then closed.
+  It is refused so they can try again, and the recorder is hidden when no speech service is set up.
+- **"Run automated stages" ran without consent.** It is refused until they've agreed to the notice.
+- **Reviewers can read what was submitted**: code, answers and the reason for each score are on the
+  assessment. The interview card opens on what was saved, not 70 across the board.
+- The paste flag could not fire, because a paste's own change counted as typing. Unscored stages were
+  read as a score of nought by the calibration. Two people without a GitHub username were "duplicates".
+
+**Who is on a client, and who has left**
+
+- **One rule for a current placement**: `isCurrentPlacement` / `currentPlacementWhere`
+  (`src/lib/staff.ts`). An end date counts until that day is over. People, the profile, Developers,
+  Portal's picker and HR each had their own version.
+- **Changing someone's clients goes through `setCurrentClients`** (`codeclear-placements.ts`): the
+  ones left alone keep their dates and repo scope, and the repo scope is dropped when a schedule row
+  moves to another client. A placement can't end before it starts, or point at another business's client.
+- **One rule for leavers** (`activeDeveloperWhere` / `archivedDeveloperWhere`): a record linked to a
+  login follows that login, whatever email is typed on it. HR's reminders and supplier counts use it too.
+- **Two developers went back to Off Bench every time the server started.** Bootstrap reset them; gone.
+
+**Staff**
+
+- Saving the employment card for someone whose supplier has been archived no longer fails, or drops
+  the supplier. HR's Monday digest counts only the documents of the people it looks after.
+- "Same person as…" carries the public profile across, so a link already shared still opens.
+- An hourly rate is only sent when it was changed, and can be cleared.
+- Roles are called what the business calls them on the profile too. Failed loads and failed saves say
+  so instead of showing an empty list, and controls the server would refuse aren't shown.
+- After any change `refreshStaff` (`src/hooks/staff-refresh.ts`) refreshes every screen showing that
+  person. ⚠️ Never a bare `["staff"]` invalidation: it re-reads the open personal details, which the
+  access log records as a second look.
+
+**Removed**: `POST /api/codeclear/admin/sync-dev-groups` (nothing called it), the calibre breakdown,
+the old GitHub-run client helpers, DevSignal's own notice component, and `window.confirm`.
+
+**Then the four things the review first left alone**
+
+- **An assessment can finish.** Two stages could never be answered, so every one stayed in human
+  review. `profile_connections` now has a runner (GitHub, plus a LinkedIn or portfolio link; it calls
+  nobody and keeps yes or no). Identity is confirmed by a reviewer, who says how they checked
+  (`recordIdentity`, the stage's `humanOverride` columns). ⚠️ There is still no paid identity check:
+  the candidate's step used to run a mock one and call it verification, and now says a person will do
+  it. Promotion is still only ever a person's decision.
+- **An erasure request can be carried out** (`eraseForRequest`, Admins, from the assessment). Someone
+  held only for vetting goes completely. Someone on Staff, in Developers, or with a placement or HR
+  document keeps that record and loses everything DevSignal has. One audit line is kept, naming
+  nobody. ⚠️ Asking still deletes nothing by itself, and database backups keep a copy until they expire.
+- **Promoting puts them on Staff**, as a developer (`PROMOTED_TO_STAFF`). It only published them, so
+  People, HR, Backstage and search went on leaving them out. `moveEarlierPromotionsToStaff` moves the
+  ones already promoted at start-up. They still can't sign in until they're invited.
+- **An end date set ahead no longer cuts a developer off early.** Client access, the wiki team and its
+  photos, @mentions, dev counts, cost, Analytics, the CV and MCP all read an end date as "gone" the
+  moment it was typed. They use the one rule now. Pausing, archiving or deleting a client ends those
+  placements too, where it used to miss them.
+
+- **A paused, archived or deleted client gives nobody access**, whatever its placements' end dates say:
+  `placementClientIds` asks the client as well. Pausing one used to leave placements that already had
+  an end date, and those count again under the rule above. The task pickers use the same rule, so
+  someone is still offered on their last day.
+
+## §488 — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
+
+Dan asked for a review with fixes rather than features, then for the articles to be brought up to
+date and filled out. All 31 are rewritten, nine are new (testing, UI copy, accessibility, web
+performance, webhooks, data protection, dependencies, monitoring and backups, AI coding tools), and
+Using Pulse (§476) is unchanged.
+
+**The articles.** Figures come from a source named at the foot of the article, checked in December
+2026, and what they say about Foundry was checked against the code. Wrong before: advice to run
+`db push --accept-data-loss` on production during an incident, commands and CSS tokens that no longer
+exist, and route examples that forgot `workspaceId`.
+
+**Who reads it.** Dan chose everyone inside the business. Staff and developers read what's published;
+drafts, archived articles and every change stay with Admins, and guests are refused. The rule is
+`canReadHandbook` / `canManageHandbook`, and the API leaves drafts out of the list, the section
+counts and the article itself (404).
+
+**A new version no longer overwrites edits.** `handbook-shipped.json` holds a fingerprint of every
+article each seed version shipped. An article that still matches one is refreshed; an edited one keeps
+its text, and a deleted one stays deleted. This replaces the `since` field added with Using Pulse, and
+the inline copies in `handbook-catalog.ts` that nothing read. After editing a built-in article, bump
+`HANDBOOK_SEED_VERSION` and run `npm run handbook:shipped`; a test fails if you forget.
+⚠️ Fingerprints start at version 4, so an article somebody edited before this keeps its old text,
+the incident advice above included. Check those by hand.
+
+**Fixed.**
+
+- A line starting `:::` that wasn't a known block, or a code fence such as ` ```c++ `, froze the tab,
+  in the editor as well.
+- Links between articles went to the library. They open the article, in the same tab, by its slug.
+- Opening an article marked it "Updated today", and pinning one made you its author.
+- An author's search words were expanded on every save, until the article was refused as too long.
+- Failed loads and saves say so. Section counts follow the search. Leaving with unsaved changes asks.
+- Delete is on the article page, behind a confirmation, and off the cards.
+- `.nvmrc` and `.node-version` said Node 22 while the install needs 26, and the README's setup steps
+  missed `.env` and the `vector` extension.
+- ⚠️ `handbook-shipped.json` also holds the text an article **first** went out with (`4-first`,
+  `5-first`). SQL, Bash and Using Pulse were changed after their version shipped without a bump, so
+  live never got those edits; without the first text they'd have been taken for edited and kept.
+- The leaked-secret steps say which secrets a deploy doesn't change, so a leaked one isn't left working.
+
 ## §489 — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
 
 §397 moved Dispatch and the phone onto any of the three providers, but the library still needed an

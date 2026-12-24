@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { assertCan, canManageCode, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
+import { placementLinkProblem } from "@/server/codeclear-placements";
 import { placementCreateSchema } from "@/server/validators";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
@@ -27,6 +28,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     }
 
     const body = placementCreateSchema.parse(await request.json());
+
+    const problem = await placementLinkProblem({ workspaceId: workspace.id, clientId: body.clientId, clientPlatformId: body.clientPlatformId });
+    if (problem) return apiError(problem, 404);
 
     const placement = await prisma.placement.create({
       data: {

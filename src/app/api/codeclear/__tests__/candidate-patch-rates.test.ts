@@ -53,6 +53,7 @@ vi.mock("@/lib/prisma", () => {
         findFirst: vi.fn(async () => s.existing),
         findFirstOrThrow: vi.fn(async () => ({ id: "c1" })),
       },
+      rateCardPerson: { findFirst: vi.fn(async ({ where }: { where: { id: string } }) => (s.cards[where.id] ? { id: where.id } : null)) },
       $transaction: vi.fn(async (fn: (t: typeof tx) => unknown) => fn(tx)),
     },
   };

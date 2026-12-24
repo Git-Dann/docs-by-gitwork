@@ -20,6 +20,7 @@ import HrWidget from "@/components/dashboard/hr-widget";
 import ExpensesWidget from "@/components/dashboard/expenses-widget";
 import { DevOverview } from "@/components/dashboard/dev-overview";
 import { OnYourDeskCard } from "@/components/dashboard/on-your-desk-card";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 // Below-the-fold, admin-only, and the single heaviest dashboard card (~41KB).
 // Lazy-load it so it never sits in the initial route bundle.
 const AgenticWorkflowCard = dynamic(
@@ -31,7 +32,7 @@ import { BroadcastComposer } from "@/components/tasks/broadcast-composer";
 import { can } from "@/components/dashboard/dashboard-config";
 import { useAccount } from "@/hooks/use-account";
 import { useClientList } from "@/hooks/use-proposals";
-import { isAtLeast, isExternalRole } from "@/types/auth";
+import { isAtLeast, isExternalRole, isSuperAdmin } from "@/types/auth";
 import { useViewAs } from "@/lib/view-as";
 import { cn } from "@/lib/format";
 import { SkeletonBlock } from "@/components/ui/motion/skeleton";
@@ -39,7 +40,7 @@ import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
 import { NeedsYouCard } from "@/components/dashboard/needs-you-card";
 import { AchievementCelebrator } from "@/components/achievements/celebrate";
-import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, type HqTileDef, type HqTileId } from "@/lib/hq-tiles";
+import { HQ_TILES, HQ_TILE_IDS, HR_PERMISSIONS, hqPresetFor, type HqTileDef, type HqTileId } from "@/lib/hq-tiles";
 import {
   HQ_BLOCKS,
   HQ_BLOCK_IDS,
@@ -66,20 +67,16 @@ import { updateMyDashboard } from "@/lib/api";
 
 const isHqSection = (b: string): b is HqSectionId => (HQ_SECTION_IDS as readonly string[]).includes(b);
 
-export type WidgetSize = "sm" | "md" | "lg";
-
 type WidgetBand = "feed" | "summary";
 
-type GridEntry = HqTileDef & {
-  component: React.ComponentType<{ size: WidgetSize; index: number }>;
-  size: WidgetSize;
-};
+type TileComponent = React.ComponentType<{ index: number }>;
+type GridEntry = HqTileDef & { component: TileComponent };
 
 const ROW_HEIGHT = 220;
 const TILE_GAP = 12;
 
 /** Each catalogue tile's component (src/lib/hq-tiles.ts holds the rest: label, access, tab). */
-const TILE_COMPONENT: Record<HqTileId, React.ComponentType<{ size: WidgetSize; index: number }>> = {
+const TILE_COMPONENT: Record<HqTileId, TileComponent> = {
   clients: ClientsWidget,
   mail: GmailWidget,
   calendar: CalendarWidget,
@@ -106,16 +103,10 @@ const TILE_COMPONENT: Record<HqTileId, React.ComponentType<{ size: WidgetSize; i
 const GRID: GridEntry[] = HQ_TILE_IDS.filter((id) => id !== "care" || CARE_UI_VISIBLE).map((id) => ({
   ...HQ_TILES[id],
   component: TILE_COMPONENT[id],
-  size: HQ_TILES[id].band === "feed" ? "md" : "sm",
 }));
 
 type NumberedTile = GridEntry & { number: number };
 
-/**
- * One band of bento tiles on a 6-column grid. Rows of three tiles span 2
- * columns each; a final row of two spans 3 each and a lone tile spans all 6 —
- * so every row is completely filled and no blank cells are ever left.
- */
 /**
  * Foundry HQ for someone outside Gitwork.
  *
@@ -187,6 +178,11 @@ function perRowNow(): number {
   return 1;
 }
 
+/**
+ * One band of bento tiles on a 6-column grid. Rows of three tiles span 2
+ * columns each; a final row of two spans 3 each and a lone tile spans all 6 —
+ * so every row is completely filled and no blank cells are ever left.
+ */
 function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand }) {
   const cap = band === "feed" ? ROW_HEIGHT * 2 + TILE_GAP : ROW_HEIGHT;
   // Floors keep a row readable when one tile is nearly empty; the empty space that leaves in
@@ -202,6 +198,11 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
     const els = cards.current.slice(0, tiles.length);
     if (els.some((e) => !e)) return;
     const perRow = perRowNow();
+    // Letting a tile grow to be measured puts its scrolled list back to the top, so remember
+    // where each was: every refetch and every resize runs this (§486).
+    const scrolled = els.flatMap((el) =>
+      Array.from(el!.querySelectorAll<HTMLElement>("*")).flatMap((n) => (n.scrollTop > 0 ? [{ n, top: n.scrollTop }] : [])),
+    );
     els.forEach((el, i) => {
       el!.style.height = "auto";
       el!.style.maxHeight = "none";
@@ -221,6 +222,7 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
       const cell = cells.current[i];
       if (cell) cell.style.alignSelf = "";
     });
+    for (const { n, top } of scrolled) n.scrollTop = top;
     setHeights((prev) => (prev.length === next.length && prev.every((v, i) => v === next[i]) ? prev : next));
   }, [tiles.length, cap, floor]);
 
@@ -249,7 +251,7 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
       className="grid grid-cols-1 lg:grid-cols-6"
       style={{ gap: `${TILE_GAP}px` }}
     >
-      {tiles.map(({ component: Widget, size, number }, i) => {
+      {tiles.map(({ component: Widget, number }, i) => {
         // Three to a row from xl, two from lg, one below. Each row's last tiles stretch to
         // fill it (3→2 cols, 2→3, 1→6), so there is never a blank cell at either width.
         const xlRowStart = Math.floor(i / 3) * 3;
@@ -275,7 +277,7 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
             className="overflow-hidden rounded-[10px] border border-[var(--border-1)] bg-[var(--surface-0)]"
             style={{ height: heights[i] ? `${heights[i]}px` : `${cap}px` }}
           >
-            <Widget size={size} index={number} />
+            <Widget index={number} />
           </div>
           </FadeIn>
           </div>
@@ -284,7 +286,6 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
     </div>
   );
 }
-
 
 export function AppOverview() {
   const account = useAccount();
@@ -342,7 +343,16 @@ export function AppOverview() {
     return <SkeletonBlock />;
   }
 
-  const role = account.data?.role ?? "";
+  // Without the account there is no telling which dashboard is theirs; guessing drew the wrong one.
+  if (!account.data) {
+    return (
+      <div className="widget-card">
+        <LoadFailed what="your dashboard" onRetry={() => void account.refetch()} retrying={account.isFetching} />
+      </div>
+    );
+  }
+
+  const role = account.data.role;
   const realPermissions = account.data?.permissions ?? [];
 
   // effectivePermissions is null when viewing as Super Admin (full access).
@@ -353,7 +363,6 @@ export function AppOverview() {
   // previewing Siân as a Super Admin used to keep the Admin bypass, so cards she can't see
   // (Agentic workflow, the Analytics and Starters links) appeared in the preview.
   const viewRole = previewPerms === null ? role : viewAs === "USER" ? viewAsUser?.role ?? "STAFF" : viewAs ?? role;
-
 
   // Someone outside Gitwork: signs in with an email and password, and holds only what
   // a Super Admin switched on for them.
@@ -374,7 +383,6 @@ export function AppOverview() {
   const showAll = isAdmin && previewPerms === null && realPermissions.length === 0;
 
   const acct = { role: viewRole, permissions: resolvedPermissions };
-  const canApprove = showAll || can(acct, "backstage.approve");
   const canSeeTasks = showAll || can(acct, "clients");
   const canSeeSignoff = showAll || can(acct, "proposals");
   const canManageClientRecords = showAll || can(acct, "clients.manage");
@@ -395,11 +403,15 @@ export function AppOverview() {
   const canBroadcast = canPublishRollup;
   // Same query key ClientsWidget uses, so this reads the cache rather than refetching.
   const anyLaunchpad = (clientList.data?.clients ?? []).some((c) => c.launchpad);
+  // Leave, expenses and HR are personal grants an Admin doesn't get by role: the server allows a
+  // Super Admin or whoever holds the permission, so offering an Admin the card only shows a refusal.
+  const holds = (p: string) => isSuperAdmin(viewRole) || resolvedPermissions.includes(p);
+  const personal: readonly string[] = HR_PERMISSIONS;
   // A guest has no Google account, so Gmail and Calendar can only render an error for
   // them. Neither carries a module permission, so nothing else would have filtered them.
   const widgets = GRID.filter(
     (g) =>
-      (showAll || !g.module || resolvedPermissions.includes(g.module)) &&
+      (!g.module || resolvedPermissions.includes(g.module) || (showAll && (isSuperAdmin(viewRole) || !personal.includes(g.module)))) &&
       (g.requires !== "launchpad" || anyLaunchpad) &&
       (g.requires !== "google" || !isExternal),
   );
@@ -538,7 +550,6 @@ export function AppOverview() {
         tasks: (canSeeTasks || isDeveloper) && (has("desk") || has("my-day")),
         tasksHref: has("my-day") && !has("desk") ? "#dev-tasks" : "#hq-desk",
         myStandup: has("my-day"),
-        rollup: false,
         care: CARE_UI_VISIBLE && has("care") && hasPerm("support"),
         pulse: has("pulse") && hasPerm("pulse"),
         calendar: (canSeeTasks || isDeveloper) && (has("calendar") || has("my-day")),
@@ -576,10 +587,10 @@ export function AppOverview() {
           <div key="desk" id={layout.tabs ? undefined : "hq-desk"} className="scroll-mt-4">
             <OnYourDeskCard
               index={index}
-              canApprove={canApprove}
+              canApproveLeave={holds("backstage.approve")}
+              canReviewExpenses={holds("backstage.expenses")}
               canSeeTasks={canSeeTasks}
               canSeeSignoff={canSeeSignoff}
-              whenEmpty={<DeskEmpty index={index} />}
             />
           </div>
         );
@@ -602,8 +613,11 @@ export function AppOverview() {
           </div>
         );
       }
-      case "my-day":
-        return <DevOverview key="my-day" showHeader={false} showBand={false} />;
+      case "my-day": {
+        const index = next.n;
+        next.n += 3; // My day, My tasks, My clients
+        return <DevOverview key="my-day" startIndex={index} showHeader={false} showBand={false} />;
+      }
       case "agentic":
         return <AgenticWorkflowCard key="agentic" index={next.n++} />;
     }
@@ -637,9 +651,10 @@ export function AppOverview() {
   // Only the open tab is mounted, so a closed tab costs no requests.
   const topBlocks = blocks.filter((b) => HQ_BLOCKS[b].tab === "top");
   const topNodes = topBlocks.map((b) => draw(b, counter));
-  const base = counter.n;
   const available = tabsOf(blocks);
   const activeTab: HqTab | null = available.includes(tab) ? tab : available[0] ?? null;
+  // One counter for the whole tab, so a card after the tiles carries on from them.
+  const tabCounter = { n: counter.n };
   const tabBlocks = activeTab ? blocks.filter((b) => HQ_BLOCKS[b].tab === activeTab) : [];
 
   return (
@@ -655,7 +670,7 @@ export function AppOverview() {
             aria-labelledby={available.length > 1 ? `hq-tab-${activeTab}` : undefined}
             className="space-y-3"
           >
-            {groupForRender(tabBlocks).map((item) => draw(item, { n: base }))}
+            {groupForRender(tabBlocks).map((item) => draw(item, tabCounter))}
           </div>
         </section>
       ) : null}
@@ -736,23 +751,3 @@ function HqTabBar({ tabs, active, onChange }: { tabs: HqTab[]; active: HqTab; on
     </div>
   );
 }
-
-/** The Desk tab with nothing on it: said once, plainly, in the card's own frame. */
-function DeskEmpty({ index }: { index: number }) {
-  return (
-    <section className="widget-card" data-hq-card="desk">
-      <div className="widget-header">
-        <span className="widget-header__label">
-          <span className="widget-header__label--number">{String(index).padStart(2, "0")}</span>
-          {" // ON YOUR DESK"}
-        </span>
-      </div>
-      <p className="widget-body text-sm text-[var(--text-3)]">
-        Nothing waiting on you: no overdue tasks, approvals or sign-offs.
-      </p>
-    </section>
-  );
-}
-
-/** A context-strip text link, so the strip reads as one set. */
-

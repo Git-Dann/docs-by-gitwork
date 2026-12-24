@@ -47,6 +47,11 @@ describe("client history", () => {
     expect(h[1]).toMatchObject({ kind: "people", label: "Alex Rivera joined", href: "/app/staff/cand1" });
   });
 
+  it("a developer due to leave hasn't moved off yet", () => {
+    const h = buildClientHistory({ ...empty, placements: [placement({ endDate: new Date(Date.now() + 30 * 86_400_000).toISOString() })] });
+    expect(h.map((e) => e.id)).toEqual(["placement:pl1:start"]);
+  });
+
   it("a developer who left has both a joined and a moved-off entry", () => {
     const h = buildClientHistory({ ...empty, placements: [placement({ endDate: "2026-06-01T00:00:00.000Z" })] });
     expect(h.map((e) => e.label)).toEqual(["Alex Rivera moved off", "Alex Rivera joined"]);
