@@ -46,11 +46,14 @@ function cleanArt(raw: unknown, o: CleanOptions): SocialArt {
     .filter(Boolean)
     .slice(0, MAX_ITEMS)
     .map((s) => s.slice(0, 120));
+  const head = price(noDashes(a.head)).slice(0, MAX_HEAD);
+  // The big number is the picture; as the headline too, it says "80%" twice.
+  const twice = kind === "eighty" && head.replace(/[*.\s]/g, "") === (items[0] ?? "").replace(/[*.\s]/g, "");
   return {
     kind,
     brand: typeof a.brand === "string" && o.brands.includes(a.brand) ? a.brand : "house",
     tone: Math.abs(Math.trunc(Number(a.tone) || 0)) % 3,
-    head: price(noDashes(a.head)).slice(0, MAX_HEAD),
+    head: twice ? "What's *still missing*?" : head,
     items,
     ...(scene(kind).ownPhoto ? { photo: o.photo } : {}),
   };

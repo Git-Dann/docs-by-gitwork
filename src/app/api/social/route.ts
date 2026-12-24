@@ -4,7 +4,7 @@ import { loadPlanner } from "@/server/social";
 
 export const dynamic = "force-dynamic";
 
-/** GET — a Social planner (§444): the caller's own, or for an Admin `?for=<userId>`. */
+/** GET — a Social planner (§444): the caller's own, or for a Super Admin `?for=<userId>`. */
 export async function GET(req: Request) {
   try {
     const user = await requireAuthedUser(req);

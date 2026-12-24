@@ -57,7 +57,7 @@ export function NextUp({
         <div className="flex min-w-0 flex-col gap-4">
           {/* A long post scrolls in place, so the buttons are always where you left them. On a phone
               it is cut short instead, so they are on the first screen; Edit has all of it. */}
-          <div tabIndex={0} role="group" aria-label="The post" className="min-h-0 flex-1 [overflow-wrap:anywhere] md:max-h-[300px] md:overflow-y-auto md:pr-2">
+          <div tabIndex={0} role="group" aria-label="The post" className="min-h-0 flex-1 [overflow-wrap:anywhere] md:max-h-[300px] md:overflow-y-auto md:pb-8 md:pr-2 md:[mask-image:linear-gradient(to_bottom,black_calc(100%-2.5rem),transparent)]">
             <h2 className="text-lg font-semibold leading-snug text-[var(--text-1)]">{first}</h2>
             <p className="mt-2 line-clamp-3 whitespace-pre-line text-sm leading-relaxed text-[var(--text-2)] md:line-clamp-none">{rest.join("\n").trim()}</p>
           </div>

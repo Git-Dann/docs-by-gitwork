@@ -48,8 +48,9 @@ export interface PlannerOwner {
   name: string;
 }
 
+/** Super Admins only (Dan, 24 Dec 2026): what someone is planning to say is theirs until it's posted. */
 function canOpenOthers(user: EffectiveUser): boolean {
-  return isAtLeast(user.role, "ADMIN");
+  return isAtLeast(user.role, "SUPER_ADMIN");
 }
 
 /** Whose planner this is, or a 404. The one place that decides it, used by every function here. */

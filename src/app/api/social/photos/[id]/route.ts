@@ -4,7 +4,7 @@ import { deletePhoto, readPhoto } from "@/server/social";
 
 export const dynamic = "force-dynamic";
 
-/** GET — the photo itself. Only its owner and Admins (§444). */
+/** GET — the photo itself. Only its owner and Super Admins (§444). */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuthedUser(req);
