@@ -10409,3 +10409,22 @@ changes on screen. npm's newest is 8, which has no `db push`, the command every 
 - The version is pinned in `package.json`, `deploy.yml` and `staging-deploy.sh`; a test fails if they differ.
 - Checked on a real database: all 118 isolation tests, and what raw queries give back (counts, decimals,
   dates, JSON, lists, bytes, vectors), which is the same as before.
+
+## §497 — Every model that has been shut down is swapped, not only the ones Foundry used
+
+A review of §494. Its list of shut-down models held the ones Foundry itself had asked for. A business can
+have saved any model Settings offered, and until §494 that was every OpenAI model starting `gpt-4`,
+`gpt-3.5`, `o1`, `o3` or `o4`. Most of those have gone.
+
+- **`SHUT_DOWN` now follows the providers' own pages**: `gpt-4`, `gpt-4-turbo`, `gpt-3.5-turbo`, `o1`,
+  `o3-mini` and `o4-mini` (23 Oct 2026), `o3` (11 Dec), `gemini-2.5-flash` and `gemini-2.5-pro` (1 Dec),
+  `llama-3.3-70b-versatile` (16 Aug), and the next ones with a date. A model on a business's own server
+  is never swapped, whatever it's called.
+- **The phone on an older or smaller Claude.** It answers on the model the business chose. Haiku 4.5
+  refuses adaptive thinking and an effort level, so every question failed: it now gets the plain request.
+  Haiku 5.5 ties its thinking to the chat like Sonnet 5.6 does, so it asks for outdated thinking to be
+  dropped too. `fallbacks` goes only to models that take it.
+- The model list in Settings leaves out OpenAI's codex, pro and deep-research models, which don't answer
+  on the API Foundry uses, and Gemini models that have gone.
+- When a model answers in words and is asked again, both calls are counted against the AI budget.
+- ⚠️ Still not tried against the real services.

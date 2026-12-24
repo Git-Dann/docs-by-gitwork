@@ -177,15 +177,26 @@ const LIGHT_MODELS: Partial<Record<AiProvider, string>> = {
 /**
  * Models that have stopped answering, and from when. A business that saved one in Settings gets
  * Foundry's choice instead, so a provider's shutdown date can't quietly turn its AI off: moving
- * DEFAULT_MODELS only helps a business that never chose (§494). Dates are the providers' own.
+ * DEFAULT_MODELS only helps a business that never chose (§494). Dates are the providers' own, from
+ * their deprecation pages, reviewed whole on 24 Dec 2026 (§497): Google's, OpenAI's, Groq's and
+ * Anthropic's. Go by those, not by which models Foundry itself uses: Settings offered every
+ * OpenAI model starting gpt-3.5, gpt-4, o1, o3 or o4, so any of them can be saved.
  */
 const SHUT_DOWN: { ids: RegExp; from: string }[] = [
   { ids: /^claude-(instant|2|3-|opus-4(-0|-1)?(-\d{8})?$|sonnet-4(-0|-5)?(-\d{8})?$)/, from: "2026-11-30" },
   { ids: /^claude-opus-4-5(-\d{8})?$/, from: "2027-01-22" },
-  { ids: /^gpt-5(-mini|-nano|-pro)?(-\d{4}-\d\d-\d\d)?$/, from: "2026-12-11" },
+  { ids: /^gpt-5(\.[123])?-chat-latest$|^gpt-5(\.1)?-codex|^gpt-5\.2-codex/, from: "2026-08-10" },
+  { ids: /^(gpt-3\.5|gpt-4$|gpt-4-|gpt-4\.5|gpt-4\.1-nano|gpt-4o-2024-05-13$|chatgpt-4o|o1$|o1-|o3-mini|o4-mini)/, from: "2026-10-23" },
+  { ids: /^(gpt-5(-mini|-nano|-pro)?|o3(-pro)?)(-\d{4}-\d\d-\d\d)?$/, from: "2026-12-11" },
   { ids: /^gpt-4(o|\.1)(-mini)?(-\d{4}-\d\d-\d\d)?$/, from: "2027-01-14" },
-  { ids: /^gemini-(1\.|2\.0-flash)/, from: "2026-06-01" },
-  { ids: /^llama-3\.1-8b-instant$/, from: "2026-08-16" },
+  { ids: /^(gpt-5\.1|gpt-5\.4-nano)(-\d{4}-\d\d-\d\d)?$|^gpt-5\.3-codex$/, from: "2027-04-01" },
+  { ids: /^gemini-(1\.|2\.0-|2\.5-(pro|flash|flash-lite)-preview|3-pro-preview|3\.1-flash-lite-preview)/, from: "2026-06-01" },
+  // Not 2.5-flash-lite, which has no date.
+  { ids: /^gemini-2\.5-(pro|flash)$/, from: "2026-12-01" },
+  { ids: /^gemini-4-argon$/, from: "2026-12-15" },
+  { ids: /^gemini-3\.1-flash-lite$/, from: "2027-05-07" },
+  { ids: /^(llama-3\.[13]-|llama3-|meta-llama\/llama-4-|qwen\/qwen3-32b$|moonshotai\/kimi-k2-)/, from: "2026-08-16" },
+  { ids: /^(groq\/compound|qwen\/qwen3\.6-27b$)/, from: "2026-09-21" },
 ];
 
 export function isShutDown(model: string, now: Date = new Date()): boolean {
@@ -199,7 +210,8 @@ export const isSmallModel = (model: string) => /haiku|-(mini|nano|lite|luna|inst
 /** The model a business's AI features use: its own choice while that still answers, else ours. */
 export function modelFor(provider: AiProvider, saved: string | null | undefined, now: Date = new Date()): string {
   const chosen = saved?.trim();
-  if (chosen && !isShutDown(chosen, now)) return chosen;
+  // A model on the business's own server can share a retired one's name, and nobody shuts it down.
+  if (chosen && (provider === "LOCAL" || !isShutDown(chosen, now))) return chosen;
   return (chosen && isSmallModel(chosen) && LIGHT_MODELS[provider]) || DEFAULT_MODELS[provider];
 }
 

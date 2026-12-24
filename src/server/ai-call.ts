@@ -24,6 +24,8 @@ export const THINKING_ROOM = 4_000;
 const NEW_TOKENIZER = 1.35;
 
 export interface ClaudeTraits {
+  /** Takes `thinking: adaptive` and an effort level. An older one refuses both. */
+  takesEffort: boolean;
   /** Thinks whether we ask or not, and can't be told not to. */
   alwaysThinks: boolean;
   /** Thinks unless told not to, and can be told not to. */
@@ -38,7 +40,7 @@ export interface ClaudeTraits {
   newTokenizer: boolean;
 }
 
-const PLAIN: ClaudeTraits = { alwaysThinks: false, canStopThinking: false, refusesForcedTool: false, hasFallback: false, bindsThinking: false, newTokenizer: false };
+const PLAIN: ClaudeTraits = { takesEffort: false, alwaysThinks: false, canStopThinking: false, refusesForcedTool: false, hasFallback: false, bindsThinking: false, newTokenizer: false };
 
 /** "claude-sonnet-5-6" → { family: "sonnet", version: 506 }. A dated id reads as its version. */
 export function claudeVersion(model: string): { family: string; version: number } | null {
@@ -50,16 +52,17 @@ export function claudeTraits(model: string): ClaudeTraits {
   const v = claudeVersion(model);
   if (!v) return PLAIN;
   const { family, version } = v;
-  if (version < 500) return { ...PLAIN, newTokenizer: family === "opus" && version >= 407 };
+  if (version < 500) return { ...PLAIN, takesEffort: version >= 406, newTokenizer: family === "opus" && version >= 407 };
   // Exactly these three are known to take `disabled`. A later one is assumed to refuse it, as the
   // newest Opus and Sonnet do: the cost of being wrong is a little thinking, not a failed call.
   const canStopThinking = (family === "haiku" && version === 505) || ((family === "sonnet" || family === "opus") && version === 500);
   return {
+    takesEffort: true,
     alwaysThinks: !canStopThinking,
     canStopThinking,
     refusesForcedTool: !canStopThinking && family !== "haiku",
     hasFallback: family !== "haiku" && !(family === "sonnet" && version === 500),
-    bindsThinking: family !== "haiku" && version >= (family === "opus" || family === "sonnet" ? 505 : 501),
+    bindsThinking: version >= (family === "fable" || family === "mythos" ? 501 : 505),
     newTokenizer: true,
   };
 }
@@ -99,13 +102,25 @@ export function claudeParams(call: ClaudeCall) {
 /**
  * One call to Claude, in the shape its model accepts. Read the reply with `claudeText`.
  * A model that can only be asked to use a tool now and then answers in words instead, so that one
- * case is asked again, once.
+ * case is asked again, once. The usage is both calls': both are billed.
  */
 export async function askClaude(client: Anthropic, call: ClaudeCall): Promise<Anthropic.Beta.BetaMessage> {
   const params = claudeParams(call) as Anthropic.Beta.MessageCreateParamsNonStreaming;
   const reply = await client.beta.messages.create(params);
   const wordsInstead = call.answerWith && claudeTraits(call.model).refusesForcedTool && reply.stop_reason === "end_turn";
-  return wordsInstead ? client.beta.messages.create(params) : reply;
+  if (!wordsInstead) return reply;
+  const again = await client.beta.messages.create(params);
+  const both = (k: "input_tokens" | "output_tokens" | "cache_read_input_tokens" | "cache_creation_input_tokens") => (reply.usage?.[k] ?? 0) + (again.usage?.[k] ?? 0);
+  return {
+    ...again,
+    usage: {
+      ...again.usage,
+      input_tokens: both("input_tokens"),
+      output_tokens: both("output_tokens"),
+      cache_read_input_tokens: both("cache_read_input_tokens"),
+      cache_creation_input_tokens: both("cache_creation_input_tokens"),
+    },
+  };
 }
 
 /** The words of a reply. Never `content[0]`: a thinking model's first block is its thinking. */

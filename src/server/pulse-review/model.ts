@@ -9,6 +9,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { claudeTraits } from "@/server/ai-call";
 import type { ResolvedAiConfig } from "@/server/ai-provider";
 import { assertAiBudget } from "@/server/ai-budget-gate";
 import { estimateCostUsd, type TokenUsage } from "@/server/ai-pricing";
@@ -55,13 +56,7 @@ const MAX_TOKENS = 32_000;
  * Claude models that think adaptively and take an effort level. Sent to an older one these are a
  * 400, and a workspace chooses its own model, so it is decided by the id and never assumed.
  */
-export function takesEffort(model: string): boolean {
-  const m = /claude-(?:opus|sonnet|haiku|fable|mythos)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(model);
-  if (!m) return false;
-  const major = Number(m[1]);
-  const minor = Number(m[2] ?? 0);
-  return major > 4 || (major === 4 && minor >= 6);
-}
+export const takesEffort = (model: string): boolean => claudeTraits(model).takesEffort;
 
 function explain(error: unknown): ReviewModelError {
   if (error instanceof ReviewModelError) return error;
