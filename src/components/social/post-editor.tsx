@@ -287,11 +287,9 @@ export function PostEditor({
                 <Button size="xs" leadingIcon={<Squares2X2Icon className="size-4" />} aria-expanded={choosing} onClick={() => setChoosing(!choosing)}>
                   {choosing ? "Close pictures" : "Choose a picture"}
                 </Button>
-                {planner.canWrite ? (
-                  <Button size="xs" leadingIcon={<SparklesIcon className="size-4" />} loading={busy === "ai-picture"} disabled={working || !post.text.trim()} onClick={() => void change("picture", "")}>
-                    New idea
-                  </Button>
-                ) : null}
+                <Button size="xs" leadingIcon={<SparklesIcon className="size-4" />} loading={busy === "ai-picture"} disabled={working || !post.text.trim()} onClick={() => void change("picture", "")}>
+                  New idea
+                </Button>
                 <Button size="xs" leadingIcon={<PhotoIcon className="size-4" />} loading={busy === "photo"} onClick={() => fileRef.current?.click()}>
                   My photo
                 </Button>
@@ -407,12 +405,12 @@ export function PostEditor({
               {...words}
               maxLength={3000}
               ref={textRef}
-              placeholder={planner.canWrite ? "Rough notes are fine. Turn them into a post with the button below." : "What do you want to say?"}
+              placeholder="Rough notes are fine. Turn them into a post with the button below."
               readOnly={busy === "ai-words"}
               aria-busy={busy === "ai-words"}
             />
             <p className="text-xs text-[var(--text-4)]">{post.text.length.toLocaleString("en-GB")} of 3,000 characters</p>
-            {planner.canWrite && post.text.trim() ? <ChangeWords notes={post.text.length < NOTES} busy={busy === "ai-words"} disabled={working} onAsk={(ask) => change("words", ask)} /> : null}
+            {post.text.trim() ? <ChangeWords notes={post.text.length < NOTES} busy={busy === "ai-words"} disabled={working} onAsk={(ask) => change("words", ask)} /> : null}
           </section>
 
           <section className="space-y-2">

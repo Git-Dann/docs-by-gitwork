@@ -15,9 +15,29 @@ import { cleanPost, saidIn, strangersIn } from "@/lib/social/clean";
 import { fromPrice } from "@/lib/social/house";
 import { scene, writerCovers } from "@/lib/social/scenes";
 import { completeText, parseJsonObject, resolveAiConfig } from "@/server/ai-provider";
-import { canGenerateAi, ForbiddenError, type EffectiveUser } from "@/server/auth/effective-user";
+import { canGenerateAi, type EffectiveUser } from "@/server/auth/effective-user";
+import { assertWithinRateLimit } from "@/server/rate-limit";
 import { loadProfile, plannerOwner } from "@/server/social";
 import type { SocialArt, SocialPostFields, SocialProfileDTO } from "@/types/social";
+
+/** AI requests a day for someone without the "Use AI" permission: about ten sittings of three posts. */
+export const DAILY_LIMIT = 30;
+
+/**
+ * Everyone on the team may write their own posts with AI (Dan, 23 Dec 2026: "everyone needs this"),
+ * the one place AI doesn't need `ai.generate`. Each request is a small light-tier call, and the
+ * business's AI budget still stops it, but someone without that permission has a daily limit too.
+ * Call it after plannerOwner, which is what keeps guests out.
+ */
+async function withinDailyLimit(user: EffectiveUser): Promise<void> {
+  if (canGenerateAi(user)) return;
+  await assertWithinRateLimit({
+    bucket: `social-ai:${user.workspaceId}:${user.id}`,
+    max: DAILY_LIMIT,
+    windowMs: 24 * 60 * 60 * 1000,
+    message: "That's all the AI writing for today. You can still write and edit posts yourself.",
+  });
+}
 
 const HONEST = `- Use ONLY the facts you are given. Never invent numbers, results, quotes, clients, events, credentials or personal stories. If a fact isn't there, write around it.`;
 
@@ -63,29 +83,34 @@ export interface WriteInput {
 }
 
 export async function writePost(user: EffectiveUser, input: WriteInput): Promise<Omit<SocialPostFields, "date">> {
-  if (!canGenerateAi(user)) throw new ForbiddenError("Writing with AI needs the “Generate with AI” permission. A Super Admin can switch it on for you.");
   const owner = await plannerOwner(user, input.forId);
   const { profile, home } = await loadProfile(user, owner);
   if (!profile.facts.trim()) throw Object.assign(new Error("Add a few facts the writer can use first."), { status: 400 });
+  await withinDailyLimit(user);
 
-  const [ws, saved, photo, clients] = await Promise.all([
+  const [ws, saved, others, photo, clients] = await Promise.all([
     prisma.workspace.findUniqueOrThrow({ where: { id: user.workspaceId } }),
     prisma.socialPost.findMany({ where: { workspaceId: user.workspaceId, userId: owner.id }, orderBy: { createdAt: "desc" }, take: 40, select: { text: true } }),
+    // Colleagues write from the same company facts, so two of them mustn't open the same way (§471).
+    // Only what is already public: a post still being planned stays its owner's business.
+    prisma.socialPost.findMany({ where: { workspaceId: user.workspaceId, userId: { not: owner.id }, postedAt: { not: null } }, orderBy: { postedAt: "desc" }, take: 20, select: { text: true } }),
     prisma.socialPhoto.findFirst({ where: { workspaceId: user.workspaceId, userId: owner.id }, orderBy: { createdAt: "desc" }, select: { id: true } }),
     prisma.workspaceClient.findMany({ where: { workspaceId: user.workspaceId, slug: { notIn: profile.brands } }, select: { name: true } }),
   ]);
 
   const covers = writerCovers(profile.packs, !!photo);
   const topic = input.topic.trim() || (profile.topics.length ? profile.topics[(saved.length + input.slot) % profile.topics.length] : "choose from the facts");
-  const used = [...input.used, ...saved.map((p) => p.text.split("\n")[0])].slice(0, 60);
+  const used = [...input.used, ...saved.map((p) => p.text.split("\n")[0]).slice(0, 40), ...others.map((p) => p.text.split("\n")[0].slice(0, 200))].slice(0, 80);
+  // Different for each person, or everyone's first posts would get the same way in and picture.
+  const seed = saved.length + [...owner.id].reduce((n, c) => n + c.charCodeAt(0), 0);
   // Offered in a different order each time, or the first in the list wins too often.
-  const start = (saved.length + input.used.length + input.slot * 2) % covers.length;
+  const start = (seed + input.used.length + input.slot * 2) % covers.length;
   const pictures = [...covers.slice(start), ...covers.slice(0, start)];
 
   const prompt = `Write one LinkedIn post for ${owner.name}${profile.role ? `, ${profile.role}` : ""}.
 VOICE: ${profile.voice || "Plain, warm and direct."}
 SUBJECT: ${topic}
-WAY IN: ${WAYS_IN[(saved.length + input.slot) % WAYS_IN.length]}
+WAY IN: ${WAYS_IN[(seed + input.slot) % WAYS_IN.length]}
 LINK FOR THE FIRST COMMENT: ${profile.link || "none. Make the comment a friendly line with no link."}
 
 <facts>
@@ -170,11 +195,11 @@ export interface ChangeInput {
  * The post itself vouches for the names in it: a person may have typed one that isn't in the facts.
  */
 export async function changePost(user: EffectiveUser, input: ChangeInput): Promise<{ text?: string; art?: SocialArt; check: string }> {
-  if (!canGenerateAi(user)) throw new ForbiddenError("Writing with AI needs the “Generate with AI” permission. A Super Admin can switch it on for you.");
   const owner = await plannerOwner(user, input.forId);
   const { profile, home } = await loadProfile(user, owner);
   const words = input.what === "words";
   if (words && !input.ask) throw Object.assign(new Error("Say what to change."), { status: 400 });
+  await withinDailyLimit(user);
 
   const [ws, photo, clients] = await Promise.all([
     prisma.workspace.findUniqueOrThrow({ where: { id: user.workspaceId } }),

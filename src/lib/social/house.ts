@@ -29,6 +29,9 @@ export const GITWORK_PROFILE: SocialProfileDTO = {
   days: [2, 4],
 };
 
+/** Subjects anyone can write about from what they do, offered to someone setting up (§471). */
+export const START_TOPICS = ["How I work", "Something I learned", "Working with AI", "Advice for people starting out", "What my job is really like"];
+
 export const EMPTY_PROFILE: SocialProfileDTO = { role: "", voice: "", topics: [], facts: "", link: "", brands: [], packs: [], days: [2, 4] };
 
 /** Gitwork's prices are all "from" prices, so an image never shows one as a flat fee. */
