@@ -1,4 +1,4 @@
-/** The library reads scans and pictures on whichever AI key the business has (§486). */
+/** The library reads scans and pictures on whichever AI key the business has (§489). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const keys = vi.hoisted(() => ({ has: new Set<string>() }));
@@ -45,8 +45,12 @@ vi.mock("openai", () => ({
 }));
 
 const anthropicBodies = vi.hoisted(() => [] as Record<string, unknown>[]);
+const anthropicOptions = vi.hoisted(() => [] as { timeout?: number }[]);
 vi.mock("@anthropic-ai/sdk", () => ({
   default: class {
+    constructor(options: { timeout?: number }) {
+      anthropicOptions.push(options);
+    }
     beta = {
       messages: {
         create: async (body: Record<string, unknown>) => {
@@ -69,6 +73,7 @@ beforeEach(() => {
   budget.stop = null;
   openaiBodies.length = 0;
   anthropicBodies.length = 0;
+  anthropicOptions.length = 0;
   openaiReply.finish = "stop";
   recordAiUsage.mockClear();
   fetchMock.mockReset();
@@ -76,7 +81,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("reading a scan without an Anthropic key (§486)", () => {
+describe("reading a scan without an Anthropic key (§489)", () => {
   it("reads it on OpenAI, sending the PDF as a file part, on the cheap model", async () => {
     keys.has = new Set(["OPENAI"]);
     const read = await readLibraryFile("ws", "pdf", "application/pdf", PDF);
@@ -141,6 +146,8 @@ describe("reading a scan without an Anthropic key (§486)", () => {
     const body = anthropicBodies[0] as { model: string; messages: { content: { type: string }[] }[] };
     expect(body.model).toBe(ASSISTANT_MODELS.ANTHROPIC.everyday);
     expect(body.messages[0].content[0].type).toBe("document");
+    expect(body).not.toHaveProperty("tools");
+    expect(anthropicOptions[0].timeout).toBe(180_000);
     expect(openaiBodies).toHaveLength(0);
     expect(fetchMock).not.toHaveBeenCalled();
   });

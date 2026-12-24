@@ -10,7 +10,7 @@
  *
  * The AI is only called for scans and pictures, with the workspace's own key, on the cheap model,
  * and the cost is recorded like every other AI call. Whichever of Anthropic, OpenAI or Gemini the
- * business has will do (§486), picked the way Dispatch picks (Anthropic first). With no key those
+ * business has will do (§489), picked the way Dispatch picks (Anthropic first). With no key those
  * files are kept and marked "needs a look", never silently dropped.
  */
 
@@ -193,6 +193,8 @@ const TRANSCRIBE =
   "what it shows. Don't add commentary or a summary.";
 const ROLE = "You read files for a business's document library.";
 const MAX_OUT = 16_000;
+/** One try at one file: a stuck call must not leave it "reading" for half an hour. */
+const READ_TIMEOUT_MS = 180_000;
 /** Gemini's flash model thinks first, inside the output cap, so it gets room for that on top. */
 const GEMINI_THINKING_ROOM = 4_000;
 
@@ -224,6 +226,7 @@ async function readWithAssistantModel(chosen: ChosenProvider, model: string, fil
     maxTokens: MAX_OUT,
     thinking: false,
     effort: "low",
+    timeoutMs: READ_TIMEOUT_MS,
   });
   const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
   return { text, partial: res.stop === "max_tokens", refused: res.stop === "refusal", usage: res.usage, model: res.model };
@@ -250,7 +253,7 @@ export async function readWithGemini(apiKey: string, model: string, file: FileTo
       contents: [{ role: "user", parts: [{ inline_data: { mime_type: file.mime, data: file.data } }, { text: TRANSCRIBE }] }],
       generationConfig: { maxOutputTokens: MAX_OUT + GEMINI_THINKING_ROOM },
     }),
-    signal: AbortSignal.timeout(180_000),
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
   const body = (await res.json().catch(() => ({}))) as GeminiReply;
   if (!res.ok) throw new Error(`Gemini couldn't read it: ${body.error?.message ?? `error ${res.status}`}`);

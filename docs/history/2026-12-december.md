@@ -10120,7 +10120,7 @@ whoever can open the client in Portal gets the player. That is everyone on staff
 - The client never hears it: a wiki share is the summary, not the recording.
 - ⚠️ It applies to recordings filed before this too.
 
-## §486 — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
+## §489 — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
 
 §397 moved Dispatch and the phone onto any of the three providers, but the library still needed an
 Anthropic key to read a scanned PDF or a picture, and marked the file "needs a look" without one.
@@ -10134,6 +10134,8 @@ Anthropic key to read a scanned PDF or a picture, and marked the file "needs a l
 - **Gemini** goes through its own `generateContent` API with the file inline, because its
   OpenAI-compatible endpoint isn't documented to take a PDF. Its thinking tokens are billed as
   output, so they're counted in the usage, and they get 4,000 tokens of room above the 16,000 cap.
+- Each try is given three minutes (`timeoutMs` on the shared call), as before, so a stuck one can't
+  leave a file "reading" for half an hour.
 - A refusal is now its own reason ("The AI declined to read it"), not "No text was found".
 - The budget's hard stop and the usage record are unchanged; the record names the provider used.
 - The "needs a key" reason, the Library page's note and the demo say any of the three keys will do.

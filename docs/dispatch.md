@@ -161,7 +161,7 @@ The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`)
    key it uses OpenAI (GPT-5 mini / GPT-5) or Gemini (Flash / Pro, Google's "-latest" aliases):
    the provider chosen in Settings → Integrations if it has a key, then OpenAI, then Gemini
    (§397, `src/server/assistant-model/`). A chat stays on the provider it started on. The
-   library's scans and pictures are read the same way, on that provider's cheap model (§486).
+   library's scans and pictures are read the same way, on that provider's cheap model (§489).
 3. For code questions, the server's `GITHUB_TOKEN` must be able to read the clients' repos.
    For design questions, add a Figma token in Dispatch → Knowledge base (the Figma row) from an account that can see
    the clients' files.

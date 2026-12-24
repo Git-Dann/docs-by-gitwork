@@ -46,7 +46,7 @@ function imagePart(source: unknown): UserPart | null {
 
 /**
  * A PDF (Anthropic's document block) as Chat Completions' file part. OpenAI takes PDFs this way;
- * Dispatch's library reads scans with it (§486). Gemini's files go through its own API instead.
+ * Dispatch's library reads scans with it (§489). Gemini's files go through its own API instead.
  */
 function documentPart(source: unknown): UserPart | null {
   const s = source as { type?: string; media_type?: string; data?: string } | undefined;
@@ -236,7 +236,7 @@ export function reasoningEffort(flavour: Flavour, model: string, args: Pick<Step
 }
 
 export async function openAiCompatStep(flavour: Flavour, apiKey: string, args: StepArgs): Promise<StepResult> {
-  const client = new OpenAI({ apiKey, maxRetries: 2, ...(flavour === "gemini" ? { baseURL: GEMINI_BASE_URL } : {}) });
+  const client = new OpenAI({ apiKey, maxRetries: 2, ...(args.timeoutMs ? { timeout: args.timeoutMs } : {}), ...(flavour === "gemini" ? { baseURL: GEMINI_BASE_URL } : {}) });
   const effort = reasoningEffort(flavour, args.model, args);
   const cap = args.maxTokens + (effort ? REASONING_HEADROOM : 0);
   const body = {
