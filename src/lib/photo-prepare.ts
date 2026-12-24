@@ -11,6 +11,18 @@ const WORKING_SIDE = 1600;
 /** Side of the square that's saved. The page shows it at 152px, so this is sharp on any screen. */
 export const SAVED_SIDE = 640;
 const MAX_BYTES = 60 * 1024 * 1024;
+/** Nothing bigger than this is ever sent or stored as a profile photo. */
+export const SAVED_BYTES = 100 * 1000;
+/** Tried in order until one fits: a little quality first, then size. */
+const SAVE_STEPS = [
+  { side: SAVED_SIDE, quality: 0.86 },
+  { side: SAVED_SIDE, quality: 0.76 },
+  { side: SAVED_SIDE, quality: 0.64 },
+  { side: 480, quality: 0.7 },
+  { side: 480, quality: 0.55 },
+  { side: 360, quality: 0.6 },
+  { side: 320, quality: 0.4 },
+] as const;
 
 export interface PreparedPhoto {
   canvas: HTMLCanvasElement;
@@ -81,15 +93,21 @@ export async function preparePhoto(file: Blob & { name?: string }): Promise<Prep
   }
 }
 
-/** The framed square as a small JPEG `data:` URL, ready to send: tens of KB, not megabytes. */
+/** The framed square as a small JPEG `data:` URL, ready to send: always under 100KB. */
 export async function cropToDataUrl(photo: PreparedPhoto, crop: PhotoCrop): Promise<string> {
   const s = cropSquare(photo.width, photo.height, crop);
-  const side = Math.max(1, Math.min(SAVED_SIDE, Math.round(s.size)));
-  const blob = await toBlob(draw(photo.canvas, [s.left, s.top, s.size, s.size], side, side), "image/jpeg", 0.88);
+  let blob: Blob | null = null;
+  for (const step of SAVE_STEPS) {
+    const side = Math.max(1, Math.min(step.side, Math.round(s.size)));
+    blob = await toBlob(draw(photo.canvas, [s.left, s.top, s.size, s.size], side, side), "image/jpeg", step.quality);
+    if (blob.size <= SAVED_BYTES) break;
+  }
+  if (!blob || blob.size > SAVED_BYTES) throw new Error("We couldn't make that photo small enough. Try another.");
+  const small = blob;
   return new Promise((done, fail) => {
     const reader = new FileReader();
     reader.onload = () => done(String(reader.result));
     reader.onerror = () => fail(new Error("Your browser couldn't prepare that photo. Try another."));
-    reader.readAsDataURL(blob);
+    reader.readAsDataURL(small);
   });
 }
