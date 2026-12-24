@@ -313,8 +313,8 @@ export function StarterList() {
   // of insertion order — then the Claude Design 2.0 tutorial steps last of all, since they're
   // sequential/depend on prior context and are a poor "first thing to try." Their own relative
   // order is preserved (not alphabetized) so the 10-step sequence still reads 1→10 within that
-  // group. The other sort options are a plain client-side re-sort — 188 entries is small enough
-  // that none of this needs a server round-trip.
+  // group. The other sort options are a plain client-side re-sort — a few hundred entries is
+  // small enough that none of this needs a server round-trip.
   const sorted = useMemo(() => {
     if (sort === "featured") {
       const approved = filtered.filter((s) => s.featured);

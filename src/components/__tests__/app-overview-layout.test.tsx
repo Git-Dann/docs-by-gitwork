@@ -32,8 +32,14 @@ vi.mock("@/components/dashboard/hq-today-band", () => ({
   HqTodayBand: ({ access }: { access: Record<string, unknown> }) => <div data-block="today" data-access={JSON.stringify(access)} />,
 }));
 vi.mock("@/components/dashboard/needs-you-card", () => ({ NeedsYouCard: marker("needs-you") }));
-vi.mock("@/components/dashboard/on-your-desk-card", () => ({ OnYourDeskCard: marker("desk") }));
-vi.mock("@/components/dashboard/dev-overview", () => ({ DevOverview: marker("my-day") }));
+vi.mock("@/components/dashboard/on-your-desk-card", () => ({
+  OnYourDeskCard: (p: { index: number; canApproveLeave: boolean; canReviewExpenses: boolean }) => (
+    <div data-block="desk" data-index={p.index} data-leave={String(p.canApproveLeave)} data-expenses={String(p.canReviewExpenses)} />
+  ),
+}));
+vi.mock("@/components/dashboard/dev-overview", () => ({
+  DevOverview: ({ startIndex }: { startIndex: number }) => <div data-block="my-day" data-index={startIndex} />,
+}));
 vi.mock("@/components/tasks/daily-rollup", () => ({ DailyRollup: marker("rollup") }));
 vi.mock("@/components/tasks/broadcast-composer", () => ({ BroadcastComposer: marker("broadcast") }));
 for (const [path, name] of [
@@ -129,6 +135,46 @@ describe("HQ follows the role's layout (§381)", () => {
     state.account = { role: "DEVELOPER", permissions: ["clients"], name: "Ali", dashboard: { blocks: ["retired-block"], tabs: false } };
     await render();
     expect(blocks()).toEqual(["today", "my-day"]);
+  });
+});
+
+describe("what each card is told (§486)", () => {
+  const desk = () => host.querySelector('[data-block="desk"]')!;
+
+  it("keeps leave and expenses apart, and gives an Admin neither by role", async () => {
+    state.account = { role: "ADMIN", permissions: ["clients", "seeAllClients", "backstage"], name: "Ada", dashboard: null };
+    await render();
+    expect([desk().getAttribute("data-leave"), desk().getAttribute("data-expenses")]).toEqual(["false", "false"]);
+
+    act(() => root.unmount());
+    root = createRoot(host);
+    state.account = { role: "STAFF", permissions: ["clients", "seeAllClients", "backstage", "backstage.expenses"], name: "Eli", dashboard: null };
+    await render();
+    expect([desk().getAttribute("data-leave"), desk().getAttribute("data-expenses")]).toEqual(["false", "true"]);
+  });
+
+  it("numbers straight through, whatever comes before", async () => {
+    state.account = {
+      role: "SUPER_ADMIN",
+      permissions: [],
+      name: "Dan",
+      dashboard: { blocks: ["desk", "my-day", "pulse", "docs", "agentic"], tabs: false },
+    };
+    await render();
+    const numbers = [...host.querySelectorAll("[data-index]")].map((e) => [e.getAttribute("data-block"), e.getAttribute("data-index")]);
+    // My day is three cards, so what follows it starts three on.
+    expect(numbers).toEqual([["desk", "1"], ["my-day", "2"], ["pulse", "5"], ["docs", "6"], ["agentic", "7"]]);
+  });
+
+  it("numbers the Workspace tab's card after its tiles, not from the top again", async () => {
+    window.localStorage.setItem("foundry.hq.tab.v1", "workspace");
+    state.account = { role: "SUPER_ADMIN", permissions: [], name: "Dan", dashboard: null };
+    await render();
+    await act(async () => (host.querySelector("#hq-tab-workspace") as HTMLElement).click());
+    const numbers = [...host.querySelectorAll("#hq-panel [data-index]")].map((e) => Number(e.getAttribute("data-index")));
+    expect(numbers.length).toBeGreaterThan(3);
+    expect(numbers).toEqual(numbers.map((_, i) => numbers[0] + i));
+    window.localStorage.clear();
   });
 });
 

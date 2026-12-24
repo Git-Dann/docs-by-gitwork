@@ -1,8 +1,4 @@
-// Permission helpers shared across the HQ dashboard. The old ATTENTION_CARDS
-// registry was collapsed into the unified <OnYourDeskCard> in src/components/
-// dashboard/on-your-desk-card.tsx — the per-card components (ApprovalsCard,
-// OverdueTasksCard, ProposalsSignoffCard) still live in this directory and
-// can be reused as standalone admin views later.
+// Permission helper shared across the HQ dashboard.
 
 import { isAtLeast } from "@/types/auth";
 

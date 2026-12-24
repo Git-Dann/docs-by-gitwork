@@ -6,8 +6,7 @@
  *
  * Nothing here fetches anything new. Each tile reads a query another card on the page
  * already makes (same React Query key, so it's a cache hit): your task attention (On your
- * desk), the standup roster (Daily roll-up), Care's queue summaries, Pulse's stats and the
- * calendar. A tile only appears for someone who can see its source, so the band never
+ * desk), Care's queue summaries, Pulse's stats and the calendar. A tile only appears for someone who can see its source, so the band never
  * shows a figure the card below it would refuse to show.
  */
 
@@ -19,14 +18,13 @@ import {
   CalendarDaysIcon,
   ClipboardDocumentCheckIcon,
   LifebuoyIcon,
-  MegaphoneIcon,
   IdentificationIcon,
   ReceiptPercentIcon,
   SignalIcon,
   SunIcon,
 } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
-import { useTaskAttention, useRollupRoster, useMyDay } from "@/hooks/use-tasks";
+import { useTaskAttention, useMyDay } from "@/hooks/use-tasks";
 import { useClientQueueSummaries } from "@/hooks/use-support";
 import { useExpenses, useLeaveRequests } from "@/hooks/use-backstage";
 import { useHrOverview } from "@/hooks/use-hr";
@@ -45,7 +43,6 @@ export type TodayBandAccess = {
   myStandup?: boolean;
   /** Where "My tasks" points: the desk card on HQ, the task list on the developer view. */
   tasksHref?: string;
-  rollup: boolean;
   care: boolean;
   pulse: boolean;
   calendar: boolean;
@@ -59,7 +56,6 @@ export function HqTodayBand({ access }: { access: TodayBandAccess }) {
   const tiles: ReactNode[] = [];
   if (access.tasks) tiles.push(<TasksTile key="tasks" href={access.tasksHref ?? "#hq-desk"} />);
   if (access.myStandup) tiles.push(<MyStandupTile key="my-standup" />);
-  if (access.rollup) tiles.push(<StandupTile key="standup" />);
   if (access.care) tiles.push(<CareTile key="care" />);
   if (access.pulse) tiles.push(<PulseTile key="pulse" />);
   if (access.calendar) tiles.push(<NextMeetingTile key="meeting" />);
@@ -138,6 +134,15 @@ function Tile({
   );
 }
 
+/** The figure didn't load. Said in words: a 0 or a dash would read as an answer (§486). */
+function FailedTile({ what, ...tile }: { what: string; href: string; label: string; icon: React.ComponentType<{ className?: string }>; external?: boolean }) {
+  return (
+    <Tile {...tile}>
+      <p className="mt-1 text-sm text-[var(--text-3)]">Couldn&apos;t load {what} just now.</p>
+    </Tile>
+  );
+}
+
 function TileSkeleton() {
   return (
     <div className="flex min-h-[104px] flex-col justify-between rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3">
@@ -151,16 +156,10 @@ function TileSkeleton() {
 function TasksTile({ href }: { href: string }) {
   const q = useTaskAttention({ mine: true });
   if (q.isPending) return <TileSkeleton />;
-  if (!q.data) {
-    return (
-      <Tile href={href} icon={ClipboardDocumentCheckIcon} label="My tasks" tone="neutral">
-        <p className="text-sm text-[var(--text-3)]">Couldn&apos;t load your tasks.</p>
-      </Tile>
-    );
-  }
-  const overdue = q.data?.overdueCount ?? 0;
-  const dueSoon = q.data?.dueSoonCount ?? 0;
-  const doing = q.data?.doingCount ?? 0;
+  if (!q.data) return <FailedTile href={href} icon={ClipboardDocumentCheckIcon} label="My tasks" what="your tasks" />;
+  const overdue = q.data.overdueCount ?? 0;
+  const dueSoon = q.data.dueSoonCount ?? 0;
+  const doing = q.data.doingCount ?? 0;
   return (
     <Tile href={href} icon={ClipboardDocumentCheckIcon} label="My tasks" tone={overdue > 0 ? "danger" : "neutral"}>
       <BigFigure value={overdue} unit="overdue" />
@@ -175,68 +174,10 @@ function TasksTile({ href }: { href: string }) {
   );
 }
 
-/** Two rings: the outer is the morning standup, the inner the end of day. */
-function StandupRing({ am, pm, total }: { am: number; pm: number; total: number }) {
-  const ring = (r: number, frac: number, colour: string) => {
-    const c = 2 * Math.PI * r;
-    return (
-      <>
-        <circle cx="22" cy="22" r={r} fill="none" stroke="var(--surface-2)" strokeWidth="4" />
-        <circle
-          cx="22"
-          cy="22"
-          r={r}
-          fill="none"
-          stroke={colour}
-          strokeWidth="4"
-          strokeDasharray={`${c * frac} ${c}`}
-          transform="rotate(-90 22 22)"
-          className="transition-[stroke-dasharray] duration-700"
-        />
-      </>
-    );
-  };
-  const f = (n: number) => (total > 0 ? Math.min(1, n / total) : 0);
-  return (
-    <svg width="44" height="44" viewBox="0 0 44 44" aria-hidden className="shrink-0">
-      {ring(19, f(am), "var(--brand-500)")}
-      {ring(12, f(pm), "var(--text-3)")}
-    </svg>
-  );
-}
-
-function StandupTile() {
-  const q = useRollupRoster(true);
-  if (q.isPending) return <TileSkeleton />;
-  const devs = q.data?.devs ?? [];
-  const total = devs.length;
-  const am = devs.filter((d) => d.amPushedAt).length;
-  const pm = devs.filter((d) => d.pmPushedAt).length;
-  const waitingAm = total - am;
-  return (
-    <Tile href="#hq-rollup" icon={MegaphoneIcon} label="Standups today" tone={total > 0 && pm === total ? "success" : "neutral"}>
-      <div className="mt-1 flex items-center justify-between gap-3">
-        <BigFigure value={am} unit={`of ${total} posted AM`} />
-        <StandupRing am={am} pm={pm} total={total} />
-      </div>
-      <p className="mt-1 flex items-center gap-3 text-[10px] text-[var(--text-4)]" style={MONO}>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-[2px] bg-[var(--brand-500)]" />
-          AM {am}/{total}
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="h-1.5 w-1.5 rounded-[2px] bg-[var(--text-3)]" />
-          PM {pm}/{total}
-        </span>
-        {waitingAm > 0 ? <span>· {waitingAm} to post</span> : null}
-      </p>
-    </Tile>
-  );
-}
-
 function CareTile() {
   const q = useClientQueueSummaries(true);
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="/app/care" icon={LifebuoyIcon} label="Care waiting" what="Care" />;
   const summaries = Object.values(q.data?.summaries ?? {});
   const awaiting = summaries.reduce((n, s) => n + s.awaiting, 0);
   const oldest = summaries
@@ -256,12 +197,21 @@ function CareTile() {
 function PulseTile() {
   const q = usePulseStats(true);
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="/app/pulse" icon={SignalIcon} label="Pulse health" what="Pulse" />;
   const s = q.data;
-  const tiers = s?.healthTiers ?? { green: 0, amber: 0, red: 0 };
-  const critical = s?.totalCriticalGaps ?? 0;
+  const tiers = s.healthTiers ?? { green: 0, amber: 0, red: 0 };
+  const critical = s.totalCriticalGaps ?? 0;
+  // Nothing scored: there is no average, and a dash beside "avg health" reads as a fault.
+  if (s.avgHealthScore == null) {
+    return (
+      <Tile href="/app/pulse" icon={SignalIcon} label="Pulse health" tone="neutral">
+        <p className="mt-1 text-sm text-[var(--text-3)]">No scored scans yet.</p>
+      </Tile>
+    );
+  }
   return (
     <Tile href="/app/pulse" icon={SignalIcon} label="Pulse health" tone={critical > 0 ? "danger" : "neutral"}>
-      <BigFigure value={s?.avgHealthScore ?? null} unit={critical > 0 ? `avg · ${critical} critical` : "avg health"} />
+      <BigFigure value={s.avgHealthScore ?? null} unit={critical > 0 ? `avg · ${critical} critical` : "avg health"} />
       <SplitBar
         parts={[
           { label: "healthy", n: tiers.green, colour: "var(--success-500)" },
@@ -281,6 +231,7 @@ function NextMeetingTile() {
     retry: false,
   });
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="https://calendar.google.com" external icon={CalendarDaysIcon} label="Next meeting" what="your calendar" />;
   const events = q.data?.connected ? q.data.events ?? [] : [];
   const next = nowOrNext(events, new Date());
   if (!next) {
@@ -317,6 +268,7 @@ function NextMeetingTile() {
 function MyStandupTile() {
   const q = useMyDay();
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="#dev-myday" icon={SunIcon} label="My standup" what="your standup" />;
   const am = q.data?.update?.amPushedAt ?? null;
   const pm = q.data?.update?.pmPushedAt ?? null;
   const time = (iso: string) => new Date(iso).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
@@ -345,6 +297,7 @@ function MyStandupTile() {
 function LeaveTile() {
   const q = useLeaveRequests("team", "PENDING");
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="/app/backstage?area=approvals" icon={SunIcon} label="Leave to approve" what="leave requests" />;
   const waiting = Array.isArray(q.data) ? q.data.length : 0;
   return (
     <Tile href="/app/backstage?area=approvals" icon={SunIcon} label="Leave to approve" tone={waiting > 0 ? "warning" : "neutral"}>
@@ -356,6 +309,7 @@ function LeaveTile() {
 function ExpensesTile() {
   const q = useExpenses("team", "SUBMITTED");
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="/app/backstage?area=expenses" icon={ReceiptPercentIcon} label="Expenses to review" what="expenses" />;
   const waiting = Array.isArray(q.data) ? q.data.length : 0;
   return (
     <Tile href="/app/backstage?area=expenses" icon={ReceiptPercentIcon} label="Expenses to review" tone={waiting > 0 ? "warning" : "neutral"}>
@@ -367,6 +321,7 @@ function ExpensesTile() {
 function HrTile() {
   const q = useHrOverview(true);
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) return <FailedTile href="/app/staff" icon={IdentificationIcon} label="Coming up" what="HR reminders" />;
   const comingUp = Array.isArray(q.data?.comingUp) ? q.data.comingUp.length : 0;
   const missing = Array.isArray(q.data?.missing) ? q.data.missing.length : 0;
   return (

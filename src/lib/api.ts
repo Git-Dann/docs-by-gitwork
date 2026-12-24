@@ -2489,29 +2489,6 @@ export async function getDeskHolidays(): Promise<DeskHolidays> {
   return apiFetch("/api/desk/holidays");
 }
 
-export interface MeetingSummaryResponse {
-  summary: string;
-  cached: boolean;
-  cachedAt?: string;
-  generatedBy?: string | null;
-}
-
-export async function generateMeetingSummary(data: {
-  eventId: string;
-  eventTitle: string;
-  eventDate: string;
-  attendees: string[];
-  channelIds?: string[];
-  /** Bypass the workspace cache and regenerate. */
-  force?: boolean;
-}): Promise<MeetingSummaryResponse> {
-  return apiFetch("/api/integrations/meeting-summary", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(data),
-  });
-}
-
 // ─── Scribe (client meeting notes) ─────────────────────────────────────────
 
 export type ScribeMeetingStatus =
@@ -3031,7 +3008,6 @@ import type {
   TaskPriority,
   TaskLabel,
   ClientTaskSummary,
-  TaskCounts,
   TaskAttentionDTO,
   MyDayDTO,
   DailyUpdateDTO,
@@ -3079,10 +3055,6 @@ export function getCardLinks(id: string): Promise<{ linked: TaskDTO[]; candidate
 
 export function getTask(id: string): Promise<TaskDetailDTO> {
   return apiFetch(`/api/tasks/${id}`);
-}
-
-export function getTaskCounts(): Promise<TaskCounts> {
-  return apiFetch("/api/tasks/counts");
 }
 
 /** Product card fields on a task (src/lib/tasks/product-cards.ts). */
@@ -3281,8 +3253,8 @@ export function getTaskAttention(opts: { mine?: boolean } = {}): Promise<TaskAtt
 
 /**
  * Push a single task as a Block Kit card to its client's linked Slack channel.
- * Used by the per-task "Push" test buttons on HQ — does NOT count as the
- * daily standup (its SlackMessageRef carries kind "TEST_PUSH").
+ * Used by "To Slack" on HQ's Desk, which asks first. Doesn't count as the daily
+ * standup (its SlackMessageRef carries kind "TEST_PUSH").
  */
 export function pushTaskToSlack(
   taskId: string,

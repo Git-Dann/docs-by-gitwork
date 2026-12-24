@@ -1036,7 +1036,7 @@ retainer-vs-fixed reasoning or the confidence hedge.
     slug: "prompt-builder",
     name: "Prompt Builder",
     summary:
-      "Paste any rough or draft prompt and get back the best possible version of it — diagnosed and rebuilt against Anthropic's own prompt-engineering framework, not just tightened up.",
+      "Paste any rough prompt and get back the best version of it — diagnosed and rebuilt against Anthropic's own prompt-engineering framework, not just tightened up.",
     description:
       "A **prompt about prompts** — the one to reach for before copying any other starter out of this library. Paste in a rough draft (yours, ChatGPT's, a colleague's, or one you're about to write from scratch) and it diagnoses exactly which real, documented prompt-engineering technique is missing — explicit success criteria, multishot examples, chain-of-thought space, XML structuring, long-context grounding, response prefilling, or task-chaining — then rebuilds the prompt to match, scaled to how complex the underlying task actually is. It never invents a new goal for your prompt and never over-engineers a one-line utility prompt into a five-page spec. Best practice: run every new Starter you write through this once before you save it.",
     type: "PROMPT",
@@ -1172,7 +1172,7 @@ Work through the framework above deliberately, then give me:
     slug: "pulse-scan-action-plan",
     name: "Pulse Scan Action Plan",
     summary:
-      "Paste your Pulse scan's health score, production blockers, critical gaps and weak categories — get back a single, triaged, sequenced remediation plan, whatever's actually wrong.",
+      "Paste your Pulse scan's health score, blockers, critical gaps and weak categories — get back one triaged, sequenced remediation plan, whatever's actually wrong.",
     description:
       "A **prompt** for the moment right after a Pulse scan finishes: paste in the scan's health score, its production blockers, critical gaps and weakest categories, and it works out — dynamically, not from a fixed script — what's actually wrong, what has to be fixed before the project can ship, what's a cheap quick win, and what's a longer workstream. Gitwork-recommended as the default next step after any scan; when one domain clearly dominates the weak list, it names the matching category-specific Starter in this library (Security Hardening, Performance & Core Web Vitals, SEO & AI Discoverability, Legal & Compliance, or AI Era Readiness) so you can go deep on that one area instead.",
     type: "PROMPT",
@@ -1312,7 +1312,7 @@ Work through the reference framework above, then give me:
     slug: "pulse-fix-security-authentication",
     name: "Pulse Fix: Security & Authentication Hardening",
     summary:
-      "Paste your Pulse scan's Security, Secrets & Keys, and Authentication findings — get back a prioritised hardening plan, ordered so nothing gets fixed in a way that breaks live sessions.",
+      "Paste your Pulse scan's Security, Secrets & Keys, and Authentication findings — get back a prioritised hardening plan that won't break live sessions.",
     description:
       "A **prompt** for when a Pulse scan comes back weak specifically in **Security & Authentication** — the double-weighted domain covering headers/transport security, exposed secrets, and auth posture. Paste in the failed/warned checks from that domain and it returns a concrete, sequenced hardening plan: which headers to add and in what order (report-only before enforced), how to treat an exposed secret as a P0 credential-rotation event rather than a config tweak, and how to layer MFA/passkeys onto existing auth without locking out current users. Gitwork-recommended as the deep-dive companion to the Pulse Scan Action Plan when Security & Authentication is the dominant weak domain.",
     type: "PROMPT",
@@ -1438,7 +1438,7 @@ Work through the reference framework above, then give me:
     slug: "pulse-fix-performance-core-web-vitals",
     name: "Pulse Fix: Performance & Core Web Vitals",
     summary:
-      "Paste your Pulse scan's Performance findings and PageSpeed numbers — get back a prioritised plan ordered by Core Web Vitals impact, not just a list of failed checks.",
+      "Paste your Pulse scan's Performance findings and PageSpeed numbers — get a prioritised plan ordered by Core Web Vitals impact, not a list of failed checks.",
     description:
       "A **prompt** for when a Pulse scan comes back weak on **Performance** (the largest lever inside the Infrastructure & DevOps domain). Paste in the failed/warned checks — next-gen images, HTTP/3, lazy loading, critical CSS, minification — plus any PageSpeed numbers you have, and it returns a plan ordered by actual Core Web Vitals impact (LCP first, since it's usually the biggest score driver and the easiest to move), with a measure-before/measure-after discipline baked in so you can prove each fix actually helped. Gitwork-recommended as the deep-dive companion to the Pulse Scan Action Plan when Performance dominates the weak list.",
     type: "PROMPT",
@@ -1553,7 +1553,7 @@ Work through the reference framework above, then give me:
     slug: "pulse-fix-seo-ai-discoverability",
     name: "Pulse Fix: SEO & AI Discoverability",
     summary:
-      "Paste your Pulse scan's SEO and AEO findings — get back a plan that covers both classic search engines and the new AI answer engines, in the right order for your project's stage.",
+      "Paste your Pulse scan's SEO and AEO findings — get a plan covering classic search engines and the new AI answer engines, in the right order for your stage.",
     description:
       "A **prompt** for when a Pulse scan comes back weak on **SEO** or the newer **AEO & AI Discoverability** category. Paste in the failed/warned checks — structured data, canonical URLs, sitemaps, Open Graph, plus the AI-era checks like llms.txt, AI-crawler access, and crawl-without-JS content — and it returns a plan that treats classic technical SEO and answer-engine optimisation as one connected system rather than two separate audits, sequenced so foundational crawlability comes before content-level polish. Gitwork-recommended as the deep-dive companion to the Pulse Scan Action Plan when SEO & Presence or AI Era discoverability dominates the weak list.",
     type: "PROMPT",
@@ -1682,7 +1682,7 @@ Work through the reference framework above, then give me:
     slug: "pulse-fix-legal-compliance",
     name: "Pulse Fix: Legal & Compliance Remediation",
     summary:
-      "Paste your Pulse scan's Legal & Compliance findings and target markets — get back a prioritised remediation plan, with an honest line drawn between 'fix this yourself' and 'this needs an actual lawyer.'",
+      "Paste your Pulse scan's Legal & Compliance findings and markets — get a remediation plan, with a clear line between 'fix this yourself' and 'call a lawyer.'",
     description:
       "A **prompt** for when a Pulse scan comes back weak on **Legal & Compliance** (a double-weighted domain, and one where two specific misses — a missing privacy policy or terms of service — hard-cap the entire health score at 65). Paste in the findings and target markets, and it returns a jurisdiction-aware remediation plan covering GDPR/UK-GDPR/CCPA/LGPD/EU AI Act/cookie-consent basics, with an explicit, honest boundary around what a template/checklist can responsibly cover versus what genuinely needs a lawyer. Gitwork-recommended as the deep-dive companion to the Pulse Scan Action Plan when Legal & Compliance dominates the weak list.",
     type: "PROMPT",
@@ -1797,7 +1797,7 @@ Work through the reference framework above, then give me:
     slug: "pulse-fix-ai-era-readiness",
     name: "Pulse Fix: AI Era Readiness",
     summary:
-      "Paste your Pulse scan's AI Readiness, AI Safety, and Vibe Code Hygiene findings — get back a plan for the specific things AI-powered and AI-generated products get wrong that older checklists never covered.",
+      "Paste your Pulse scan's AI Readiness, AI Safety, and Vibe Code Hygiene findings — get a plan for what AI-era products get wrong that old checklists miss.",
     description:
       "A **prompt** for when a Pulse scan comes back weak on the **AI Era** domain — the newest set of Pulse categories, covering LLM production safety (cost monitoring, content safety, rate limits, streaming, EU AI Act disclosure), AI application security (prompt-injection resistance, jailbreak resistance, exposed system prompts/keys), and vibe-code hygiene (the tells that a product was AI-generated and never cleaned up — placeholder content, debug mode left on, AI comment markers, test credentials). Gitwork-recommended as the deep-dive companion to the Pulse Scan Action Plan when a project is AI-native, AI-powered, or was substantially built by an AI coding tool.",
     type: "PROMPT",

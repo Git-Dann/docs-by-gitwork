@@ -13,6 +13,7 @@ import { cn, formatDate } from "@/lib/format";
 import type { TaskStatus } from "@/types/tasks";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { FadeIn } from "@/components/ui/motion/fade-in";
+import { tileNumber } from "@/components/dashboard/tile-header";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
 import { HqHeader, greetingPart, type HqPlace } from "@/components/dashboard/hq-header";
 import { localToday } from "@/lib/my-work/views";
@@ -71,6 +72,8 @@ function Pager({
       </span>
       <div className="flex gap-0.5">
         <button
+          type="button"
+          aria-label="Previous clients"
           onClick={onPrev}
           disabled={page === 0}
           className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-2)] disabled:opacity-30"
@@ -78,6 +81,8 @@ function Pager({
           <ChevronUpIcon className="h-3.5 w-3.5" />
         </button>
         <button
+          type="button"
+          aria-label="Next clients"
           onClick={onNext}
           disabled={page >= totalPages - 1}
           className="flex h-6 w-6 items-center justify-center rounded-[4px] text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-2)] disabled:opacity-30"
@@ -90,26 +95,18 @@ function Pager({
 }
 
 /**
- * Task-focused dashboard for restricted developers.
- * Three cards: My Day (standup) · My Tasks (paginated) · My Clients (paginated).
- */
-/**
- * `places` are the HQ cards this person gets, worked out by HQ (hq-header.tsx). The no-login
- * demo leaves them out and gets the two everyone has.
- */
-/**
- * `showHeader` is off inside the app, where the (hq) layout draws HQ's header once (§286); the
- * no-login demo has no such layout, so it keeps its own.
- */
-/**
- * `showBand` is off when HQ draws this as the "My day, tasks and clients" block of a layout
- * (§381): HQ draws Today's figures itself, once, at the top.
+ * The developer's dashboard, and HQ's "My day, tasks and clients" block (§381): My day (the
+ * standup), My tasks and My clients, numbered from `startIndex`.
+ *
+ * `places`, `showHeader` and `showBand` are for the no-login demo, which draws HQ's header and
+ * figures itself. In the app the (hq) layout and HQ draw those once (§286, §381).
  */
 export function DevOverview({
   places = ["dashboard", "my-work"],
   showHeader = true,
   showBand = true,
-}: { places?: HqPlace[]; showHeader?: boolean; showBand?: boolean } = {}) {
+  startIndex = 1,
+}: { places?: HqPlace[]; showHeader?: boolean; showBand?: boolean; startIndex?: number } = {}) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const firstName = (session?.user?.name ?? "").trim().split(/\s+/)[0];
@@ -157,16 +154,16 @@ export function DevOverview({
     {/* What needs you now: your tasks, your standup and your next meeting. */}
     {showHeader ? (
       <HqHeader active="dashboard" places={places} title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}>
-        <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
+        <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, care: false, pulse: false, calendar: true }} />
       </HqHeader>
     ) : showBand ? (
-      <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
+      <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, care: false, pulse: false, calendar: true }} />
     ) : null}
     <div className="grid items-stretch gap-4 grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {/* Left — My Day standup */}
       <FadeIn>
         <div id="dev-myday" className="scroll-mt-4" data-hq-card="myday">
-          <MyDay />
+          <MyDay index={startIndex} />
         </div>
       </FadeIn>
 
@@ -175,11 +172,10 @@ export function DevOverview({
           the row ends level and nothing is left empty under either column (§130). */}
       <FadeIn delayMs={60} className="h-full lg:relative lg:min-h-[480px]">
       <div className="flex flex-col gap-4 lg:absolute lg:inset-0">
-        {/* 02 // MY TASKS */}
         <section id="dev-tasks" className="widget-card flex min-h-0 flex-1 scroll-mt-4 flex-col" data-hq-card="mytasks">
           <div className="widget-header">
             <span className="widget-header__label">
-              <span className="widget-header__label--number">02</span>
+              <span className="widget-header__label--number">{tileNumber(startIndex + 1)}</span>
               {" // MY TASKS"}
             </span>
             {allTasks.length > 0 && (
@@ -238,11 +234,10 @@ export function DevOverview({
           )}
         </section>
 
-        {/* 03 // MY CLIENTS */}
         <section className="widget-card shrink-0" data-hq-card="myclients">
           <div className="widget-header">
             <span className="widget-header__label">
-              <span className="widget-header__label--number">03</span>
+              <span className="widget-header__label--number">{tileNumber(startIndex + 2)}</span>
               {" // MY CLIENTS"}
             </span>
             <Link
