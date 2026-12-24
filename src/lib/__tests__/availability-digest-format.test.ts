@@ -14,7 +14,6 @@ const d = (s: string) => new Date(`${s}T00:00:00Z`);
 function leave(over: Partial<DigestLeave> = {}): DigestLeave {
   return {
     name: "Dan Lindsay",
-    type: "OTHER",
     startDate: d("2026-11-11"),
     endDate: d("2026-11-11"),
     halfDayStart: false,
@@ -44,7 +43,7 @@ describe("dates", () => {
 describe("weekly lines", () => {
   it("a half day reads as one day and says ½ day (the 11 Nov post)", () => {
     const line = weeklyLine(leave({ halfDayStart: true }), MONDAY);
-    expect(line).toBe("• *Dan Lindsay* — Wed 11 Nov · ½ day · leave");
+    expect(line).toBe("• *Dan Lindsay* — Wed 11 Nov · ½ day");
     expect(line).not.toContain("–");
     expect(line).not.toContain("back");
   });
@@ -54,43 +53,52 @@ describe("weekly lines", () => {
   });
 
   it("a whole single day says when they're back, and no ½", () => {
-    const line = weeklyLine(leave({ type: "ANNUAL" }), MONDAY);
-    expect(line).toBe("• *Dan Lindsay* — Wed 11 Nov · holiday · back Thu 12 Nov");
+    const line = weeklyLine(leave({}), MONDAY);
+    expect(line).toBe("• *Dan Lindsay* — Wed 11 Nov · back Thu 12 Nov");
   });
 
   it("a longer booking names its half days and the return day", () => {
     const line = weeklyLine(
-      leave({ type: "ANNUAL", startDate: d("2026-11-09"), endDate: d("2026-11-13"), halfDayEnd: true }),
+      leave({ startDate: d("2026-11-09"), endDate: d("2026-11-13"), halfDayEnd: true }),
       MONDAY,
     );
-    expect(line).toBe("• *Dan Lindsay* — Mon 9 – Fri 13 Nov · holiday · ½ day on Fri 13 Nov · back Mon 16 Nov");
+    expect(line).toBe("• *Dan Lindsay* — Mon 9 – Fri 13 Nov · ½ day on Fri 13 Nov · back Mon 16 Nov");
   });
 });
 
 describe("daily lines", () => {
   it("a half day today", () => {
-    expect(dailyLine(leave({ halfDayStart: true }), d("2026-11-11"))).toBe("• *Dan Lindsay* — ½ day · leave");
+    expect(dailyLine(leave({ halfDayStart: true }), d("2026-11-11"))).toBe("• *Dan Lindsay* — ½ day");
   });
 
   it("the last day of a booking", () => {
-    const l = leave({ type: "ANNUAL", startDate: d("2026-10-26"), endDate: d("2026-10-27") });
-    expect(dailyLine(l, d("2026-10-27"))).toBe("• *Dan Lindsay* — holiday · last day, back Wed 28 Oct");
+    const l = leave({ startDate: d("2026-10-26"), endDate: d("2026-10-27") });
+    expect(dailyLine(l, d("2026-10-27"))).toBe("• *Dan Lindsay* — last day, back Wed 28 Oct");
   });
 
   it("mid-booking counts working days left, skipping the weekend", () => {
-    const l = leave({ type: "ANNUAL", startDate: d("2026-11-12"), endDate: d("2026-11-17") });
+    const l = leave({ startDate: d("2026-11-12"), endDate: d("2026-11-17") });
     expect(dailyLine(l, d("2026-11-13"))).toBe(
-      "• *Dan Lindsay* — holiday · until Tue 17 Nov · back Wed 18 Nov · 3 working days left",
+      "• *Dan Lindsay* — until Tue 17 Nov · back Wed 18 Nov · 3 working days left",
     );
   });
 
   it("flags a half day that falls today inside a longer booking", () => {
-    const l = leave({ type: "ANNUAL", startDate: d("2026-11-12"), endDate: d("2026-11-13"), halfDayStart: true });
-    expect(dailyLine(l, d("2026-11-12"))).toContain("holiday (½ day today)");
+    const l = leave({ startDate: d("2026-11-12"), endDate: d("2026-11-13"), halfDayStart: true });
+    expect(dailyLine(l, d("2026-11-12"))).toContain("½ day today");
   });
 });
 
 describe("the whole post", () => {
+  it("⚠️ never says what kind of leave it is, for anyone", () => {
+    const rows = ["ANNUAL", "SICK", "UNPAID", "OTHER"].map((type) => ({ ...leave({ name: "Sam" }), type }));
+    for (const mode of ["weekly", "daily"] as const) {
+      const posts = rows.map((r) => formatAvailabilityDigest([r], mode, d("2026-11-11")));
+      expect(new Set(posts).size).toBe(1);
+      expect(posts[0]).not.toMatch(/holiday|sick|unpaid/i);
+    }
+  });
+
   it("says nothing when nobody is off", () => {
     expect(formatAvailabilityDigest([], "weekly", MONDAY)).toBeNull();
   });

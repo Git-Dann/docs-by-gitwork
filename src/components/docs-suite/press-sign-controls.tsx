@@ -26,12 +26,15 @@ export function PressSignControls({
   documentId,
   saveNow,
   insertBoth,
+  onWithdrawn,
 }: {
   documentId: string;
   /** Saves what is in the editor, so the roles read are the ones on screen. False when it didn't. */
   saveNow: () => Promise<boolean>;
   /** Insert → Signature: both parties, at the cursor. */
   insertBoth: () => void;
+  /** The request was withdrawn, so the document can be edited and saved again. */
+  onWithdrawn: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -76,6 +79,31 @@ export function PressSignControls({
       setSent(json.request);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't send it.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function withdraw() {
+    if (!sent) return;
+    const someSigned = sent.signers.some((s) => s.status === "SIGNED");
+    if (
+      !window.confirm(
+        `Withdraw this from signing? The links stop working straight away and you can edit the document again.${someSigned ? " The signatures already on it are lost." : ""}`,
+      )
+    )
+      return;
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/documents/${documentId}/signature-requests/${sent.id}/send`, { method: "DELETE" });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(json?.error ?? "Couldn't withdraw it.");
+      setSent(null);
+      onWithdrawn();
+      await refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't withdraw it.");
     } finally {
       setBusy(false);
     }
@@ -195,7 +223,12 @@ export function PressSignControls({
                   </div>
                 </fieldset>
               ))}
-              <div className="flex justify-end pt-1">
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                {live ? (
+                  <button type="button" className="app-button app-button-secondary app-button-sm" disabled={busy} onClick={() => void withdraw()}>
+                    Withdraw
+                  </button>
+                ) : null}
                 <button type="submit" className="app-button app-button-primary app-button-sm" disabled={busy || !ready}>
                   {busy ? "Sending…" : sent ? "Send again" : "Create signing links"}
                 </button>

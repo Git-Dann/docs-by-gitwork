@@ -20,6 +20,14 @@ import { formatDateRange, formatRelative } from "@/components/backstage/format";
 import { useToast } from "@/components/ui/toast";
 import type { LeaveRequestDTO } from "@/types/backstage";
 
+/** Leave that has started can still be cancelled, but the days already taken come back too. */
+export function cancelQuestion(r: Pick<LeaveRequestDTO, "startDate" | "countsToAllowance">, now: Date = new Date()): string {
+  if (r.startDate.slice(0, 10) > now.toISOString().slice(0, 10)) return "Cancel this approved leave?";
+  return r.countsToAllowance
+    ? "This leave has already started. Cancelling it gives back every day of it, including any already taken. Cancel it?"
+    : "This leave has already started. Cancel all of it?";
+}
+
 export function LeaveTab() {
   const { canApprove } = useBackstageAccess();
   const [showForm, setShowForm] = useState(false);
@@ -165,7 +173,7 @@ export function LeaveTab() {
                       type="button"
                       onClick={() => {
                         // Approved leave can't be un-cancelled, so ask first.
-                        if (r.status === "APPROVED" && !window.confirm("Cancel this approved leave?")) return;
+                        if (r.status === "APPROVED" && !window.confirm(cancelQuestion(r))) return;
                         cancelMut.mutate(r.id, failed);
                       }}
                       disabled={cancelMut.isPending}

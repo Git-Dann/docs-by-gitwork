@@ -32,6 +32,7 @@ import { WikiDriveTab, hasDriveTab } from "@/components/clients/wiki/wiki-drive-
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
+import { usePermissions } from "@/hooks/use-permissions";
 import { PlatformMark, detectPlatformMark } from "@/lib/platform-icons";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
@@ -614,6 +615,8 @@ export function DocumentsManager({
   const addFoundry = useAddDocToWiki(slug);
   const fileInput = useRef<HTMLInputElement>(null);
 
+  // Adding a document shows it to the client, so it takes "Share documents publicly".
+  const { canShareDocs } = usePermissions();
   const [mode, setMode] = useState<"link" | "foundry" | null>(null);
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
@@ -676,6 +679,7 @@ export function DocumentsManager({
             ~340px to ~110px and stops it wrapping inside the band; `title` keeps
             each one identifiable. */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {canShareDocs ? (
           <button
             type="button"
             title="Add Foundry doc"
@@ -688,6 +692,7 @@ export function DocumentsManager({
             <DocumentTextIcon className="h-3.5 w-3.5" />
             <span className="hidden lg:inline">Add Foundry doc</span>
           </button>
+          ) : null}
           <button
             type="button"
             title="Add link"

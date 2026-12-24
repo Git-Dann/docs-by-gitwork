@@ -9,7 +9,7 @@ import { loadPublicHost } from "@/server/public-links";
 import { strFromU8, unzipSync } from "fflate";
 import { prisma } from "@/lib/prisma";
 import { docxText, rolesInText, PRESS_SIGN_ROLES } from "@/lib/press-signature";
-import { createDocuSealDocxSubmission } from "@/server/docuseal";
+import { archiveDocuSealSubmission, createDocuSealDocxSubmission } from "@/server/docuseal";
 import { createSignatureRequest } from "@/server/signatures";
 
 /** A refusal with the status the route answers with. */
@@ -118,11 +118,16 @@ export async function sendPressForSignature(input: { doc: PressSignDoc; senderId
     submitters: signers,
   });
 
-  // One request at a time: what was out for signature before is withdrawn.
+  // One request at a time: what was out for signature before is withdrawn, in DocuSeal too.
+  const replaced = await prisma.signatureRequest.findMany({
+    where: { documentId: doc.id, status: { in: ["DRAFT", "SENT"] }, docusealSubmissionId: { not: null } },
+    select: { docusealSubmissionId: true },
+  });
   await prisma.signatureRequest.updateMany({
     where: { documentId: doc.id, status: { in: ["DRAFT", "SENT"] } },
     data: { status: "REVOKED" },
   });
+  await Promise.all(replaced.map((r) => archiveDocuSealSubmission(r.docusealSubmissionId!)));
   const created = await createSignatureRequest({
     documentId: doc.id,
     workspaceId: doc.workspaceId,
