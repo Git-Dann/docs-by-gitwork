@@ -684,7 +684,7 @@ npm run deck:verify  # Deck's own regression gate (see §30)
   when a business has no Anthropic key (`src/server/assistant-model/`). Still to do:
 - Try it live with a real OpenAI key and a real Gemini key, one question each that uses a tool,
   before telling a business it works (no key was to hand when it was built)
-- Done (§489): Dispatch's library reads scans and pictures on whichever of the three keys a business
+- Done (§490): Dispatch's library reads scans and pictures on whichever of the three keys a business
   has. Try a scanned PDF on a real OpenAI key and a real Gemini key too
 - Groq and a local model are left out on purpose; revisit if a business asks
 
@@ -1275,4 +1275,4 @@ be resolved by reading. Do not renumber either one.
 - **§486** — The dashboard, reviewed: failures drawn as "all clear", Slack posts that didn't ask, and dead cards taken out
 - **§487** — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
 - **§488** — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
-- **§489** — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
+- **§490** — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's

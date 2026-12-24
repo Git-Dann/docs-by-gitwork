@@ -46,7 +46,7 @@ function imagePart(source: unknown): UserPart | null {
 
 /**
  * A PDF (Anthropic's document block) as Chat Completions' file part. OpenAI takes PDFs this way;
- * Dispatch's library reads scans with it (§489). Gemini's files go through its own API instead.
+ * Dispatch's library reads scans with it (§490). Gemini's files go through its own API instead.
  */
 function documentPart(source: unknown): UserPart | null {
   const s = source as { type?: string; media_type?: string; data?: string } | undefined;

@@ -10278,7 +10278,7 @@ the incident advice above included. Check those by hand.
   live never got those edits; without the first text they'd have been taken for edited and kept.
 - The leaked-secret steps say which secrets a deploy doesn't change, so a leaked one isn't left working.
 
-## §489 — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
+## §490 — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
 
 §397 moved Dispatch and the phone onto any of the three providers, but the library still needed an
 Anthropic key to read a scanned PDF or a picture, and marked the file "needs a look" without one.

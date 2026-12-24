@@ -1,4 +1,4 @@
-/** The library reads scans and pictures on whichever AI key the business has (§489). */
+/** The library reads scans and pictures on whichever AI key the business has (§490). */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const keys = vi.hoisted(() => ({ has: new Set<string>() }));
@@ -81,7 +81,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-describe("reading a scan without an Anthropic key (§489)", () => {
+describe("reading a scan without an Anthropic key (§490)", () => {
   it("reads it on OpenAI, sending the PDF as a file part, on the cheap model", async () => {
     keys.has = new Set(["OPENAI"]);
     const read = await readLibraryFile("ws", "pdf", "application/pdf", PDF);

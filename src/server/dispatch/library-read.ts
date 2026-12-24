@@ -10,7 +10,7 @@
  *
  * The AI is only called for scans and pictures, with the workspace's own key, on the cheap model,
  * and the cost is recorded like every other AI call. Whichever of Anthropic, OpenAI or Gemini the
- * business has will do (§489), picked the way Dispatch picks (Anthropic first). With no key those
+ * business has will do (§490), picked the way Dispatch picks (Anthropic first). With no key those
  * files are kept and marked "needs a look", never silently dropped.
  */
 
