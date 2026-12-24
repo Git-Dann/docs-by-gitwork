@@ -282,6 +282,15 @@ describe("the repo's own files", () => {
     expect(readFileSync(join(ROOT, "Dockerfile"), "utf8")).toContain("/app/prisma.config.ts ./prisma.config.ts");
   });
 
+  // `pg17` alone moved to another pgvector and another Debian, which sorts text differently (§496).
+  it("pins one database image, down to pgvector and Debian, everywhere", () => {
+    const files = ["docker-compose.yml", "docker-compose-staging.yml", ".github/workflows/checks.yml", "README.md"];
+    const tags = files.flatMap((f) => [...readFileSync(join(ROOT, f), "utf8").matchAll(/pgvector\/pgvector:(\S+)/g)].map((m) => m[1]));
+    expect(tags.length).toBeGreaterThanOrEqual(5);
+    expect([...new Set(tags)]).toHaveLength(1);
+    expect(tags[0]).toMatch(/^\d+\.\d+\.\d+-pg17-bookworm$/);
+  });
+
   // §377/§378: `docker exec` into any container fails on the VPS (a seccomp error from the
   // runtime), so the snapshot's pg_isready failed 30 times, twice. The database tools run in a
   // one-off container from the db image instead, as the schema push always has.

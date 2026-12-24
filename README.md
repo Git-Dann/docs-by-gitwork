@@ -60,7 +60,7 @@ npm install
 Start a local Postgres with pgvector:
 
 ```bash
-docker run -d --name foundry-db -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=foundry pgvector/pgvector:pg17
+docker run -d --name foundry-db -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=foundry pgvector/pgvector:0.8.7-pg17-bookworm
 ```
 
 Copy the example environment and fill in what you need:
