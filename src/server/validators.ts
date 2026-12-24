@@ -3155,6 +3155,14 @@ export const osActionItemPatchSchema = z.object({ done: z.boolean() });
 export const osChatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(20_000) })).min(1).max(100),
 });
+/** Questions about one recording (§491). Ends on the question being asked. */
+export const recordingAskSchema = z.object({
+  messages: z
+    .array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().trim().min(1).max(8_000) }))
+    .min(1)
+    .max(30)
+    .refine((m) => m.at(-1)?.role === "user", "End with a question."),
+});
 export const osApproveSchema = z.object({ approve: z.boolean() });
 export const osMemorySchema = z.object({ text: z.string().trim().min(1).max(500) });
 export const osPushSchema = z.object({

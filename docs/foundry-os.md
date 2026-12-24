@@ -63,6 +63,10 @@ Contract: `docs/api/foundry-os-ingest-v1.openapi.yaml` in the Android repo. Hand
   Roughly 115 MB an hour of audio. Turn on the `s3` driver before heavy use.
 - The phone sends 60-second segments (about 1.9 MB), well inside nginx's 25 MB limit.
 
+**The main Foundry apps** (iPhone and Android) send recordings to `/api/recordings/uploads` (§491):
+the same steps and bodies, on the app's ordinary sign-in. `complete` answers `{uploadId, recordingId}`.
+They read them back through `/api/recordings`, and ask about one at `POST /api/recordings/{id}/ask`.
+
 ## Audio retention
 
 `purgeExpiredOsAudio` (`src/server/os/audio-retention.ts`) runs in the daily `RETENTION_SWEEP`

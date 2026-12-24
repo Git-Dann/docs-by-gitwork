@@ -11,7 +11,7 @@ import { analyseOsMeeting } from "@/server/os/analysis";
 import { assertClientAccess } from "@/server/client-assignments";
 import type { OsActor } from "@/server/os/auth";
 import { deleteOsRecording, fileOsMeeting, filingClients, renameOsMeeting } from "@/server/os/filing";
-import { OsIngestError } from "@/server/os/ingest";
+import { completeUpload, OsIngestError } from "@/server/os/ingest";
 import { getOsMeeting, listOsMeetings, setOsActionItemDone } from "@/server/os/meetings";
 import { nameOsSpeakers } from "@/server/os/speakers";
 import { isExternalRole } from "@/types/auth";
@@ -31,6 +31,14 @@ export async function loadRecordings(user: EffectiveUser) {
 
 export async function loadRecording(user: EffectiveUser, id: string) {
   return getOsMeeting(asRecorder(user), id);
+}
+
+/** The upload becomes a recording (§491). Answers with the id every /api/recordings route takes. */
+export async function finishUpload(actor: OsActor, uploadId: string): Promise<{ uploadId: string; recordingId: string }> {
+  await completeUpload(actor, uploadId);
+  const done = await prisma.osUpload.findFirst({ where: { id: uploadId, userId: actor.userId, workspaceId: actor.workspaceId }, select: { meetingId: true } });
+  if (!done?.meetingId) throw new OsIngestError("This recording was deleted.", 404);
+  return { uploadId, recordingId: done.meetingId };
 }
 
 type Played = { id: string; workspaceId: string; ownerUserId: string | null; clientId: string | null };

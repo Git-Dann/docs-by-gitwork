@@ -647,8 +647,14 @@ const VERDICTS: Record<string, string> = {
       "DELETE recordings/[id]/route.ts",
       "POST recordings/[id]/summary/route.ts",
       "PATCH recordings/actions/[id]/route.ts",
+      "POST recordings/[id]/ask/route.ts",
+      "POST recordings/uploads/route.ts",
+      "DELETE recordings/uploads/[uploadId]/route.ts",
+      "PUT recordings/uploads/[uploadId]/segments/[index]/route.ts",
+      "POST recordings/uploads/[uploadId]/complete/route.ts",
+      "POST recordings/uploads/[uploadId]/transcript/route.ts",
     ],
-    "A person's own phone recordings (§449). asRecorder() refuses a guest and a view-as preview, then every lookup is ownOsMeetings(): the caller's user and workspace, so anyone else's id is a 404, Super Admins included. The one exception is the audio of a recording filed under a client, which playableRecording() gives to anyone who passes assertClientAccess (§485). Filing one goes through assertClientAccess.",
+    "A person's own phone recordings (§449). asRecorder() refuses a guest and a view-as preview, then every lookup is ownOsMeetings(): the caller's user and workspace, so anyone else's id is a 404, Super Admins included. The one exception is the audio of a recording filed under a client, which playableRecording() gives to anyone who passes assertClientAccess (§485). Filing one goes through assertClientAccess. Uploads (§491) take the same actor to ownUpload(), scoped the same way.",
   ),
   ...each(
     [

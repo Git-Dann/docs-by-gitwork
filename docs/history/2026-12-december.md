@@ -10307,3 +10307,17 @@ Anthropic key to read a scanned PDF or a picture, and marked the file "needs a l
 - The "needs a key" reason, the Library page's note and the demo say any of the three keys will do.
 - ⚠️ Not yet tried against the real OpenAI or Gemini services: no key was to hand. Read one scanned
   PDF on each before telling a business it works.
+
+## §491 — The Foundry apps can record: uploads on the ordinary sign-in, and questions about a recording
+
+The note taker is moving into the main iPhone and Android apps (Dan, 24 Dec 2026). Reading,
+renaming, filing, playing and deleting a recording already worked there, because `/api/recordings`
+takes the apps' own sign-in. Sending one didn't: `/api/os/v1` only accepts a Foundry OS token.
+
+- **`/api/recordings/uploads`** (create or resume, segments, `complete`, `transcript`, delete) runs the
+  same functions in `src/server/os/` as the phone's routes, behind `requireAuthedUser` and
+  `asRecorder`: no guest, no "view as", and only ever the caller's own. `complete` answers with the
+  recording's id. `/api/os/v1` and Foundry OS are unchanged.
+- **`POST /api/recordings/{id}/ask`** (`src/server/recordings-ask.ts`) answers a question about one of
+  your own recordings: one light-tier call over that transcript and its summary, with no tools, and
+  nothing kept. It needs Dispatch, and stops at the AI budget.
