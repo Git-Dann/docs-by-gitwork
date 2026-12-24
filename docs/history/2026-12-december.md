@@ -10469,3 +10469,13 @@ test, which a real site that opens a window would have got too.
 
 - It now looks at the field before leaving it. If letters are missing it types once more, over what is
   there. A field that empties itself is still reported as one it couldn't type in.
+
+## §500 — Legal pages: what the code can answer is filled in, and what is left is yours to decide
+
+- **Filled in from the code:** a closed business is deleted 30 days after it asks (§420), customers' Google
+  tokens are encrypted, and the app and database logs are kept by size, 250 MB each.
+- **Put right:** the security overview said the database is backed up off-site every day. Nobody could show
+  that it is, so it now says what is certain (weekly, and before every release, on the server) and asks for
+  the rest. ⚠️ GitHub holds none of the `BACKUP_*` secrets, so off-site backups are probably off.
+- Every other `[[placeholder]]` needs Dan, a solicitor or the accountant: `docs/legal/README.md` lists them.
+  `LEGAL_REVIEWED` stays `false`, so every page still says it is a draft.

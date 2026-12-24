@@ -14,12 +14,12 @@ How long Foundry keeps each kind of data. "Automatic" means the software deletes
 | Sign-in codes for apps that connect to Foundry (MCP) | 7 days after they are used or expire | Automatic | As above |
 | Connection round trips (OAuth state) | Deleted once expired (they last 15 minutes) | Automatic | Only needed while you connect |
 | Rate-limit counters (they can contain an IP or email address) | 7 days | Automatic | Only needed for the limit window, at most 24 hours |
-| Privacy requests and their outcome | [[PRIVACY REQUEST RECORD RETENTION: suggest 3 years after closing]] | [[Not yet automatic]] | To show we answered |
+| Privacy requests and their outcome | [[PRIVACY REQUEST RECORD RETENTION: suggest 3 years after closing]] | Not yet automatic | To show we answered |
 | Audit log | [[AUDIT LOG RETENTION: currently kept with no time limit; decide a period]] | Not yet automatic | Security and accountability |
 | Billing records and invoices | [[6 YEARS from the end of the financial year: confirm with accountant]] | Held by Stripe and our accounts | HMRC and the Companies Act require it |
 | Emails you send us | [[EMAIL RETENTION]] | Not yet automatic | To answer you |
-| Server logs | [[SERVER LOG RETENTION: confirm the Docker log rotation settings]] | Automatic | Debugging and security |
-| Backups | [[BACKUP RETENTION PERIOD: the backup bucket's lifecycle rule]] | Automatic | Recovery from incidents |
+| Server logs | By size, not age: the newest 250 MB each of app and database logs. [[WEB SERVER LOG RETENTION]] | Automatic | Debugging and security |
+| Backups | The last three taken before a release. [[RETENTION: weekly backups, and off-site ones if switched on]] | Automatic | Recovery from incidents |
 
 ## Data in a business's workspace (we are the processor)
 
@@ -28,7 +28,7 @@ The business decides what it keeps. These are the periods Foundry applies on its
 | Data | How long | How |
 | --- | --- | --- |
 | Clients, documents, tasks, Pulse scans, Care conversations, call notes | Until the business deletes them | The business |
-| A whole workspace after the business asks to close its account | Deleted within 30 days [[CONFIRM: once business deletion with a 30-day grace period ships]] | Automatic, after the grace period |
+| A whole workspace after the business asks to close its account | Deleted 30 days after the request. Until then it is closed, can be exported, and can be restored if the request was a mistake | Automatic |
 | Document view events (who opened a shared document) | 60 days live, then archived. Deleted after a year, once someone at the business approves | Automatic, with approval |
 | Dispatch (assistant) chats | 90 days after a chat was last used | Automatic |
 | Foundry OS recordings | Audio deleted 30 days after upload; transcript and notes kept | Automatic |

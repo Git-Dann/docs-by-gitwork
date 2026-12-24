@@ -1294,3 +1294,4 @@ be resolved by reading. Do not renumber either one.
 - **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
 - **§498** — Next.js 16, built with Turbopack
 - **§499** — Pulse's typing check types a field again when a pop-up swallowed letters
+- **§500** — Legal pages: what the code can answer is filled in, and what is left is yours to decide

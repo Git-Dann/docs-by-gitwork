@@ -9,7 +9,7 @@ We give at least 30 days' notice before adding or replacing a sub-processor, as 
 | Company | What for | Personal data | Location | Transfer mechanism | When |
 | --- | --- | --- | --- | --- | --- |
 | Fasthosts Internet Ltd | Servers and database that run Foundry | All Foundry data | [[HOSTING LOCATION: confirm data centre country]] | [[Not a restricted transfer if in the UK]] | Always |
-| [[BACKUP STORAGE PROVIDER]] | Encrypted off-site database backups | All Foundry data | [[LOCATION]] | [[MECHANISM]] | Always, once backups are set up |
+| [[BACKUP STORAGE PROVIDER]] | Encrypted off-site database backups | All Foundry data | [[LOCATION]] | [[MECHANISM]] | Always, once off-site backups are switched on |
 | [[FILE STORAGE PROVIDER: S3-compatible storage, if configured]] | Stored files such as uploads | Files a business uploads | [[LOCATION]] | [[MECHANISM]] | If used |
 | Cloudflare, Inc. | Turnstile check that a person, not a bot, is signing up or making a request | IP address, browser data | United States and global | [[UK IDTA / Addendum or UK-US data bridge: confirm]] | On public forms |
 

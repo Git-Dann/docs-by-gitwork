@@ -54,10 +54,10 @@ Search for `[[` across this folder. The main ones:
 
 **Hosting and infrastructure**
 - Fasthosts data centre country
-- Backup storage provider, location and how long backups are kept (the bucket lifecycle rule)
+- **Off-site backups look switched off** (Dec 2026): GitHub holds none of the `BACKUP_S3_*` or `BACKUP_ENCRYPTION_KEY` secrets. Unless they were set on the server by hand, pick a provider and set them, then fill in the location and how long they are kept (the bucket lifecycle rule)
 - File storage provider, if S3-compatible storage is configured
 - Whether the server's disks are encrypted at rest
-- Docker log rotation, for server log retention
+- How long nginx keeps its logs (the app and database logs are filled in)
 - Who runs the UnifiedPush / ntfy server for Foundry OS
 
 **Sub-processors**
@@ -79,9 +79,8 @@ Search for `[[` across this folder. The main ones:
 **Other**
 - Accessibility: known issues and how they were tested, after an audit
 - Staff security measures that are true today
-- Whether Google sign-in tokens on user accounts are encrypted
+- Google tokens: customers' are encrypted. The one a Gitwork person's own sign-in saves (`User.googleOAuthRefreshToken`) is not: encrypt it, or word the security overview to match
 - How customers subscribe to sub-processor change notices
-- Business deletion: confirm the 30-day grace period once it ships
 
 ## Sign-off
 
