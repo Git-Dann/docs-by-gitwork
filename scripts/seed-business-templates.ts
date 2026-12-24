@@ -11,11 +11,11 @@
  * Required env: DATABASE_URL.
  */
 
-import { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "../src/lib/prisma-client";
 import { seedBusinessTemplates } from "../src/server/documents/business-templates";
 import { isGitworkSlug } from "../src/lib/workspace-identity";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 async function main() {
   const apply = process.argv.includes("--apply");

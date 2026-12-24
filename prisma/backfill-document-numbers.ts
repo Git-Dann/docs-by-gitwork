@@ -15,9 +15,10 @@
  * Safe to run multiple times.
  */
 
-import { PrismaClient, type DocumentType } from "@prisma/client";
+import type { DocumentType } from "@prisma/client";
+import { createPrismaClient } from "../src/lib/prisma-client";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 const TYPE_PREFIX: Record<DocumentType, string> = {
   PROPOSAL: "PROP",

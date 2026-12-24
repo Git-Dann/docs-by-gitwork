@@ -1,4 +1,5 @@
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { createPrismaClient } from "../src/lib/prisma-client";
 import {
   DEFAULT_PROPOSAL_METADATA,
   defaultAssets,
@@ -11,7 +12,7 @@ import {
 import { getDefaultRateCardPeoplePayload } from "../src/server/rate-card";
 import { getDefaultCodeClearCandidatePayloads } from "../src/server/codeclear";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 const DEFAULT_USER_EMAIL = "owner@gitwork.io";
 const DEFAULT_WORKSPACE_SLUG = "gitwork";

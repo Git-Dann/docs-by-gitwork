@@ -6,7 +6,7 @@
 //      sudo -u postgres psql -c "CREATE DATABASE foundry_shots OWNER foundry"
 //      sudo -u postgres psql -d foundry_shots -c "CREATE EXTENSION IF NOT EXISTS vector"
 //      export DATABASE_URL=postgresql://foundry:foundry@localhost:5432/foundry_shots DIRECT_URL=$DATABASE_URL
-//      npx prisma db push --skip-generate
+//      npx prisma db push
 // 2. Seed Demo Co and a reviewer who signs in with a password:
 //      npx tsx scripts/marketplace-screenshots.ts --seed
 // 3. Start Foundry against it (another terminal, same DATABASE_URL). The placeholder app keys

@@ -96,6 +96,15 @@ describe("isDocumentNumberClash", () => {
     expect(isDocumentNumberClash(clash())).toBe(true);
     const other = new Prisma.PrismaClientKnownRequestError("x", { code: "P2002", clientVersion: "t", meta: { target: ["shareToken"] } });
     expect(isDocumentNumberClash(other)).toBe(false);
+    // Prisma 7's shape, copied from a real one (§495).
+    const driver = (index: string) =>
+      new Prisma.PrismaClientKnownRequestError("x", {
+        code: "P2002",
+        clientVersion: "t",
+        meta: { modelName: "Document", driverAdapterError: { name: "DriverAdapterError", cause: { kind: "UniqueConstraintViolation", constraint: { index } } } },
+      });
+    expect(isDocumentNumberClash(driver("Document_documentNumber_key"))).toBe(true);
+    expect(isDocumentNumberClash(driver("Document_shareToken_key"))).toBe(false);
     expect(isDocumentNumberClash(new Error("x"))).toBe(false);
   });
 });

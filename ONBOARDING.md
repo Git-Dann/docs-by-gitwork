@@ -100,7 +100,8 @@ it before it lands. `git push --no-verify` bypasses it; on `main`, don't, unless
 `verify` yourself. To deploy without waiting for CI (a rotated secret, an emergency), run
 **Build, Push & Deploy** by hand from Actions.
 
-Run `npm install` on a fresh clone or the hook can't run and will refuse the push.
+Run `npm install` on a fresh clone or the hook can't run and will refuse the push. Then run
+`npm run db:generate`: since Prisma 7 the install no longer does it (§495). `verify` does it for you.
 
 Report what `verify` actually printed. Never call something verified that you didn't run.
 

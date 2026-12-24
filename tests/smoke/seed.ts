@@ -5,7 +5,7 @@
  *
  * Refuses any database but `foundry_smoke`, and empties it first.
  */
-import { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "../../src/lib/prisma-client";
 import { seedBoth } from "../isolation/fixtures";
 
 async function main() {
@@ -13,7 +13,7 @@ async function main() {
   if (!/\/foundry_smoke(\?|$)/.test(url)) {
     throw new Error("SMOKE_DATABASE_URL must name the foundry_smoke database.");
   }
-  const db = new PrismaClient({ datasourceUrl: url });
+  const db = createPrismaClient(url);
   try {
     await seedBoth(db);
   } finally {

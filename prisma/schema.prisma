@@ -2,10 +2,15 @@ generator client {
   provider = "prisma-client-js"
 }
 
+// What Prisma 7's client no longer knows at runtime: each model's ids and relations.
+generator schemaModels {
+  provider = "node prisma/schema-models.mjs"
+  output   = "../src/generated/schema-models.ts"
+}
+
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider = "postgresql"
+  // The address is in prisma.config.ts (Prisma 7). The app connects through src/lib/prisma-client.ts.
 }
 
 enum DocumentType {

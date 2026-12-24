@@ -25,8 +25,8 @@ if [ -z "${CI:-}" ] && command -v pg_ctlcluster >/dev/null 2>&1; then
 fi
 
 # In CI the service container's user is a superuser; locally it already exists (above).
-echo "CREATE EXTENSION IF NOT EXISTS vector;" | npx prisma db execute --stdin --url "$URL" >/dev/null
+echo "CREATE EXTENSION IF NOT EXISTS vector;" | DATABASE_URL="$URL" DIRECT_URL="$URL" npx prisma db execute --stdin >/dev/null
 
-DATABASE_URL="$URL" DIRECT_URL="$URL" npx prisma db push --skip-generate --accept-data-loss >/dev/null
+DATABASE_URL="$URL" DIRECT_URL="$URL" npx prisma db push >/dev/null
 SMOKE_DATABASE_URL="$URL" npx tsx tests/smoke/seed.ts
 echo "smoke-db: schema and seed applied to foundry_smoke"

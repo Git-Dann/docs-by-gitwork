@@ -531,6 +531,10 @@ Core domains:
 - One file per domain at `src/server/{domain}.ts`
 - Agents go in `src/server/{domain}-agents/{agent}.ts` — never at root level
 
+**Database**
+- `prisma` from `@/lib/prisma`; a script or test makes its own with `createPrismaClient` (§495), never `new PrismaClient()`
+- Need the shape of the schema at runtime? `SCHEMA_MODELS` (`src/generated/schema-models.ts`), not `Prisma.dmmf`
+
 **Auth**
 - All `/api/` routes except `/api/health` are gated by `API_KEY` env var
 - Browser traffic is authorised by the NextAuth session (the old `gitwork_api_session` cookie carrying `API_KEY` was removed, §88)
@@ -1285,3 +1289,4 @@ be resolved by reading. Do not renumber either one.
 - **§492** — Recordings: a silent one says so, and bookmarks reach Foundry
 - **§493** — Pulse's browser tests pass every time on a Mac, and a very busy page no longer stops the typing check
 - **§494** — AI models that still answer, and a saved one that has gone is swapped
+- **§495** — Prisma 7

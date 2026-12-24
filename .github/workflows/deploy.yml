@@ -444,7 +444,7 @@ jobs:
             # Guarded here rather than with `set -e` on the whole script, which
             # would newly abort the deploy on any incidental non-zero exit above.
             if ! docker compose run --rm --no-deps --user root --entrypoint sh app \
-              -c "npx --yes prisma@6.19.3 db push --schema=prisma/schema.prisma --skip-generate"; then
+              -c "npx --yes prisma@7.10.1 db push"; then
               echo "::error::prisma db push failed — leaving the running app on the previous image rather than restarting it against an unmigrated database."
               exit 1
             fi

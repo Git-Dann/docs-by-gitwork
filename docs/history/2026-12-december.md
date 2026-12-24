@@ -10386,3 +10386,26 @@ A dead model fails every call, and most callers read that as "the AI returned no
   pinned to its exact match. `pg17` now means pgvector 1.0 on Debian 13; `0.8.7-pg17` is Debian 12.
 - ⚠️ Not tried against the real services: no key was to hand. OpenAI's pages also don't say whether
   `gpt-6-luna` reads a PDF, which the library asks of it.
+
+## §495 — Prisma 7
+
+Prisma 6 stopped getting fixes on 19 November 2026. Now on **7.10.1**, supported to June 2028. Nothing
+changes on screen. npm's newest is 8, which has no `db push`, the command every deploy runs.
+
+- **Every client is made by `createPrismaClient`** (`src/lib/prisma-client.ts`). Prisma 7 connects through
+  the `pg` driver instead of its own engine, and `pg`'s defaults (wait for ever, drop an idle connection
+  after ten seconds) aren't what 6 did.
+- **`prisma.config.ts`** says where the database is, for Prisma's own commands. ⚠️ It can't import from a
+  package: the deploy runs `npx prisma db push` in the app image, which hasn't got one.
+- ⚠️ **Prisma 7's client no longer knows which fields are ids and relations.** Export and delete a business
+  work out what belongs to it from exactly that, so every table reached through another one (task
+  comments, request replies) was missed, with no error. The isolation suite caught it. `prisma generate`
+  now writes `src/generated/schema-models.ts` (`prisma/schema-models.mjs`), and they read that.
+- `prisma db push` no longer regenerates the client: `npm run db:push` does both. `npm install` doesn't
+  either, so a fresh clone runs `npm run db:generate` or `npm run db:push`.
+- A duplicate-value error names its column in a new place, which the document-number retry reads.
+- `--accept-data-loss` is gone from `isolation-db.sh` and `smoke-db.sh`: they push to a database they have
+  just made, and Prisma now refuses the flag to an AI agent.
+- The version is pinned in `package.json`, `deploy.yml` and `staging-deploy.sh`; a test fails if they differ.
+- Checked on a real database: all 118 isolation tests, and what raw queries give back (counts, decimals,
+  dates, JSON, lists, bytes, vectors), which is the same as before.

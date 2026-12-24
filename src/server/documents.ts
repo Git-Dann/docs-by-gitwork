@@ -128,11 +128,13 @@ export async function allocateDocumentNumber(
 /** True when a Prisma error is the unique constraint on `documentNumber`. */
 export function isDocumentNumberClash(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") return false;
-  const target = (error.meta as { target?: unknown } | undefined)?.target;
-  // Postgres reports the columns (["documentNumber"]) or the index name; with neither, a P2002 on
-  // a fresh create can only be the number (the share token is never set at creation).
+  // Prisma 7 names the constraint inside the driver's own error, e.g. "Document_documentNumber_key".
+  const meta = error.meta as { target?: unknown; driverAdapterError?: { cause?: { constraint?: unknown } } } | undefined;
+  const target = meta?.driverAdapterError?.cause?.constraint ?? meta?.target;
+  // With no name, a P2002 on a fresh create can only be the number (the share token is never set
+  // at creation).
   if (target === undefined || target === null) return true;
-  return String(target).includes("documentNumber");
+  return JSON.stringify(target).includes("documentNumber");
 }
 
 /**

@@ -1,4 +1,5 @@
-import { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "@/lib/prisma-client";
 
 declare global {
   var prisma: PrismaClient | undefined;
@@ -8,7 +9,7 @@ const isDev = process.env.NODE_ENV === "development";
 
 export const prisma =
   global.prisma ??
-  new PrismaClient({
+  createPrismaClient(process.env.DATABASE_URL, {
     // In dev we emit `query` as an event so the slow-query logger below can time it.
     log: isDev ? [{ emit: "event", level: "query" }, "warn", "error"] : ["error"],
   });

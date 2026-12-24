@@ -4,7 +4,7 @@
  * or explained, and a new column that looks like a secret is either left out of exports or
  * explained.
  */
-import { Prisma } from "@prisma/client";
+import { SCHEMA_MODELS } from "@/generated/schema-models";
 import { describe, expect, it } from "vitest";
 import {
   EXPORT_SKIPPED_MODELS,
@@ -19,7 +19,7 @@ import {
   unexplainedModels,
 } from "@/server/platform/workspace-scope";
 
-const models = Prisma.dmmf.datamodel.models;
+const models = SCHEMA_MODELS;
 const byName = new Map(models.map((m) => [m.name, m]));
 const plans = buildPlans();
 const planOf = new Map(plans.map((p) => [p.model, p]));
