@@ -284,7 +284,7 @@ export async function resolveStageSuggestion(
       },
     }),
   ]);
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return true;
 }
 
@@ -533,7 +533,7 @@ export async function convertLeadToClient(
       },
     }),
   ]);
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return { clientSlug: client.slug, applied, proposalId: proposal?.id ?? null };
 }
 

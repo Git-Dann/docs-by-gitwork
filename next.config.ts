@@ -62,13 +62,12 @@ const LEGACY_APP_REDIRECTS = [
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  // Set by CI (checks.yml) and the Docker build: `tsc --noEmit` and ESLint already run as their own
-  // steps on every PR (and in the pre-push hook for main), and `next build` repeating them is what ran
-  // out of memory — "The runner has received a shutdown signal" in CI three runs in a row, then the
-  // deploy's image build killed with "cannot allocate memory", both at "Linting and checking validity
-  // of types" (9 Dec 2026). A plain local `npx next build` still runs both.
+  // Set by CI (checks.yml) and the Docker build: `tsc --noEmit` already runs as its own step on every
+  // PR (and in the pre-push hook for main), and `next build` repeating it is what ran out of memory:
+  // "The runner has received a shutdown signal" in CI three runs in a row, then the deploy's image
+  // build killed with "cannot allocate memory" (9 Dec 2026). A plain local `npx next build` still
+  // checks types. Next 16's build never runs ESLint.
   typescript: { ignoreBuildErrors: process.env.NEXT_SKIP_BUILD_CHECKS === "1" },
-  eslint: { ignoreDuringBuilds: process.env.NEXT_SKIP_BUILD_CHECKS === "1" },
   // Drop the `X-Powered-By: Next.js` response header — it volunteers the framework
   // to anyone fingerprinting the stack for known CVEs, and buys nothing.
   // (`Server: nginx/1.24.0` was the matching disclosure on the proxy. The nginx
@@ -117,10 +116,9 @@ const nextConfig: NextConfig = {
   // the wrong directory, so it needed a resolve alias on top. A second alias was later added for
   // Grid's unpublished Univer peer (§246).
   //
-  // A `webpack()` hook is what keeps Next on webpack: Next 16 defaults to Turbopack and ignores
-  // the hook, and `next build` refuses outright with "custom webpack config found". Both reasons
-  // are now gone, so DO NOT ADD ONE BACK without reading that sentence twice. If something needs
-  // bundler configuration, reach for `turbopack.resolveAlias` and keep both in step.
+  // Next 16 builds with Turbopack (§496), and `next build` refuses to run at all when it finds a
+  // `webpack()` hook, so DO NOT ADD ONE BACK. If something needs bundler configuration, reach for
+  // `turbopack.resolveAlias`.
   // …but Chromium's binary pack under bin/ is loaded by a computed path at runtime, so Next's
   // file tracer doesn't see it and leaves it out of the function ("/bin does not exist"). Force
   // it into ONLY the PDF route's function (the `*` matches the [id] segment; scoping it here

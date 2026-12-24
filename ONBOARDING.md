@@ -10,7 +10,7 @@ tooling, so following it is faster than not.
 
 Foundry is Gitwork's agency platform: one public marketing page, `/production-ready` (the
 production-readiness audit; `/` goes to the portal login), and the internal app at
-`/app` (proposals, clients, dev hiring, AI project validation, support). Next.js 15 · React 19 ·
+`/app` (proposals, clients, dev hiring, AI project validation, support). Next.js 16 · React 19 ·
 TypeScript · Tailwind v4 · Prisma · Postgres.
 
 ---
