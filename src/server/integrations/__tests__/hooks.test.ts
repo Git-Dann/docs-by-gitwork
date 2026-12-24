@@ -111,6 +111,8 @@ const TOOLS: Hooked[] = [
   },
 ];
 
+const named = (provider: string) => TOOLS.find((t) => t.tool.provider === provider)!;
+
 const externalId = (_n: string) => String(T().links.find((l) => l.localId === first)!.externalId);
 
 let calls: string[] = [];
@@ -243,7 +245,8 @@ describe.each(TOOLS.map((t) => [t.tool.provider, t] as const))("%s", (_name, t) 
 });
 
 describe("whatever the tool", () => {
-  const t = TOOLS[0];
+  // One with an ordinary address to add and remove a hook at.
+  const t = named("ASANA");
   let key = "";
   beforeEach(async () => {
     connect(t);
@@ -262,7 +265,7 @@ describe("whatever the tool", () => {
   it("carries on with the regular check when the key isn't allowed to ask", async () => {
     vi.stubGlobal("fetch", async () => json({ message: "Resource not accessible by personal access token" }, 403));
     expect(await askToBeTold("conn1")).toBe(false);
-    expect(conn()).toMatchObject({ status: "CONNECTED", hookId: null, hookKeyHash: null, hookError: expect.stringContaining("GitHub") });
+    expect(conn()).toMatchObject({ status: "CONNECTED", hookId: null, hookKeyHash: null, hookError: expect.stringContaining("Asana") });
     expect(conn().lastSyncError ?? null).toBeNull();
   });
 
@@ -294,7 +297,7 @@ describe("whatever the tool", () => {
     const real = t.answer;
     let n = 0;
     vi.spyOn(t, "answer").mockImplementation((m, u, b) => {
-      if (m === "POST" && u.pathname.endsWith("/hooks") && !n++) Object.assign(conn(), { hookKeyHash: null, hookId: null, status: "DISCONNECTED" });
+      if (m === "POST" && u.pathname.endsWith("/webhooks") && !n++) Object.assign(conn(), { hookKeyHash: null, hookId: null, status: "DISCONNECTED" });
       return real(m, u, b);
     });
     asked = [];
@@ -331,11 +334,12 @@ describe("whatever the tool", () => {
   });
 
   it("reads a Trello board afresh when a list is renamed", async () => {
-    connect(TOOLS[3]);
-    TOOLS[3].tool.put("1");
+    const trelloBoard = named("TRELLO");
+    connect(trelloBoard);
+    trelloBoard.tool.put("1");
     await runConnectionSync("conn1");
     await askToBeTold("conn1");
-    const k = keyOf(TOOLS[3].address(asked[0].body));
+    const k = keyOf(trelloBoard.address(asked[0].body));
     await receiveHook(k, new Headers(), JSON.stringify({ action: { type: "updateList", data: { list: { id: "l1", name: "Done" } } } }));
     expect(T().nudges.map((n) => n.externalId)).toEqual(["**"]);
     expect(await runWaiting("conn1")).toEqual({ status: "everything", full: true });
@@ -349,9 +353,10 @@ describe("whatever the tool", () => {
   });
 
   it("answers monday.com's question about the address, and nobody else's", async () => {
-    connect(TOOLS[6]);
+    const board = named("MONDAY");
+    connect(board);
     await askToBeTold("conn1");
-    const k = keyOf(TOOLS[6].address(asked[0].body));
+    const k = keyOf(board.address(asked[0].body));
     expect(await receiveHook(k, new Headers(), '{"challenge":"abc"}')).toEqual({ status: 200, body: { challenge: "abc" }, look: [] });
   });
 });
