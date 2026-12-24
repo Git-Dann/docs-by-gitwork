@@ -1,5 +1,5 @@
 /**
- * DevSignal against a real database (§486): what an erasure deletes and what it keeps, that a
+ * DevSignal against a real database (§487): what an erasure deletes and what it keeps, that a
  * promoted candidate is on Staff, and that a finished assessment stops asking for a person.
  */
 import { afterAll, beforeEach, describe, expect, it } from "vitest";

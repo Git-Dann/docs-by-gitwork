@@ -28,7 +28,7 @@ export async function placementClientIds(user: EffectiveUser): Promise<string[]>
       ...currentPlacementWhere(),
       clientId: { not: null },
       // Pausing, archiving or deleting a client takes its team off. Placements that already had an
-      // end date weren't closed by that before §486, so ask the client as well as the date.
+      // end date weren't closed by that before §487, so ask the client as well as the date.
       client: { hidden: false, status: { notIn: ["ARCHIVED", "INACTIVE"] } },
       candidate: {
         workspaceId: user.workspaceId,

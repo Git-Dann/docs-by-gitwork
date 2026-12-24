@@ -409,7 +409,7 @@ export async function seedSide(db: PrismaClient, side: Side) {
   });
 
   await db.candidate.create({ data: { id: i.candidate, workspaceId: i.workspace, name: m(side, "candidate"), primaryStack: "TypeScript", email: `cand@iso-${side}.test`, profilePublic: true, profileSlug: i.profileSlug } });
-  // A DevSignal assessment, and a request to have the data deleted (§486).
+  // A DevSignal assessment, and a request to have the data deleted (§487).
   await db.devSignalAssessment.create({
     data: {
       id: i.vetting, workspaceId: i.workspace, candidateId: i.candidate, pipelineVersion: PIPELINE_VERSION, configVersion: "v1",

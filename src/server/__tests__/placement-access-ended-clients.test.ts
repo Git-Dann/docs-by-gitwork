@@ -8,7 +8,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 import { placementClientIds } from "@/server/client-assignments";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 
-/** §486: a placement with an end date set ahead counts until that day is over. */
+/** §487: a placement with an end date set ahead counts until that day is over. */
 describe("access through a placement", () => {
   beforeEach(() => db.placement.findMany.mockReset().mockResolvedValue([]));
 

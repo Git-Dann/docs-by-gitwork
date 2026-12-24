@@ -10120,7 +10120,7 @@ whoever can open the client in Portal gets the player. That is everyone on staff
 - The client never hears it: a wiki share is the summary, not the recording.
 - ⚠️ It applies to recordings filed before this too.
 
-## §486 — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
+## §487 — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
 
 A pass over People, profiles, HR, Developers, Pipeline and DevSignal. No schema change. The four
 gaps it found are closed at the end.
