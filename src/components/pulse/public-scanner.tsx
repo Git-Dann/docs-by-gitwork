@@ -91,7 +91,7 @@ type View = {
    * Optional because a scan stored before this field existed replays without it.
    */
   triage?: {
-    actionable: { checkKey: string; category: string; label: string; status: string; detail: string; tier: "P1" | "P2" }[];
+    actionable: { checkKey: string; category: string; label: string; status: string; detail: string; tier: "P1" | "P2"; problem?: string; why?: string }[];
     /** Held back by the workspace's free-set limit; absent on older stored scans. */
     lockedCount?: number;
     lockedByCategory?: { category: string; count: number }[];
@@ -1000,7 +1000,7 @@ export function PublicScanner({ variant = "embed", defaultSource, checkCountLabe
                   <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
                     {(view.triage
                       ? view.triage.actionable.map((f) => ({ ...f, isFail: f.status === "FAIL" }))
-                      : findings.slice(0, 5).map((f) => ({ ...f, tier: undefined as "P1" | "P2" | undefined, isFail: f.status === "FAIL" }))
+                      : findings.slice(0, 5).map((f) => ({ ...f, tier: undefined as "P1" | "P2" | undefined, problem: undefined as string | undefined, why: undefined as string | undefined, isFail: f.status === "FAIL" }))
                     ).map((f) => (
                       <div
                         key={f.checkKey}
@@ -1018,14 +1018,15 @@ export function PublicScanner({ variant = "embed", defaultSource, checkCountLabe
                         </span>
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: 13, fontWeight: 600 }}>
-                            {f.label}
+                            {f.problem ?? f.label}
                             {f.tier && (
                               <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, color: "#6b7280", letterSpacing: 0.4 }}>
-                                {f.tier}
+                                {f.tier === "P1" ? "Fix first" : "Fix next"}
                               </span>
                             )}
                           </div>
-                          {f.detail && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{f.detail}</div>}
+                          {f.why && <div style={{ fontSize: 12, color: "#374151", marginTop: 2, lineHeight: 1.5 }}>{f.why}</div>}
+                          {f.detail && <div style={{ fontSize: 12, color: "#6b7280", marginTop: 2 }}>{f.why ? `What we saw: ${f.detail}` : f.detail}</div>}
                         </div>
                       </div>
                     ))}

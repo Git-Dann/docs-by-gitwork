@@ -41,12 +41,13 @@ import { DESIGN_TOOLS } from "./tools-design";
 import { FOUNDRY_TOOLS } from "./tools-foundry";
 import { WIDE_TOOLS } from "./tools-wide";
 import { LIBRARY_TOOLS } from "./tools-library";
+import { PULSE_TOOLS } from "./tools-pulse";
 import { clipGuide, downloadableAsText, guideQuery, pickGuides } from "@/lib/dispatch/drive-guide";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface ToolSource {
-  kind: "task" | "meeting" | "wiki" | "document" | "drive" | "slack" | "release" | "overview" | "code" | "design" | "page" | "file" | "mail";
+  kind: "task" | "meeting" | "wiki" | "document" | "drive" | "slack" | "release" | "overview" | "code" | "design" | "page" | "file" | "mail" | "pulse";
   id: string;
   label: string;
   href?: string;
@@ -1666,6 +1667,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   searchKnowledgeTool,
   // §374: the client's fact sheet and decisions log, distilled from meetings and requests.
   clientFactsTool,
+  // §475: the client's latest Pulse scan and what is still open on it.
+  ...PULSE_TOOLS,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

@@ -16,6 +16,7 @@ import { recordScanInCorpus } from "./corpus";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import { freeScanScore } from "@/server/pulse-lite/free-score";
 import { splitByFreeSet } from "@/lib/pulse-free-tier";
+import { guidanceFor } from "@/server/pulse-checks/guidance";
 
 export interface LiteCategorySummary {
   category: string;
@@ -113,6 +114,9 @@ export interface PublicFinding {
   /** What we actually observed. Never an LLM paraphrase. */
   detail: string;
   tier: "P1" | "P2";
+  /** The problem and what it means, in plain words (pulse-checks/guidance). How to fix it is in the emailed report. */
+  problem?: string;
+  why?: string;
 }
 
 /** A check that did not reach a verdict, and why. Shown FREE — this is the differentiator. */
@@ -190,6 +194,11 @@ export interface PublicTriage {
  * be established. That is more valuable than the wall, not less, which is exactly
  * what makes gating the interpretation fair rather than mean.
  */
+function plainWords(check: PulseScanCheckInput): { problem?: string; why?: string } {
+  const g = guidanceFor(check);
+  return g ? { problem: g.problem, why: g.why } : {};
+}
+
 /** How many blurred placeholder rows the widget draws. Enough to show there is more. */
 const LOCKED_PREVIEW_MAX = 5;
 
@@ -207,6 +216,7 @@ export function triage(checks: PulseScanCheckInput[], freeKeys: ReadonlySet<stri
         status: check.status,
         detail: check.detail ?? "",
         tier: priority.tier,
+        ...plainWords(check),
       });
     } else if (priority.tier === "P3") {
       advisoryCount++;

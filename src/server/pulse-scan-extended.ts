@@ -35,6 +35,7 @@ import { runAiAeoChecks } from "./pulse-checks/ai-aeo";
 import { runVibeCodeHygieneChecks } from "./pulse-checks/vibe-code-hygiene";
 import { runUsPrivacyExtended } from "./pulse-checks/us-privacy-extended";
 import { runVibeSecurityChecks } from "./pulse-checks/vibe-security";
+import { runFrameworkExploitChecks } from "./pulse-checks/framework-exploits";
 import { runAiAppSafetyChecks } from "./pulse-checks/ai-app-safety";
 import { collectorCompletenessCheck, collectorExecution } from "./pulse-checks/collector-health";
 
@@ -48,6 +49,29 @@ export type { ExtendedCheckContext };
  * pipeline. The full flattened array is still returned for callers that just
  * want the end result.
  */
+/**
+ * What these modules judge is what a visitor sees or can click, so on a client-rendered site
+ * they read the page as the browser drew it. Every other module reads the HTML as served,
+ * because its subject is what arrives before any JavaScript runs: headers, resource hints,
+ * canonical, crawler and AI-reader access. A module holding both kinds reads `contentHtml`
+ * itself where it needs the rendered page.
+ */
+const VISITOR_VIEW_MODULES = new Set([
+  "legal", "wcag", "authentication", "roles-permissions", "observability", "saas", "payments",
+  "trust-brand", "missing-pages", "global-distribution", "mobile", "business-operations",
+  "api-quality", "us-privacy",
+]);
+
+export function visitorView(ctx: ExtendedCheckContext): ExtendedCheckContext {
+  if (!ctx.contentHtml || ctx.contentHtml === ctx.pageResult.html) return ctx;
+  return {
+    ...ctx,
+    pageResult: { ...ctx.pageResult, html: ctx.contentHtml },
+    htmlLower: ctx.contentHtml.toLowerCase(),
+    servedHtml: ctx.pageResult.html,
+  };
+}
+
 export async function runExtendedChecks(
   ctx: ExtendedCheckContext,
   onWave?: (checks: PulseScanCheckInput[]) => void,
@@ -83,15 +107,17 @@ export async function runExtendedChecks(
     ["vibe-hygiene", CATEGORIES.VIBE_HYGIENE, runVibeCodeHygieneChecks],
     ["us-privacy", CATEGORIES.LEGAL, runUsPrivacyExtended],
     ["vibe-security", CATEGORIES.SECURITY, runVibeSecurityChecks],
+    ["framework-exploits", CATEGORIES.SECURITY, runFrameworkExploitChecks],
     ["ai-app-safety", CATEGORIES.AI_SAFETY, runAiAppSafetyChecks],
   ];
 
   const excludedCategories = new Set(getInapplicableCategories(ctx.platform, ctx.surfaceKind));
   const relevantRunners = runners.filter(([, category]) => !excludedCategories.has(category));
 
+  const visitorCtx = visitorView(ctx);
   const results = await Promise.allSettled(
-    relevantRunners.map(([, , run]) =>
-      Promise.resolve(run(ctx)).then((value) => {
+    relevantRunners.map(([name, , run]) =>
+      Promise.resolve(run(VISITOR_VIEW_MODULES.has(name) ? visitorCtx : ctx)).then((value) => {
         if (onWave && value.length) onWave(value);
         return value;
       }),

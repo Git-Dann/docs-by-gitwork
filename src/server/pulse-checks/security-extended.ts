@@ -1,5 +1,6 @@
 import { findSecrets } from "./secret-formats";
 import { certificateExpiryCheck, readCertificate } from "./tls-certificate";
+import { runTlsHealth, TLS_HEALTH_CHECKS } from "./tls-health";
 import { CATEGORIES } from "./categories";
 import { effectiveFrameAncestors, restrictsFraming } from "./csp-sources";
 import { organizationalDomainCandidates } from "@/server/pulse-lite/registrable-domain";
@@ -15,6 +16,7 @@ const CHECKS: Array<[string, string]> = [
   ["caa_dns_record", "CAA DNS record (cert authority restriction)"],
   ["dnssec_enabled", "DNSSEC enabled on domain"],
   ["certificate_expiry_30d", "SSL cert not expiring within 30 days"],
+  ...TLS_HEALTH_CHECKS.map(([key, label]): [string, string] => [key, label]),
   ["no_exposed_ds_store", ".DS_Store not publicly accessible"],
   ["no_exposed_composer_json", "composer.json not at web root"],
   ["no_exposed_package_json_root", "package.json not served at root"],
@@ -70,7 +72,7 @@ export function splitSetCookieHeader(raw: string): string[] {
     .filter(Boolean);
 }
 
-export type ParsedCookie = { name: string; httpOnly: boolean; secure: boolean; sameSite: string | null };
+export type ParsedCookie = { name: string; value: string; httpOnly: boolean; secure: boolean; sameSite: string | null };
 
 /** Parse each cookie separately. The joined-header test it replaces let ONE HttpOnly cookie pass the whole set. */
 export function parseSetCookieHeader(raw: string): ParsedCookie[] {
@@ -85,6 +87,7 @@ export function parseSetCookieHeader(raw: string): ParsedCookie[] {
     const sameSiteAttribute = flags.find((flag) => flag === "samesite" || flag.startsWith("samesite="));
     cookies.push({
       name,
+      value: pair.slice(eq + 1).trim().replace(/^"(.*)"$/, "$1"),
       httpOnly: flags.includes("httponly"),
       secure: flags.includes("secure"),
       sameSite: sameSiteAttribute ? (sameSiteAttribute.split("=")[1]?.trim() ?? "") : null,
@@ -914,7 +917,7 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
 
   // COEP
   const hasCoep = !!h["cross-origin-embedder-policy"];
-  checks.push({ category: CATEGORIES.SECURITY, checkKey: "cross_origin_embedder_policy", label: "Cross-Origin-Embedder-Policy (COEP)", status: hasCoep ? "PASS" : "WARN", detail: hasCoep ? `COEP header: ${h["cross-origin-embedder-policy"]}` : "No COEP header — required alongside COOP to enable cross-origin isolation and SharedArrayBuffer." });
+  checks.push({ category: CATEGORIES.SECURITY, checkKey: "cross_origin_embedder_policy", label: "Cross-Origin-Embedder-Policy (COEP)", status: hasCoep ? "PASS" : "NOT_APPLICABLE", detail: hasCoep ? `COEP header: ${h["cross-origin-embedder-policy"]}` : "Optional. This header is only needed by pages that use SharedArrayBuffer, and it can stop embedded videos, maps and adverts from loading." });
 
   // ── CSP context, shared by the three checks that are entailed by csp_header ──
   // Reporting is conventionally attached to a REPORT-ONLY policy, and since
@@ -1024,7 +1027,8 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
 
   // Certificate expiry, read from the certificate itself. It used to be guessed from the
   // HSTS max-age, which has nothing to do with when a certificate expires.
-  checks.push(certificateExpiryCheck(hostname, await readCertificate(hostname)));
+  const [certificate, tlsHealth] = await Promise.all([readCertificate(hostname), runTlsHealth(hostname)]);
+  checks.push(certificateExpiryCheck(hostname, certificate), ...tlsHealth);
 
   // ── Exposed-file / endpoint probes ───────────────────────────────────────────
   // A 200 is not an exposure. Hosts soft-route unknown paths to their homepage
@@ -1115,9 +1119,28 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
     checks.push({ category: CATEGORIES.SECURITY, checkKey: "no_graphql_introspection_prod", label: "GraphQL introspection disabled in prod", status: gqlIntrospectionOn ? "WARN" : "PASS", detail: gqlIntrospectionOn ? "GraphQL introspection is enabled at /graphql — attackers can enumerate your entire API schema. Disable introspection in production." : graphqlPresent ? "A GraphQL endpoint answered at /graphql, and the introspection query did not return a schema." : "No GraphQL endpoint answered at /graphql (nothing came back in GraphQL's own format)." });
   }
 
-  // Source maps
-  const hasSourceMaps = /\.js\.map["']/i.test(pageResult.html) || /sourceMappingURL=/i.test(pageResult.html);
-  checks.push({ category: CATEGORIES.SECURITY, checkKey: "no_exposed_source_maps", label: "Source maps not served with page", status: hasSourceMaps ? "WARN" : "PASS", detail: hasSourceMaps ? "Source map references detected in page HTML — production source maps expose your application source code to anyone who opens DevTools." : "No source map references detected in page HTML." });
+  // Source maps. A build often leaves the reference behind while the file itself is private
+  // (otto.de), so the map is opened before anything is said about it.
+  const mapRefs = [...new Set([...pageResult.html.matchAll(/sourceMappingURL=([^\s"'*<]+)|["']([^"'\s]+\.js\.map)["']/gi)].map((m) => m[1] ?? m[2]))];
+  const mapBase = { category: CATEGORIES.SECURITY, checkKey: "no_exposed_source_maps", label: "Source maps not served with page" };
+  const inlineMap = mapRefs.some((ref) => ref.startsWith("data:"));
+  const mapUrls = mapRefs.filter((ref) => !ref.startsWith("data:")).flatMap((ref) => {
+    try { return [new URL(ref, pageResult.finalUrl || origin).toString()]; } catch { return []; }
+  });
+  // One reference can be stale and the next one live, so a few are opened, not only the first.
+  const mapsOpened = await Promise.all((inlineMap ? [] : mapUrls.slice(0, 4)).map(async (url) => ({ url, file: await fetchSnippet(url) })));
+  // The start of a map is enough: `sourcesContent` alone can run past what is read, before `sources`.
+  const looksLikeMap = (body: string) => /"(?:mappings|sources|sourcesContent|sections)"\s*:/.test(body) || /^\s*(?:\)\]\}'[^\n]*\n)?\s*\{\s*"version"\s*:\s*3\b/.test(body);
+  const mapServed = mapsOpened.find(({ file }) => file.status === 200 && looksLikeMap(file.body));
+  const mapUnread = mapsOpened.find(({ file }) => file.status === 0 || file.status === 429 || file.status >= 500);
+  const mapsSkipped = mapUrls.length - mapsOpened.length;
+  checks.push(inlineMap || mapServed
+    ? { ...mapBase, status: "WARN", detail: "A source map linked from the page can be downloaded, so anyone can read the original source code, comments included.", evidence: mapServed?.url ?? "Inline source map" }
+    : mapUnread
+      ? { ...mapBase, status: "INCONCLUSIVE", detail: `The page refers to a source map (${mapUnread.url}), but Pulse could not open it to see whether it is public.` }
+      : { ...mapBase, status: "PASS", detail: mapUrls.length === 0 ? "No source map references detected in page HTML."
+          : mapUrls.length === 1 ? "The page refers to a source map, but the file is not public."
+          : `The page refers to ${mapUrls.length} source maps. ${mapsSkipped > 0 ? `Pulse opened ${mapsOpened.length} of them and none is public.` : "None of them is public."}` });
 
   // API keys in HTML. This verdict tells an owner to rotate a credential, so it
   // must not fire on a filename fingerprint — see findExposedApiKeys.
@@ -1148,8 +1171,9 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
   });
 
   // CSRF tokens
-  const hasCsrf = /name=["']_csrf["']|name=["']csrf_token["']|name=["']authenticity_token["']|csrf-token/i.test(pageResult.html);
-  checks.push({ category: CATEGORIES.SECURITY, checkKey: "csrf_protection_signals", label: "CSRF token protection detected", status: hasCsrf ? "PASS" : "WARN", detail: hasCsrf ? "CSRF token detected in page HTML — form submissions are protected against cross-site request forgery." : "No CSRF token detected — ensure state-changing requests use CSRF protection (synchroniser tokens or SameSite cookies)." });
+  const hasPostForm = /<form\b[^>]*\bmethod=["']?post/i.test(pageResult.html);
+  const hasCsrf = /name=["'](?:csrfmiddlewaretoken|_token|__RequestVerificationToken|_csrf_token)["']|name=["']_csrf["']|name=["']csrf_token["']|name=["']authenticity_token["']|csrf-token/i.test(pageResult.html);
+  checks.push({ category: CATEGORIES.SECURITY, checkKey: "csrf_protection_signals", label: "CSRF token protection detected", status: hasCsrf ? "PASS" : hasPostForm ? "WARN" : "NOT_APPLICABLE", detail: !hasCsrf && !hasPostForm ? "This page has no form that posts to the server, so there is nothing for a token to protect here." : hasCsrf ? "CSRF token detected in page HTML — form submissions are protected against cross-site request forgery." : "No CSRF token detected — ensure state-changing requests use CSRF protection (synchroniser tokens or SameSite cookies)." });
 
   // Bot protection
   // Bot-management services identify themselves in the cookies they SET, not in the
@@ -1172,7 +1196,7 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
 
   // Brute force protection
   const hasBruteForce = htmlLower.includes("account locked") || htmlLower.includes("too many attempts") || htmlLower.includes("temporarily disabled") || hasRateLimit;
-  checks.push({ category: CATEGORIES.SECURITY, checkKey: "brute_force_protection", label: "Brute force / rate limit on auth", status: hasBruteForce ? "PASS" : "WARN", detail: hasBruteForce ? "Account lockout or rate limiting signals detected on authentication." : "No brute force protection signals found — ensure login endpoints have rate limiting and lockout policies." });
+  checks.push({ category: CATEGORIES.SECURITY, checkKey: "brute_force_protection", label: "Brute force / rate limit on auth", status: hasBruteForce ? "PASS" : "INCONCLUSIVE", detail: hasBruteForce ? "Account lockout or rate limiting signals detected on authentication." : "Not established. A limit on sign-in attempts only shows after repeated failures, and Pulse does not try to sign in." });
 
   // ── Cookie flags, evaluated per cookie ──────────────────────────────────────
   // The previous version tested /httponly/i against the JOINED header, which is
@@ -1185,7 +1209,12 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
   const names = (list: ParsedCookie[]) => list.map((cookie) => `\`${cookie.name}\``).join(", ");
 
   const sessionCookies = cookies.filter((cookie) => looksLikeSessionCookie(cookie.name));
-  const exposedSessionCookies = sessionCookies.filter((cookie) => !cookie.httpOnly);
+  // `cal_signed_in=0` is a flag for the page's own script. A yes or no is not a credential.
+  // Each cookie by its own value: a response often clears `session=` and then sets the real one.
+  const holdsFlag = (cookie: ParsedCookie) => /^(?:0|1|true|false|yes|no)?$/i.test(cookie.value);
+  const exposedSessionCookies = sessionCookies.filter((cookie) => !cookie.httpOnly && !holdsFlag(cookie));
+  const flagCookies = sessionCookies.filter((cookie) => !cookie.httpOnly && holdsFlag(cookie));
+  const httpOnlyCookies = sessionCookies.filter((cookie) => cookie.httpOnly);
   if (cookies.length === 0) {
     checks.push(notAssessed("session_cookie_httponly", "HttpOnly flag on session cookies",
       "Not assessed — this response set no cookies, so there is no cookie to check the HttpOnly flag on."));
@@ -1200,7 +1229,12 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
       status: exposedSessionCookies.length > 0 ? "WARN" : "PASS",
       detail: exposedSessionCookies.length > 0
         ? `Session-shaped cookie(s) set without HttpOnly: ${names(exposedSessionCookies)} — readable by any injected script, so an XSS becomes a session hijack. (Checked each cookie separately: ${names(sessionCookies)}.)`
-        : `HttpOnly set on every session-shaped cookie on this response (${names(sessionCookies)}) — JavaScript cannot read them.`,
+        : [
+            httpOnlyCookies.length === 0 ? "" : flagCookies.length === 0
+              ? `HttpOnly set on every session-shaped cookie on this response (${names(httpOnlyCookies)}), so JavaScript cannot read them.`
+              : `HttpOnly set on ${names(httpOnlyCookies)}, so JavaScript cannot read ${httpOnlyCookies.length === 1 ? "it" : "them"}.`,
+            flagCookies.length > 0 ? `${names(flagCookies)} ${flagCookies.length === 1 ? "is" : "are"} readable by scripts, but ${flagCookies.length === 1 ? "holds" : "hold"} only an empty value or a yes or no here, not a credential.` : "",
+          ].filter(Boolean).join(" "),
       evidence: names(sessionCookies),
     });
   }
@@ -1275,7 +1309,9 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
   const corsOrigin = h["access-control-allow-origin"] ?? "";
   const corsCredentials = h["access-control-allow-credentials"] ?? "";
   const badCors = corsOrigin === "*" && corsCredentials.toLowerCase() === "true";
-  checks.push({ category: CATEGORIES.SECURITY, checkKey: "cors_credentials_restricted", label: "CORS credentials not open to all origins", status: badCors ? "FAIL" : "PASS", detail: badCors ? "CRITICAL: CORS allows all origins (*) with credentials — this configuration is invalid and dangerous. Specify explicit allowed origins." : "CORS credentials configuration appears safe." });
+  checks.push({ category: CATEGORIES.SECURITY, checkKey: "cors_credentials_restricted", label: "CORS credentials not open to all origins", // Browsers refuse this pair (Fetch standard, "CORS protocol and credentials"), so nothing
+  // leaks: cross-origin requests with cookies just fail. It is broken, not open.
+  status: badCors ? "WARN" : "PASS", detail: badCors ? "The page allows every origin (*) and also asks for credentials. Browsers refuse that combination, so cross-origin requests with cookies fail. Name the origins you trust instead." : "CORS credentials configuration appears safe." });
 
   // Vulnerable library versions (basic jQuery check from existing + old Angular)
   const libraries = findLibraryVersions(pageResult.html);

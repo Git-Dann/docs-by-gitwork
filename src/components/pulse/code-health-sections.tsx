@@ -1,7 +1,6 @@
 import { cn } from "@/lib/format";
-import { compareVersions } from "@/lib/code-portfolio";
+import { attackChance, fixVersion, libraryAction, libraryPlace, percent } from "@/lib/library-fixes";
 import { libraryImpact } from "@/lib/plain-words";
-import { summariseScan, type GateDecision, type PlainCheck } from "@/lib/plain-report";
 import { BENCHMARK_REFERENCES, compareToBenchmarks, type BenchmarkMetric } from "@/server/code-health/benchmark";
 import { comparisonWords, humanDays, type PlainSummary, type SummaryTone } from "@/lib/code-health-summary";
 import type { CodeHealthReport, DependencyAudit, StructureReport, VulnerabilitySeverity } from "@/types/code-health";
@@ -129,6 +128,8 @@ export function DependencySection({ audit, rows }: { audit: DependencyAudit; row
     );
   }
   const list = audit.vulnerable.slice(0, rows ?? 8);
+  const devOnly = audit.devOnly ?? 0;
+  const live = audit.vulnerable.length - devOnly;
   return (
     <div className="space-y-3 border-t border-[var(--border-2)] pt-4">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -144,8 +145,13 @@ export function DependencySection({ audit, rows }: { audit: DependencyAudit; row
       ) : (
         <>
           <p className="text-xs leading-5 text-[var(--text-2)]">
-            {audit.vulnerable.length} {audit.vulnerable.length === 1 ? "library has" : "libraries have"} published vulnerabilities at the version pinned:{" "}
-            {(["critical", "high", "moderate", "low"] as const).filter((s) => audit.counts[s] > 0).map((s) => `${audit.counts[s]} ${s}`).join(", ")}.
+            {live > 0 && (
+              <>
+                {live} {live === 1 ? "library has" : "libraries have"} published vulnerabilities at the version pinned:{" "}
+                {(["critical", "high", "moderate", "low", "unknown"] as const).filter((s) => audit.counts[s] > 0).map((s) => `${audit.counts[s]} ${s}`).join(", ")}.{" "}
+              </>
+            )}
+            {devOnly > 0 && `${devOnly}${live > 0 ? " more" : ""} ${devOnly === 1 ? "is" : "are"} only used by developers, so not on the live product.`}
           </p>
           <div className="overflow-x-auto">
             <table className="app-table app-table--dense min-w-[640px]">
@@ -154,17 +160,18 @@ export function DependencySection({ audit, rows }: { audit: DependencyAudit; row
                   <th className="text-left">Library</th>
                   <th className="text-left">What could happen</th>
                   <th className="text-left">Severity</th>
-                  <th className="text-left">Fix: upgrade to</th>
+                  <th className="text-left">What to do</th>
                 </tr>
               </thead>
               <tbody>
                 {list.map((p) => {
-                  const fixed = (p.advisories.map((a) => a.fixedIn).filter(Boolean) as string[]).sort(compareVersions);
+                  const chance = attackChance(p);
+                  const place = libraryPlace(p);
                   return (
                     <tr key={`${p.ecosystem}:${p.name}@${p.version}`}>
                       <td>
                         <span className="block font-mono text-xs text-[var(--text-1)]">{p.name} <span className="text-[var(--text-4)]">{p.version}</span></span>
-                        <span className="block font-mono text-[10px] text-[var(--text-4)]">{p.ecosystem}{p.direct === false ? " · pulled in by another package" : p.direct ? " · declared by the project" : ""}</span>
+                        <span className="block font-mono text-[10px] text-[var(--text-4)]">{p.ecosystem}{place && ` · ${place}`}</span>
                       </td>
                       <td className="max-w-[340px]">
                         <span className="block text-xs leading-5 text-[var(--text-1)]">It {libraryImpact(p)}.</span>
@@ -180,15 +187,19 @@ export function DependencySection({ audit, rows }: { audit: DependencyAudit; row
                           {p.advisories.length > 3 && ` +${p.advisories.length - 3} more`}
                         </span>
                       </td>
-                      <td><span className={cn("inline-block rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] uppercase", SEV[p.severity])}>{p.severity}</span></td>
-                      <td className="whitespace-nowrap font-mono text-[11px] text-[var(--text-2)]">{fixed.length ? fixed[fixed.length - 1] : "no fix yet"}</td>
+                      <td><span className={cn("inline-block rounded-[4px] border px-1.5 py-0.5 font-mono text-[10px] uppercase", SEV[p.severity])}>{p.severity}</span>
+                        {chance !== null && chance >= 0.01 && (
+                          <span className="mt-0.5 block whitespace-nowrap font-mono text-[10px] text-[var(--text-4)]" title="The chance attackers use this flaw in the next 30 days, estimated daily by first.org (EPSS)">{percent(chance)} attack chance</span>
+                        )}
+                      </td>
+                      <td className="min-w-[180px] max-w-[260px] text-xs leading-5 text-[var(--text-2)]">{fixVersion(p).to || p.via?.length ? libraryAction(p) : "No fix yet"}</td>
                     </tr>
                   );
                 })}
               </tbody>
             </table>
           </div>
-          {audit.vulnerable.length > list.length && <p className="font-mono text-[10px] text-[var(--text-4)]">The {list.length} most severe of {audit.vulnerable.length}.</p>}
+          {audit.vulnerable.length > list.length && <p className="font-mono text-[10px] text-[var(--text-4)]">The first {list.length} of {audit.vulnerable.length}, in the order to fix them.</p>}
         </>
       )}
     </div>
@@ -302,39 +313,3 @@ export function PlainSummaryBox({ summary, maxSteps = 5 }: { summary: PlainSumma
   );
 }
 
-/**
- * The whole scan in plain English: ready or not, what to fix first, and what could not be
- * checked. Server-safe, so the shared report and its PDF render it too.
- */
-export function PlainScanBox({ checks, gate }: { checks: PlainCheck[]; gate?: { decision: GateDecision; blocking: unknown[] } | null }) {
-  const s = summariseScan(checks, 5, gate ? { decision: gate.decision, blocking: gate.blocking.length } : null);
-  return (
-    <div className="rounded-[10px] border border-[var(--border-1)] bg-[var(--surface-1)] px-4 py-3.5">
-      <p className="widget-data-label">In plain English</p>
-      <p className="mt-1.5 text-[15px] font-medium leading-6 text-[var(--text-1)]">{s.headline}</p>
-      {s.findings.length > 0 && (
-        <>
-          <p className="widget-data-label mt-3">Fix first</p>
-          <ol className="mt-1.5 space-y-1.5">
-            {s.findings.map((f, i) => (
-              <li key={i} className="flex gap-2.5 text-sm leading-6 text-[var(--text-2)]">
-                <span aria-hidden className={cn("mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full", f.urgent ? "bg-[var(--danger-500)]" : "bg-[var(--warning-500)]")} />
-                <span>
-                  {f.text}
-                  <span className="mt-0.5 block font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-4)]">
-                    {f.owner} · {f.label}
-                  </span>
-                </span>
-              </li>
-            ))}
-          </ol>
-        </>
-      )}
-      {s.unchecked > 0 && (
-        <p className="mt-2.5 border-t border-[var(--border-2)] pt-2.5 text-xs leading-5 text-[var(--text-3)]">
-          Pulse could not check {s.unchecked} {s.unchecked === 1 ? "thing" : "things"} from what it was given. They are listed in the full results, not assumed fine.
-        </p>
-      )}
-    </div>
-  );
-}

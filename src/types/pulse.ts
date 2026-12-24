@@ -1,5 +1,9 @@
+import type { ScanEvidence, ScanPages } from "@/types/pulse-evidence";
 import type { CodeHealthReport } from "@/types/code-health";
+import type { SpeedLab } from "@/types/pulse-speed";
+import type { CookieInventory } from "@/types/pulse-privacy";
 import type { CheckCategory } from "@/server/pulse-checks/categories";
+import type { CheckGuidance } from "@/server/pulse-checks/guidance/types";
 export type { CheckCategory };
 
 export type PulseScanStatus = "RUNNING" | "COMPLETED" | "FAILED";
@@ -97,6 +101,9 @@ export interface PulseScanCheckRecord {
   controlId: string | null;
   detectorStatus: PulseCheckStatus | null;
   detectorDetail: string | null;
+  /** The problem, why it matters and how to fix it. Attached by the server to failing and
+   *  warning checks (`withGuidance`), never stored. Absent on an old demo record. */
+  guidance?: CheckGuidance | null;
 }
 
 export interface PulseStrength {
@@ -309,7 +316,7 @@ export interface ScoreBreakdown {
     target?: "website" | "api" | "store" | "repo" | "none";
     shown: number;
     hidden: number;
-    byReason: Partial<Record<"not_this_artefact" | "not_this_platform" | "feature_absent" | "needs_evidence" | "not_applicable" | "withheld", number>>;
+    byReason: Partial<Record<"not_this_artefact" | "not_this_platform" | "feature_absent" | "needs_evidence" | "not_applicable" | "withheld" | "sign_in_page", number>>;
     byFeature: Partial<Record<string, number>>;
   };
   /**
@@ -342,6 +349,8 @@ export interface PulseScanRecord {
   workspaceId: string;
   clientId: string | null;
   clientName: string | null;
+  /** For opening the client's own Dispatch chat from the scan page. */
+  clientSlug?: string | null;
   projectName: string;
   inputType: PulseScanInputType;
   inputUrl: string | null;
@@ -363,6 +372,14 @@ export interface PulseScanRecord {
   codeHealth: CodeHealthReport | null;
   deployInsights: DeployAgentInsights | null;
   browserInsights: BrowserAgentInsights | null;
+  /** Pulse's own speed measurement. Null on a repo scan, an older scan, or when it could not run. */
+  speedLab?: SpeedLab | null;
+  /** What the site stores on a visitor's device: names and lifetimes, never values. */
+  cookies?: CookieInventory | null;
+  /** Where on the page each problem is. Null on a repo scan and on scans from before §476. */
+  evidence?: ScanEvidence | null;
+  /** Every page the crawl read. Null in the same cases. */
+  pages?: ScanPages | null;
   visualInsights: VisualAgentInsights | null;
   aiError: string | null;
   competitorUrls: string[] | null;
@@ -620,4 +637,117 @@ export interface DiscoveryKit {
   anticipatedObjections: DiscoveryObjection[];
   pricingAnchor: { low: number; high: number; rationale: string };
   talkingPoints: string[];
+}
+
+// ── Pulse Review: the AI code review of a repository scan ─────────────────────
+// Stored on `agentData.review`. Never a check: it does not touch the score or the
+// release gate. Anything that shows it must say it was written by AI.
+
+export type PulseReviewSeverity = "CRITICAL" | "HIGH" | "MEDIUM";
+
+export type PulseReviewArea =
+  | "auth"
+  | "payments"
+  | "webhooks"
+  | "database"
+  | "uploads"
+  | "admin"
+  | "ai"
+  | "api"
+  | "data"
+  | "config"
+  | "client";
+
+export interface PulseReviewFinding {
+  /** Stable for the same file, title and quote, so a decision can follow it. */
+  id: string;
+  severity: PulseReviewSeverity;
+  /** The problem as a headline. */
+  title: string;
+  area: PulseReviewArea;
+  file: string;
+  /** Where the quote really is in the file, worked out from the quote, not from the model. */
+  line: number;
+  endLine: number;
+  /** The code itself, copied from the file with any secret removed. */
+  quote: string;
+  /** Who does what, and what they get. */
+  scenario: string;
+  why: string;
+  fix: string;
+  /** CONFIRMED: the second read traced it end to end. LIKELY: one named thing was not visible. */
+  confidence: "CONFIRMED" | "LIKELY";
+  /** What the second read found, in a sentence. */
+  verification: string;
+  /** Other places with the same mistake, as `path` or `path:line`. */
+  alsoIn: string[];
+}
+
+export interface PulseReviewRuledOut {
+  title: string;
+  file: string;
+  line: number | null;
+  reason: string;
+}
+
+export interface PulseReviewCoverage {
+  /** Source files in the repository, leaving out tests, examples and generated code. */
+  sourceFiles: number;
+  /** Files read from the first line to the last. */
+  filesRead: number;
+  /** Long files where only the parts around the risky code were read. */
+  filesPartlyRead: number;
+  readFiles: string[];
+  partlyReadFiles: string[];
+  /** Why the rest were not read, with a few names for each reason. */
+  notRead: Array<{ reason: string; count: number; examples: string[] }>;
+  areas: Array<{ area: PulseReviewArea; files: number }>;
+}
+
+export interface PulseReviewProgress {
+  step: "downloading" | "choosing" | "reading" | "checking";
+  done: number;
+  total: number;
+}
+
+export interface PulseReviewUsage {
+  calls: number;
+  inputTokens: number;
+  outputTokens: number;
+  cachedInputTokens: number;
+  /** At list prices, like every AI cost Foundry shows. */
+  costUsd: number;
+}
+
+export interface PulseReview {
+  status: "RUNNING" | "COMPLETED" | "FAILED";
+  runId: string;
+  startedAt: string;
+  /** Touched at every step; a run that stops touching it has died. */
+  updatedAt: string;
+  completedAt: string | null;
+  progress: PulseReviewProgress | null;
+  error: string | null;
+  repo: string;
+  commit: string | null;
+  /** GitHub's own answer; null when it would not say. A guest never sees a private one. */
+  privateRepo: boolean | null;
+  provider: string | null;
+  model: string | null;
+  findings: PulseReviewFinding[];
+  ruledOut: PulseReviewRuledOut[];
+  /** Possible problems the second read could not be run on. Counted, never shown as findings. */
+  uncheckedCount: number;
+  coverage: PulseReviewCoverage | null;
+  usage: PulseReviewUsage | null;
+  /** Plain sentences on what cut the review short, if anything did. */
+  notes: string[];
+  /** The last finished review, kept while a new one runs and put back if that one fails. */
+  previous?: PulseReview | null;
+}
+
+export interface PulseReviewResponse {
+  review: PulseReview | null;
+  /** Why there is nothing to show or run, when that is not simply "nobody has run it". */
+  note: string | null;
 }

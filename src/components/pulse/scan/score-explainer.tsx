@@ -84,7 +84,7 @@ export function ScoreExplainer({
         ref={triggerRef}
         type="button"
         onClick={toggle}
-        className="w-full max-w-[12rem] text-center text-xs font-medium text-[var(--brand-600)] hover:underline"
+        className="text-left text-xs font-medium text-[var(--brand-600)] hover:underline"
       >
         Why this score?
       </button>

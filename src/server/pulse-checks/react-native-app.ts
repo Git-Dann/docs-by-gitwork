@@ -45,8 +45,7 @@ const MIN_LINES_FOR_DENSITY = 200;
 
 /**
  * The oldest React Native minor still receiving security fixes. RN maintains the
- * latest three minor series; as of October 2026 that is 0.88 (current, released
- * 2026-10-15), 0.87 and 0.86.
+ * latest three minor series: 0.89 (released 2026-12-09), 0.88 and 0.87.
  *
  * Bump this line when the window moves. An app below it is carrying unpatched
  * issues in the framework AND in the bundled Hermes/JSC engine, and — because RN
@@ -56,8 +55,12 @@ const MIN_LINES_FOR_DENSITY = 200;
  * Exported because cross-platform-extended's dependency check must use the same
  * floor: two checks disagreeing about one version number is a contradiction the
  * report would print side by side.
+ *
+ * 87 as of 23 Dec 2026: the latest stable is 0.89 (https://reactnative.dev/versions) and the
+ * release crew maintains it and the previous two minors
+ * (https://github.com/reactwg/react-native-releases/blob/main/docs/support.md).
  */
-export const RN_OLDEST_SUPPORTED_MINOR = 86;
+export const RN_OLDEST_SUPPORTED_MINOR = 87;
 
 /**
  * Test, mock, e2e and type-declaration files. Not app code: a token key in a Jest
@@ -345,9 +348,8 @@ function secretsChecks(ctx: RnContext): PulseScanCheckInput[] {
       confidence: usesSecureStore ? "MEDIUM" : "HIGH",
       detail: usesSecureStore
         ? `Auth token keys appear alongside AsyncStorage use, and a secure store (react-native-keychain / ` +
-          `expo-secure-store) is ALSO in this project. Confirm the tokens specifically go to the secure store — a ` +
-          `half-finished migration, where the secure store exists but the tokens were never moved into it, is the ` +
-          `common case and is exactly what a scan of this client's iOS and Flutter apps found.`
+          `expo-secure-store) is also in this project. Confirm the tokens themselves go to the secure store: a ` +
+          `half-finished migration can leave the library installed while tokens are still written to AsyncStorage.`
         : `Auth token keys are read from or written to AsyncStorage, with no secure-storage library anywhere in the ` +
           `dependency list. AsyncStorage is unencrypted by design — on Android it is a plaintext SQLite/file store in ` +
           `app-private storage, readable on a rooted device and extractable via ADB backup where backup is allowed; ` +
@@ -504,7 +506,13 @@ function securityChecks(ctx: RnContext): PulseScanCheckInput[] {
   // Deep links carrying credentials — RN's docs call this out specifically,
   // because URL schemes have no central registry and any app can claim yours.
   if (/Linking\.(addEventListener|getInitialURL)|createURL|expo-linking/.test(ctx.source)) {
-    const tokenInLink = /[?&](token|access_token|auth|jwt|session|api_?key)=/i.test(ctx.sourceRaw);
+    // A deep link has the app's own scheme, or is built with createURL. An API address with
+    // `?token=` in it is a different fault, and pulse_url_secret reports that one.
+    const KEY = "[?&](?:token|access_token|auth|jwt|session|api_?key)=";
+    const tokenInLink = new RegExp(
+      `(?<![\\w+.-])(?!https?:|wss?:|file:|data:|mailto:|tel:)[a-z][a-z0-9+.-]*://[^\\s"'\`]*${KEY}|\\bcreateURL\\([^)]*(?:${KEY}|queryParams\\s*:\\s*\\{[^}]*\\b(?:token|access_token|accessToken|jwt|api_?key)\\b)`,
+      "i",
+    ).test(ctx.sourceRaw);
     // The receiving side: a file that listens for links and READS a token-named
     // query parameter off the URL. Mattermost's SSO takes `parsedUrl.query?.MMAUTHTOKEN`
     // from a link — no literal `?token=` string exists anywhere, so only the read
@@ -749,7 +757,7 @@ function performanceChecks(ctx: RnContext): PulseScanCheckInput[] {
           ? ", alongside virtualised lists elsewhere in the app"
           : ", and no FlatList/FlashList appears anywhere in the sampled source"}. A ScrollView mounts EVERY child ` +
         `immediately, so a list of a few hundred rows blocks the JS thread on mount and holds all of it in memory — ` +
-        `this is the most common cause of "the app freezes when I open that screen" in React Native. Use \`FlatList\` ` +
+        `a long list can freeze the app when that screen opens. Use \`FlatList\` ` +
         `(or \`FlashList\`) so only visible rows are mounted. A short, fixed-length array is fine as it is — check ` +
         `whether this one can grow with the user's data.`,
     };

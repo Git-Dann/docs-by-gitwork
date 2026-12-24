@@ -38,7 +38,7 @@ export async function runTrustBrandExtended(ctx: ExtendedCheckContext): Promise<
   const hasSecurityWhitepaper = /security.*whitepaper|whitepaper.*security|security.*documentation|security.*overview.*pdf|download.*security/i.test(html);
   // The route only counts when it answers with a page that names itself as a
   // security/whitepaper page — a homepage served for any path is not one.
-  const whitepaperState = await probeTopicPage(httpsUrl, "/security-whitepaper", /white ?paper|\bsecurity\b/, pageTitle(html) || null);
+  const whitepaperState = await probeTopicPage(httpsUrl, "/security-whitepaper", /white ?paper|\bsecurity\b/, pageTitle(ctx.servedHtml ?? html) || null);
   checks.push(topicPageCheck({ category: CATEGORIES.TRUST_BRAND, checkKey: "security_whitepaper", label: "Security whitepaper / documentation" },
     hasSecurityWhitepaper, whitepaperState, "/security-whitepaper",
     "Security documentation signals detected.",
@@ -77,7 +77,7 @@ export async function runTrustBrandExtended(ctx: ExtendedCheckContext): Promise<
         ? { status: "PASS" as const, detail: `The page states its uptime record: "${uptimeQuote}". Pulse has not seen the history behind it.`, evidence: uptimeQuote }
         : status.unreadable
           ? { status: "INCONCLUSIVE" as const, detail: `The site links what looks like its status page (${status.unreadable}), but Pulse could not open it.` }
-          : { status: "WARN" as const, detail: "No public uptime history — a public status page with historical uptime data (Statuspage, BetterUptime) builds infrastructure trust." }),
+          : { status: "NOT_APPLICABLE" as const, detail: "No public uptime record is linked. It normally comes with a status page, which the status page check covers." }),
   });
 
   // Most testimonial cards attribute as "<Name> <Title>, <Company>" (linear.app: "Gabriel

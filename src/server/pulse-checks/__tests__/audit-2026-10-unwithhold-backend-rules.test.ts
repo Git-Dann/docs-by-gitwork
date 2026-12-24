@@ -114,9 +114,25 @@ describe("supabase_rls_enforced", () => {
     expect((await check(supaPage(["orders"]), "supabase_rls_enforced")).status).toBe("INCONCLUSIVE");
   });
 
-  it("one denial plus one unanswered table is WARN, not PASS", async () => {
+  // Was a WARN. An empty answer or an unanswered probe is what a healthy app gives a stranger,
+  // so it is "not established", never a finding (Dec 2026).
+  it("one denial plus one unanswered table is INCONCLUSIVE, not PASS", async () => {
     route = (u) => (u.includes("/orders") ? json(401, { code: "42501", message: "permission denied" }) : json(500, ""));
-    expect((await check(supaPage(["orders", "users"]), "supabase_rls_enforced")).status).toBe("WARN");
+    expect((await check(supaPage(["orders", "users"]), "supabase_rls_enforced")).status).toBe("INCONCLUSIVE");
+  });
+
+  it("tables that answer with no rows are not a finding: that is what working RLS looks like", async () => {
+    route = () => json(200, []);
+    expect((await check(supaPage(["orders", "users"]), "supabase_rls_enforced")).status).toBe("INCONCLUSIVE");
+  });
+
+  it("a readable content table is a question, not a breach; a private column makes it one", async () => {
+    route = () => json(200, [{ id: 1, title: "Hello", slug: "hello" }]);
+    expect((await check(supaPage(["posts", "products"]), "supabase_rls_enforced")).status).toBe("WARN");
+    route = () => json(200, [{ id: 1, contactEmail: "a@b.test" }]);
+    const c = await check(supaPage(["things"]), "supabase_rls_enforced");
+    expect(c.status).toBe("FAIL");
+    expect(`${c.detail}${c.evidence}`).not.toContain("a@b.test");
   });
 
   it("no anon key in the bundle is INCONCLUSIVE, not a WARN", async () => {

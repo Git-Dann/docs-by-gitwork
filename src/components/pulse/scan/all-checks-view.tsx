@@ -6,6 +6,7 @@ import { cn } from "@/lib/format";
 import { CheckCircleIcon, ChevronDownIcon, ChevronRightIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { PulseCheckStatusIcon } from "@/components/pulse/pulse-shared";
 import { policyDisposition } from "@/server/pulse-checks/policy-disposition";
+import { scanAgainHref } from "@/lib/pulse-scan-again";
 import { findingTaskHref, stageLabel } from "@/lib/pulse-findings";
 import Link from "next/link";
 import { StatusLegend, categoryScore } from "./scan-helpers";
@@ -19,11 +20,16 @@ export function renderChecksTab(v: ScanView) {
       {primary === "checks" && checksView === "findings" && (
         <PulseFindings
           scanId={scan.id}
+          evidence={scan.evidence}
           clientId={scan.clientId}
           checks={scan.checks}
           diff={scanDiff}
           canManage={canManagePulse}
           num={sectionNo()}
+          target={v.promptTarget}
+          scanAgain={v.canManagePulse && v.canGenerateAi && scan.inputType !== "FREE_TEXT" ? scanAgainHref(scan) : null}
+          view={v.findingsView}
+          onView={v.setFindingsView}
           onShowAllChecks={() => setChecksView("all")}
         />
       )}
@@ -154,12 +160,12 @@ export function renderChecksTab(v: ScanView) {
                 repo access (README/tests/CI/linter/branch protection need runGithubChecks()) —
                 say so explicitly rather than letting a thin or missing Code Quality section
                 read as a silent gap. Mirrors the Tech Stack tab's "provide a GitHub repo" note. */}
-            {scan.inputType !== "GITHUB_REPO" && (
+            {!scan.inputGithubRepo && scan.inputType !== "FREE_TEXT" && (
               <div className="rounded-[10px] border border-dashed border-[var(--border-2)] bg-[var(--surface-1)] p-3">
                 <p className="text-xs text-[var(--text-3)]">
-                  <span className="font-medium text-[var(--text-2)]">Code Quality</span> checks here are inferred
-                  from public page signals only — provide a GitHub repo URL for deeper analysis (README, tests,
-                  CI/CD, linter, branch protection, dependency intelligence).
+                  Pulse has not seen this product&apos;s code, so anything about code quality here is read from the public page.{" "}
+                  <Link href={scanAgainHref(scan)} className="text-[var(--brand-600)] hover:underline">Scan again with its GitHub repository</Link>
+                  {" "}to check tests, CI, dependencies and secrets too.
                 </p>
               </div>
             )}

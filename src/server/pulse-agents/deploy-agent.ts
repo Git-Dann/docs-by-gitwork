@@ -34,6 +34,16 @@ interface VercelDeployment {
   buildingAt?: number;
   ready?: number;
   createdAt: number;
+  target?: "production" | "staging" | null;
+}
+
+/**
+ * Production deployments that finished, and how many failed. A cancelled or running build is
+ * neither, and a failed preview on somebody's branch never reached customers.
+ */
+export function productionOutcomes(deployments: Pick<VercelDeployment, "state" | "target">[]): { finished: number; failed: number } {
+  const finished = deployments.filter((d) => d.target === "production" && (d.state === "READY" || d.state === "ERROR"));
+  return { finished: finished.length, failed: finished.filter((d) => d.state === "ERROR").length };
 }
 
 interface VercelDeploymentsResponse {
@@ -185,7 +195,8 @@ export async function runDeployAgent(
 
   const deployments = deploymentsResult.data.deployments ?? [];
   const recentDeployments = deployments.length;
-  const failedDeployments = deployments.filter((d) => d.state === "ERROR").length;
+  const production = productionOutcomes(deployments);
+  const failedDeployments = production.failed;
   const readyDeployments = deployments.filter((d) => d.state === "READY" && d.ready && d.buildingAt);
   const avgBuildMs =
     readyDeployments.length > 0
@@ -196,14 +207,14 @@ export async function runDeployAgent(
       : null;
 
   // Deployment frequency / success rate check
-  if (recentDeployments > 0) {
-    const successRate = (recentDeployments - failedDeployments) / recentDeployments;
+  if (production.finished > 0) {
+    const successRate = (production.finished - failedDeployments) / production.finished;
     checks.push({
       category: CATEGORIES.INFRASTRUCTURE,
       checkKey: "deployment_success_rate",
       label: "Deployment success rate",
       status: successRate >= 0.9 ? "PASS" : successRate >= 0.7 ? "WARN" : "FAIL",
-      detail: `${recentDeployments - failedDeployments}/${recentDeployments} recent deployments succeeded (${Math.round(successRate * 100)}% success rate).`,
+      detail: `${production.finished - failedDeployments} of the last ${production.finished} finished production deployments succeeded (${Math.round(successRate * 100)}%).`,
     });
   }
 
@@ -214,8 +225,9 @@ export async function runDeployAgent(
       category: CATEGORIES.INFRASTRUCTURE,
       checkKey: "build_time",
       label: "Average build time",
-      status: avgBuildSec < 60 ? "PASS" : avgBuildSec < 180 ? "WARN" : "FAIL",
-      detail: `Average build time: ${Math.round(avgBuildSec)}s. ${avgBuildSec >= 180 ? "Slow builds delay deployments and increase costs." : ""}`.trim(),
+      // A few minutes is ordinary for a real app, and a slow build is a cost, not a fault.
+      status: avgBuildSec < 300 ? "PASS" : "WARN",
+      detail: `Average build time: ${Math.round(avgBuildSec)}s. ${avgBuildSec >= 300 ? "Slow builds delay deployments and increase costs." : ""}`.trim(),
     });
   }
 

@@ -45,6 +45,8 @@ export type SideIds = {
   scan: string;
   scanShareToken: string;
   monitor: string;
+  journey: string;
+  journeyRun: string;
   supportClient: string;
   conversation: string;
   ticket: string;
@@ -146,6 +148,8 @@ export function idsFor(side: Side): SideIds {
     scan: id(side, "scan"),
     scanShareToken: id(side, "scan-token"),
     monitor: id(side, "monitor"),
+    journey: id(side, "journey"),
+    journeyRun: id(side, "journey-run"),
     supportClient: id(side, "support"),
     conversation: id(side, "conv"),
     ticket: id(side, "ticket"),
@@ -299,7 +303,17 @@ export async function seedSide(db: PrismaClient, side: Side) {
       checks: { create: [{ category: "SECURITY", checkKey: "ssl_valid", label: m(side, "check"), status: "FAIL", sortOrder: 0, detail: m(side, "check-detail") }] },
     },
   });
+  await db.pulseScanImage.create({
+    data: { scanId: i.scan, workspaceId: i.workspace, shotKey: "0-390", page: 0, pageUrl: `https://iso-${side}.test`, width: 390, height: 10, contentType: "image/webp", bytes: Buffer.from(m(side, "scan-image")) },
+  });
   await db.pulseMonitor.create({ data: { id: i.monitor, workspaceId: i.workspace, projectName: m(side, "monitor"), inputType: "URL", inputUrl: `https://iso-${side}.test`, clientId: i.client } });
+  await db.pulseJourney.create({
+    data: {
+      id: i.journey, workspaceId: i.workspace, clientId: i.client, targetKey: `url:iso-${side}.test`, baseUrl: `https://iso-${side}.test`, name: m(side, "journey"),
+      steps: [{ id: "one", kind: "open", value: `/${m(side, "journey-step")}` }],
+      runs: { create: { id: i.journeyRun, workspaceId: i.workspace, trigger: "MANUAL", status: "FAILED", failedStep: 1, message: m(side, "journey-run"), endShot: new Uint8Array([1]), failureShot: new Uint8Array([1]) } },
+    },
+  });
 
   await db.supportClient.create({ data: { id: i.supportClient, workspaceId: i.workspace, name: m(side, "support-client"), slug: `iso-${side}-support`, workspaceClientId: i.client } });
   await db.supportConversation.create({
@@ -545,6 +559,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     }),
     db.pulseScan.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.pulseMonitor.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.pulseJourney.findMany({ where: ws, orderBy: { id: "asc" }, include: { runs: { orderBy: { id: "asc" } } } }),
     db.supportClient.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.supportConversation.findMany({ where: { clientId: i.supportClient }, orderBy: { id: "asc" } }),
     db.supportTicket.findMany({ where: { clientId: i.supportClient }, orderBy: { id: "asc" } }),

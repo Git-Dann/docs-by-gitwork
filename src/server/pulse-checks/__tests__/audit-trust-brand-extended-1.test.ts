@@ -43,13 +43,13 @@ describe("uptime_history_public — linked status pages count", () => {
   });
 
   it("does not PASS on another company's status page, or on the word statuspage", async () => {
-    expect(await statusOf(`<a href="https://www.githubstatus.com">GitHub status</a>`, "uptime_history_public")).toBe("WARN");
-    expect(await statusOf(`<p>We compared Atlassian Statuspage and status.io for our customers.</p>`, "uptime_history_public")).toBe("WARN");
+    expect(await statusOf(`<a href="https://www.githubstatus.com">GitHub status</a>`, "uptime_history_public")).toBe("NOT_APPLICABLE");
+    expect(await statusOf(`<p>We compared Atlassian Statuspage and status.io for our customers.</p>`, "uptime_history_public")).toBe("NOT_APPLICABLE");
   });
 
-  it("still WARNs on a page with no status link (news.ycombinator.com-style), even with an order-status path", async () => {
+  it("leaves the gap to status_page on a page with no status link (news.ycombinator.com-style), even with an order-status path", async () => {
     const html = `<span class="yclinks"><a href="newsguidelines.html">Guidelines</a> | <a href="newsfaq.html">FAQ</a> | <a href="https://shop.example.test/order-status">Order status</a></span>`;
-    expect(await statusOf(html, "uptime_history_public")).toBe("WARN");
+    expect(await statusOf(html, "uptime_history_public")).toBe("NOT_APPLICABLE");
   });
 });
 

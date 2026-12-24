@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePulseCompare, usePulseProject, usePulseProjects } from "@/hooks/use-pulse";
+import { usePermissions } from "@/hooks/use-permissions";
 import { cn, formatDate } from "@/lib/format";
 import {
   DEFAULT_PROJECT_FILTERS,
@@ -21,6 +22,9 @@ import {
 } from "@/lib/pulse-projects";
 import { Pager } from "@/components/ui/pager";
 import { SortHeader } from "@/components/ui/sort-header";
+import { PulseWorkList } from "./pulse-work-list";
+import { PulseDeployGate } from "./pulse-deploy-gate";
+import { JourneysSection } from "./journeys/journeys-section";
 import { ScanDiffBody, ScoreChange } from "./pulse-scan-diff";
 import { buttonStyles } from "@/components/ui/button";
 
@@ -123,7 +127,7 @@ function UrgentFindings({ project }: { project: PulseProject }) {
 function findingsLine(p: PulseProject): string {
   if (p.openFindings === null) return "findings not counted";
   if (p.openFindings === 0) return "no open findings";
-  return `${p.openFindings} open${p.urgentFindings ? `, ${p.urgentFindings} urgent` : ""}`;
+  return `${p.openFindings} open${p.urgentFindings ? `, ${p.urgentFindings} to fix first` : ""}`;
 }
 
 /** Score over time with dates on the axis and the score on every point, so it reads without a legend. */
@@ -138,21 +142,23 @@ export function ScoreChart({ points, height = 180 }: { points: ProjectPoint[]; h
   const y = (v: number) => pad.t + (1 - v / 100) * (H - pad.t - pad.b);
   const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.score).toFixed(1)}`).join(" ");
   const labelEvery = Math.ceil(points.length / 6);
+  // The drawing shrinks with the screen, so a phone gets larger words, on the first and last scan only.
+  const dated = (i: number) => i === 0 || i === points.length - 1;
   return (
     <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Score over ${points.length} scans: ${points.map((p) => `${formatDate(p.at)} ${p.score}`).join(", ")}`}>
       {[25, 50, 75, 100].map((g) => (
         <g key={g}>
           <line x1={pad.l} x2={W - pad.r} y1={y(g)} y2={y(g)} stroke="var(--border-2)" strokeDasharray={g === 50 || g === 75 ? "3 3" : undefined} />
-          <text x={pad.l - 6} y={y(g) + 3} textAnchor="end" fontSize="9" fill="var(--text-4)">{g}</text>
+          <text x={pad.l - 6} y={y(g) + 3} textAnchor="end" className="text-[9px] max-sm:hidden" fill="var(--text-4)">{g}</text>
         </g>
       ))}
       <path d={d} fill="none" stroke="var(--brand-600)" strokeWidth="2" />
       {points.map((p, i) => (
         <g key={p.scanId}>
           <circle cx={x(i)} cy={y(p.score)} r="3.5" fill="var(--surface-0)" stroke="var(--brand-600)" strokeWidth="2" />
-          <text x={x(i)} y={y(p.score) - 8} textAnchor="middle" fontSize="10" fontWeight="600" fill="var(--text-1)">{p.score}</text>
+          <text x={x(i)} y={y(p.score) - 8} textAnchor="middle" className={cn("text-[10px] max-sm:text-[22px]", !dated(i) && "max-sm:hidden")} fontWeight="600" fill="var(--text-1)">{p.score}</text>
           {(i % labelEvery === 0 || i === points.length - 1) && (
-            <text x={x(i)} y={H - 8} textAnchor="middle" fontSize="9" fill="var(--text-4)">{shortDate(p.at)}</text>
+            <text x={x(i)} y={H - 8} textAnchor={i === 0 ? "start" : i === points.length - 1 ? "end" : "middle"} className={cn("text-[9px] max-sm:text-[20px]", !dated(i) && "max-sm:hidden")} fill="var(--text-4)">{shortDate(p.at)}</text>
           )}
         </g>
       ))}
@@ -160,8 +166,14 @@ export function ScoreChart({ points, height = 180 }: { points: ProjectPoint[]; h
   );
 }
 
+type HomeView = "projects" | "work" | "scans";
+
 export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
-  const [view, setView] = useState<"projects" | "scans">("projects");
+  const [view, setView] = useState<HomeView>("projects");
+  // `?view=work` opens on the list of what to work on. Read after the first paint, so the server and the browser draw the same page.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("view") === "work") setView("work");
+  }, []);
   const [filters, setFiltersState] = useState<ProjectFilters>(DEFAULT_PROJECT_FILTERS);
   const [sort, setSortState] = useState(DEFAULT_PROJECT_SORT);
   const [page, setPage] = useState(0);
@@ -191,7 +203,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
 
   const toggle = (
     <div className="flex items-center gap-1" role="tablist" aria-label="View">
-          {(["projects", "scans"] as const).map((v) => (
+          {(["projects", "work", "scans"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -199,15 +211,27 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
               aria-selected={view === v}
               onClick={() => setView(v)}
               className={cn(
-                "rounded-[6px] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide",
+                "whitespace-nowrap rounded-[6px] px-2 py-0.5 font-mono text-[10px] uppercase tracking-wide",
                 view === v ? "bg-[var(--surface-2)] text-[var(--text-1)]" : "text-[var(--text-4)] hover:text-[var(--text-2)]",
               )}
             >
-              {v === "projects" ? "By project" : "All scans"}
+              {v === "projects" ? "Projects" : v === "work" ? "To do" : "All scans"}
             </button>
           ))}
     </div>
   );
+
+  if (view === "work") {
+    return (
+      <div className="widget-card">
+        <div className="widget-header">
+          <span className="widget-header-label">01 // TO DO</span>
+          {toggle}
+        </div>
+        <div className="widget-body"><PulseWorkList /></div>
+      </div>
+    );
+  }
 
   if (view === "scans") {
     return (
@@ -238,15 +262,15 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
                 <Stat
                   label="Need a look"
                   value={String(needing)}
-                  note={needing ? "failed, falling, stale or urgent" : "nothing stands out"}
+                  note={needing ? "failed, falling, stale or with something to fix first" : "nothing stands out"}
                   tone={needing ? "bad" : "good"}
                   onClick={needing ? () => setFilters({ status: filters.status === "attention" ? "all" : "attention" }) : undefined}
                   pressed={filters.status === "attention"}
                 />
                 <Stat
-                  label="Urgent findings"
+                  label="Fix first"
                   value={counted ? String(urgent) : "—"}
-                  note="ranked P1, still open"
+                  note="serious findings still open"
                   tone={!counted ? undefined : urgent ? "bad" : "good"}
                   onClick={urgent ? () => setFilters({ status: filters.status === "urgent" ? "all" : "urgent" }) : undefined}
                   pressed={filters.status === "urgent"}
@@ -264,7 +288,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
                 <select value={filters.status} onChange={(e) => setFilters({ status: e.target.value as ProjectStatusFilter })} aria-label="Filter by status" className="app-select min-w-0 flex-1 basis-[calc(50%-0.25rem)] text-base sm:w-auto sm:flex-none sm:basis-auto sm:text-sm">
                   <option value="all">Any status</option>
                   <option value="attention">Needs a look</option>
-                  <option value="urgent">Has urgent findings</option>
+                  <option value="urgent">Has something to fix first</option>
                   <option value="on_track">On track</option>
                   <option value="failed">Last scan failed</option>
                 </select>
@@ -295,7 +319,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
                   <option value="lastChecked:asc">Oldest first</option>
                   <option value="score:asc">Lowest score</option>
                   <option value="score:desc">Highest score</option>
-                  <option value="urgent:desc">Most urgent findings</option>
+                  <option value="urgent:desc">Most to fix first</option>
                   <option value="open:desc">Most open findings</option>
                   <option value="name:asc">Name A to Z</option>
                 </select>
@@ -345,7 +369,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
                           <th className="text-left">Needs</th>
                           <SortHeader label="Score" k="score" sort={sort} onSort={setSort} align="right" />
                           <SortHeader label="Since last check" k="change" sort={sort} onSort={setSort} />
-                          <SortHeader label="Urgent" k="urgent" sort={sort} onSort={setSort} align="right" title="Open findings the Findings tab ranks P1" />
+                          <SortHeader label="Fix first" k="urgent" sort={sort} onSort={setSort} align="right" title="Serious findings still open" />
                           <SortHeader label="Open" k="open" sort={sort} onSort={setSort} align="right" title="Failing or warning checks on the latest scan that nobody has sent to the board, fixed or dismissed" />
                           <SortHeader label="Last checked" k="lastChecked" sort={sort} onSort={setSort} />
                         </tr>
@@ -383,6 +407,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
 }
 
 export function PulseProjectPage({ slug }: { slug: string }) {
+  const { canManagePulse } = usePermissions();
   const { data, isLoading, error } = usePulseProject(slug);
   const completed = useMemo(() => (data?.scans ?? []).filter((s) => s.status === "COMPLETED"), [data]);
   const [from, setFrom] = useState("");
@@ -396,12 +421,15 @@ export function PulseProjectPage({ slug }: { slug: string }) {
   const last = project.history[project.history.length - 1];
   const fromId = from || completed[1]?.id || "";
   const toId = to || completed[0]?.id || "";
+  // Sections come and go, so each takes the next number as it is drawn.
+  let section = 0;
+  const num = () => String(++section).padStart(2, "0");
 
   return (
     <div className="space-y-6">
       <div className="widget-card">
         <div className="widget-header">
-          <span className="widget-header-label">01 // HOW IT IS GOING</span>
+          <span className="widget-header-label">{`${num()} // HOW IT IS GOING`}</span>
           <span className="widget-header-right">{project.scanCount} {project.scanCount === 1 ? "scan" : "scans"}</span>
         </div>
         <div className="widget-body space-y-4">
@@ -439,7 +467,7 @@ export function PulseProjectPage({ slug }: { slug: string }) {
 
       {completed.length >= 2 && (
         <div className="widget-card">
-          <div className="widget-header"><span className="widget-header-label">02 // COMPARE TWO SCANS</span></div>
+          <div className="widget-header"><span className="widget-header-label">{`${num()} // COMPARE TWO SCANS`}</span></div>
           <div className="widget-body">
             <div className="flex flex-wrap items-end gap-3">
               <label className="text-xs text-[var(--text-3)]">
@@ -467,7 +495,7 @@ export function PulseProjectPage({ slug }: { slug: string }) {
       )}
 
       <div className="widget-card">
-        <div className="widget-header"><span className="widget-header-label">{`${completed.length >= 2 ? "03" : "02"} // EVERY SCAN`}</span></div>
+        <div className="widget-header"><span className="widget-header-label">{`${num()} // EVERY SCAN`}</span></div>
         <div className="widget-body">
           <div className="overflow-x-auto">
             <table className="app-table app-table--dense min-w-[520px]">
@@ -513,6 +541,10 @@ export function PulseProjectPage({ slug }: { slug: string }) {
           </div>
         </div>
       </div>
+
+      <JourneysSection slug={project.slug} num={num()} canManage={canManagePulse} />
+
+      {canManagePulse && <PulseDeployGate projectKey={project.key} num={num()} />}
     </div>
   );
 }

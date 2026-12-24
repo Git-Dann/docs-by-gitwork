@@ -1,0 +1,161 @@
+import type { GuidanceTable } from "./types";
+
+/** Authentication checks read from the scanned page, where most controls sit behind sign-in. */
+export const PLATFORM_AUTH_WEB_GUIDANCE: GuidanceTable = {
+  "auth_ui_signals": {
+    problem: "No sign-in or sign-up link was found on the page",
+    why: "Returning customers look for a way in at the top of the page. If they cannot find one, they leave or contact support.",
+    fix: "Put a plain `<a href=\"/login\">Log in</a>` and a sign-up link in the header, in the HTML the server sends, not only behind a menu that a script opens. If the product has no accounts, no change is needed.",
+    effort: "S",
+  },
+  "oauth_signals": {
+    problem: "No known sign-in provider was recognised on the page",
+    why: "This is information rather than a fault. Many good products run their own sign-in, or load the provider only on the sign-in page.",
+    fix: "If you wrote your own sign-in, consider an established library or service such as Auth.js, Supabase Auth, Clerk or Auth0, which handle sessions, resets and second factors for you. If you already use one, no change is needed.",
+    effort: "L",
+  },
+  "mfa_signals": {
+    problem: "The page does not mention two-step sign-in",
+    why: "Business buyers often ask for it, and without it one reused password is enough to take over an account. It usually sits in account settings, which this scan cannot see.",
+    fix: "Confirm customers can turn on an authenticator app or passkey in their account settings, and that administrators must. If it exists, say so on your security or pricing page. If it does not, switch it on in your sign-in provider (Supabase, Clerk and Auth0 all support it).",
+    effort: "M",
+  },
+  "email_verification_flow": {
+    problem: "The page does not show that new email addresses are confirmed",
+    why: "Without a confirmation step, people can sign up with someone else's address or a typo. Your emails then bounce or reach strangers, which hurts your sending reputation.",
+    fix: "Send a confirmation link or code at sign-up and hold back invites, billing and outgoing mail until it is used. In Supabase turn on \"Confirm email\"; in Clerk and Auth0 require a verified email. Test by signing up with a new address and checking what works before confirming.",
+    effort: "M",
+  },
+  "magic_link_auth": {
+    problem: "The page does not mention signing in without a password",
+    why: "Nice to have: an emailed link or a passkey saves people from remembering another password, and there is no password for you to lose.",
+    fix: "If your customers sign in rarely, offer an emailed link or code beside the password: `supabase.auth.signInWithOtp({ email })`, the Auth.js email provider, or Clerk's email link. Make links single use and let them expire within about 15 minutes.",
+    effort: "M",
+  },
+  "enterprise_sso": {
+    problem: "The page does not mention single sign-on for companies",
+    why: "Larger companies often will not buy unless staff can sign in with their own Microsoft or Okta account. If you sell to individuals or small teams, you can leave this.",
+    fix: "If larger customers are a target, add SAML or OpenID Connect through your provider (Auth0, Clerk, WorkOS or Supabase all offer it) rather than writing it yourself, then list it on the pricing page. Test with a free Okta or Microsoft Entra developer tenant before the first customer asks.",
+    effort: "L",
+  },
+  "session_timeout_configured": {
+    problem: "The page does not say when sessions time out",
+    why: "On a shared or lost computer, a session that never ends leaves the account open to whoever sits down next. The setting is on your server, so this scan could not see it.",
+    fix: "Check the idle and maximum session length in your sign-in provider or session config, for example 30 minutes idle for admin areas and 30 days at most for customers. Record it in your security page or docs so buyers can find it.",
+    effort: "S",
+  },
+  "account_lockout_policy": {
+    problem: "The page does not say what happens after repeated failed sign-ins",
+    why: "If nothing slows down wrong passwords, a script can keep guessing. Limits only show when they trigger, so this scan could not tell whether you have one.",
+    fix: "Enter a wrong password about ten times on a test account and see whether you are slowed down or blocked. If not, add a limit per account and IP address with growing delays, rather than a permanent lock that lets strangers shut customers out. Hosted sign-in services have this built in; check it is switched on.",
+    effort: "M",
+  },
+  "password_strength_enforced": {
+    problem: "The page accepts short passwords, or shows no length rule",
+    why: "Short passwords are the easiest to guess, and customers will use one if you let them. The account and everything in it is then only as safe as that choice.",
+    fix: "Set `minlength=\"12\"` or more on the new-password field and enforce the same number on the server or in your provider's settings. NIST's current guidance is at least 15 characters when a password is the only step, or 8 when a second factor is required. Allow long passphrases, reject known leaked passwords, and drop rules about symbols.",
+    effort: "S",
+  },
+  "passkey_webauthn_support": {
+    problem: "The page does not mention passkeys",
+    why: "Nice to have: a passkey lets people sign in with a fingerprint or face, and it cannot be given away to a fake site. It would normally appear on the sign-in page, which this scan may not have read.",
+    fix: "Turn on passkeys in your sign-in provider, or add them with `@simplewebauthn/server` and `@simplewebauthn/browser`. Offer one after a normal sign-in, and keep another way back in for people who lose a device.",
+    effort: "M",
+  },
+  "breach_password_detection": {
+    problem: "The page does not show that leaked passwords are refused",
+    why: "Attackers start with passwords already leaked from other sites. Refusing those stops the easiest account takeovers. The check runs on the server, so this scan could not see it.",
+    fix: "When a password is set, check it against Have I Been Pwned: send the first 5 characters of its SHA-1 hash to `https://api.pwnedpasswords.com/range/{prefix}` and look for the rest in the reply. The password never leaves your server. Clerk and Auth0 offer this built in, and Supabase has a leaked password protection setting on paid plans.",
+    effort: "S",
+  },
+  "account_recovery_options": {
+    problem: "The page does not mention another way back into a lost account",
+    why: "People lose phones and old email addresses. With no backup route, they are locked out for good or your support team has to decide who they are.",
+    fix: "Offer 8 to 10 single-use recovery codes when someone turns on a second factor, store them hashed, and let people add a second email or passkey. Avoid security questions, which are easy to guess. Write down the steps support must follow before restoring access by hand.",
+    effort: "M",
+  },
+  "jwt_not_in_localstorage": {
+    problem: "Sign-in tokens may be kept where any script on the page can read them",
+    why: "If a harmful script ever runs on your site, for example through a compromised add-on, it can copy the token from `localStorage` and use the account elsewhere.",
+    fix: "Keep the session in a cookie set by the server with `HttpOnly; Secure; SameSite=Lax`, and remove the `localStorage.setItem` call that stores the token. For Supabase in Next.js, `@supabase/ssr` moves the session into cookies, though page scripts can still read those. Check in the browser's developer tools under Application, Local Storage after signing in.",
+    effort: "M",
+  },
+  "refresh_token_rotation": {
+    problem: "The page does not say whether refresh tokens are replaced on use",
+    why: "A long-lived refresh token that never changes can be copied and used quietly for weeks. Replacing it each time means a stolen copy is noticed.",
+    fix: "Issue a new refresh token on every refresh, cancel the old one, and end the whole session if an old one is used again. Supabase rotates by default; in Auth0 turn on Refresh Token Rotation for the application. If you wrote your own, store token hashes with a shared family ID so reuse can be spotted.",
+    effort: "M",
+  },
+  "pkce_oauth_flow": {
+    problem: "A sign-in link does not show the PKCE safeguard",
+    why: "PKCE stops a stolen sign-in code from being used by someone else. Current OAuth security guidance recommends it for every app that signs people in this way.",
+    fix: "Add `code_challenge` and `code_challenge_method=S256` to the authorisation link, keep the matching `code_verifier` in a short-lived cookie, and send it when exchanging the code. Auth.js, Supabase (`flowType: \"pkce\"`) and Auth0's SDKs do this for you. Check the address bar on the provider's page for `code_challenge=`.",
+    effort: "S",
+  },
+  "api_key_creation_ui": {
+    problem: "The page does not mention customers creating their own API keys",
+    why: "If you offer an API, developers expect to create and cancel keys themselves. Otherwise each request lands on your team, and old keys stay live. If there is no API, ignore this.",
+    fix: "Add an API keys screen in account settings with create, name, last used and revoke. Show the key once, store only a SHA-256 hash and a short visible prefix, and let people choose permissions and an expiry date. Link to it from your API docs.",
+    effort: "M",
+  },
+  "oauth_minimal_scopes": {
+    problem: "The app may ask for wider access to other accounts than it needs",
+    why: "People abandon sign-in when an app asks for their whole mailbox or every repository. If your tokens leaked, that wide access would be exposed too.",
+    fix: "Cut the `scope` in the sign-in link to what the feature uses: `openid email profile` for sign-in, Google's `drive.file` rather than `drive`, and `read:user` rather than `repo` on GitHub. Ask for more only when someone turns on the feature that needs it. Sign in as a new user and read the consent screen to check.",
+    effort: "S",
+  },
+  "service_account_support": {
+    problem: "The page does not mention sign-in for machines",
+    why: "Without one, customers connect their systems with a real person's key, which breaks when that person leaves. This matters only if customers build on your API.",
+    fix: "Let an administrator create a service account or bot token that belongs to the workspace rather than a person, with its own permissions, expiry and activity record. OAuth client credentials suits larger customers. Explain it in the API docs.",
+    effort: "L",
+  },
+  "device_management": {
+    problem: "The page does not mention seeing or ending signed-in devices",
+    why: "When someone loses a phone or suspects a break-in, they want to sign that device out straight away. Without a list, all they can do is ask support.",
+    fix: "Add a Sessions list in account settings showing device, rough location and last use, with \"Sign out\" on each and \"Sign out everywhere\". It needs sessions stored on the server, or refresh tokens you can revoke. Clerk's profile component includes this list.",
+    effort: "M",
+  },
+  "concurrent_session_policy": {
+    problem: "The page does not mention a limit on simultaneous sign-ins",
+    why: "Nice to have: a limit makes shared accounts and stolen sessions easier to spot. For many products, letting people use several devices is the right choice.",
+    fix: "If you charge per seat or handle sensitive data, cap active sessions per user, for example at 5, and end the oldest or ask the person which to close. Supabase offers a single-session setting on paid plans, and Auth.js needs database sessions to do it. Otherwise record that you chose not to limit it.",
+    effort: "M",
+  },
+  "token_expiry_short": {
+    problem: "The page does not say how long access tokens last",
+    why: "A stolen access token works until it expires, so a long life gives an intruder more time. The setting is on the server, so this scan could not read it.",
+    fix: "Check the lifetime in your provider or signing code and set it between 5 and 60 minutes, with a refresh token to keep people signed in. Paste a token from a test account into a local JWT decoder and compare `exp` with `iat`: the gap should be 3600 seconds or less.",
+    effort: "S",
+  },
+  "otp_expiry_configured": {
+    problem: "The page does not say how long a sign-in code lasts",
+    why: "A code that stays valid for hours gives someone who sees the message, or keeps guessing, far more time to get in.",
+    fix: "Expire codes after 5 to 10 minutes, delete each one once it is used, and say so in the email and on the form: \"This code expires in 10 minutes\". In Supabase this is the Email OTP Expiration setting. Request a code, wait past the limit and confirm it is refused.",
+    effort: "S",
+  },
+  "auth_login_autocomplete": {
+    problem: "The sign-in form does not tell password managers which field is which",
+    why: "Password managers may fail to fill the right details, so people mistype, reset passwords they know, or pick weaker ones. It also makes signing in harder for people with memory or movement difficulties.",
+    fix: "Set `autocomplete=\"current-password\"` on the password field and `autocomplete=\"username\"` on the email field, and keep both in the same `<form>`. In React the attribute is `autoComplete`. Check that your password manager offers to fill both.",
+    effort: "S",
+  },
+  "auth_signup_autocomplete": {
+    problem: "The sign-up form does not prompt browsers to suggest a strong password",
+    why: "Browsers and password managers offer a strong, saved password only when they recognise the field. Without that, people reuse one they already have.",
+    fix: "Add `autocomplete=\"new-password\"` to both the password and the confirm field, and `autocomplete=\"username\"` or `\"email\"` to the email field. In React write `autoComplete`. Open the form in Safari or Chrome and check a generated password is offered.",
+    effort: "S",
+  },
+  "auth_password_reset": {
+    problem: "No password reset link was found on the page",
+    why: "People forget passwords all the time. If they cannot see how to reset one, they give up or email you. The link is often on the sign-in page, which this scan may not have read.",
+    fix: "Put a \"Forgot your password?\" link beside the password field, leading to a form that emails a single-use link lasting up to an hour. Show the same message whether or not the address has an account. Go through it once yourself with a real inbox.",
+    effort: "M",
+  },
+  "auth_security_notifications": {
+    problem: "The page does not mention alerts for new sign-ins or password changes",
+    why: "An email saying \"your password was changed\" is often the first sign that an account has been taken. Without it, the owner may not know for weeks.",
+    fix: "Email the account owner on a sign-in from a new device, a change of password, email or second factor, and any account recovery. Include the time, device and a link to secure the account. When the email address changes, tell the old address too. Several sign-in providers have these templates to switch on.",
+    effort: "M",
+  },
+};

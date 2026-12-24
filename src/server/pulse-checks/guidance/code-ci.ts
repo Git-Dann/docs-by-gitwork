@@ -1,0 +1,161 @@
+import type { GuidanceTable } from "./types";
+
+/** GitHub Actions workflow checks (ci_*). */
+export const CODE_CI_GUIDANCE: GuidanceTable = {
+  ci_dangerous_triggers: {
+    problem: "A workflow uses a trigger that gives outside changes access to secrets",
+    why: "`pull_request_target` and `workflow_run` run with your repository's secrets, even when a stranger opened the pull request. If the workflow also runs their code, they can take those secrets.",
+    fix: "Use plain `pull_request` wherever the job builds or tests the change. Keep the privileged trigger only for jobs such as labelling that never check out the pull request's code, and give them the smallest `permissions:` that work. If you need both, build under `pull_request` with no secrets, then treat the uploaded artifact as untrusted data.",
+    effort: "M",
+  },
+  ci_template_injection: {
+    problem: "Text typed by outsiders is pasted into a build command",
+    why: "Someone can open an issue or name a branch with a command inside it, and your build server will run it. That can expose your deployment keys or change your code.",
+    fix: "Never put `${{ github.event.pull_request.title }}`, `${{ github.head_ref }}` or similar inside `run:`. Pass it through `env: { TITLE: \"${{ github.event.pull_request.title }}\" }` and use it as the quoted shell variable `\"$TITLE\"`. In `actions/github-script`, read `context.payload` or `process.env` instead. `zizmor` or `actionlint` will list any that remain.",
+    effort: "S",
+  },
+  ci_privileged_injection: {
+    problem: "A stranger can run commands in a workflow that holds your secrets",
+    why: "The workflow runs with your secrets and also puts text from outsiders into a command. Anyone with a GitHub account could use it to steal credentials or push code as you.",
+    fix: "Treat this as urgent. Move the job to `pull_request`, or disable the workflow until it is fixed. Then pass every `github.event` value through `env:` and quote it in the shell, and set `permissions: {}` at the top, granting each job only what it needs. Change any secret the workflow could read if past runs look suspicious.",
+    effort: "M",
+  },
+  ci_actions_sha_pinned: {
+    problem: "Third-party build steps can change without you knowing",
+    why: "A version tag can be moved to different code by whoever controls that action. This has happened to widely used actions, and the new code runs with your build's secrets.",
+    fix: "Pin each action to a full commit: `uses: owner/action@<40-character-sha> # v4.1.2`. `pinact run` or Renovate's `helpers:pinGitHubActionDigests` preset converts them in one go, and Dependabot (`package-ecosystem: github-actions`) keeps both the hash and the comment up to date.",
+    effort: "S",
+  },
+  ci_actions_branch_ref: {
+    problem: "A build step runs whatever is on another project's main branch",
+    why: "Every push to that project runs inside your build straight away, with access to your secrets. A mistake or a break-in there becomes yours the same day.",
+    fix: "Replace `@main` or `@master` with a released version pinned to its commit, such as `uses: owner/action@<sha> # v2.3.0`. If the project publishes no releases, pin the commit you have read, or copy the few lines you need into your own repository.",
+    effort: "S",
+  },
+  ci_token_permissions: {
+    problem: "The build's access to your repository is not limited",
+    why: "Every step, including third-party ones, may be able to push code or publish releases in your name. One bad dependency in the build could then change your product.",
+    fix: "Add `permissions: { contents: read }` at the top of every workflow, replace any `write-all`, and grant more only on the job that needs it, such as `pull-requests: write`. Also set Settings, Actions, General, Workflow permissions to read-only so new workflows start safe. The \"Set up job\" log shows what the token was given.",
+    effort: "S",
+  },
+  ci_secrets_inherit: {
+    problem: "A shared workflow is handed every secret you have",
+    why: "The called workflow receives credentials it does not need, so a mistake in it exposes all of them and not just one.",
+    fix: "Replace `secrets: inherit` with the ones it uses: `secrets: { NPM_TOKEN: \"${{ secrets.NPM_TOKEN }}\" }`, and declare them under `on.workflow_call.secrets` in the called workflow with `required: true`. Keep production credentials in a GitHub environment that needs approval.",
+    effort: "S",
+  },
+  ci_secrets_serialised: {
+    problem: "A workflow dumps all of your secrets into one value",
+    why: "`toJSON(secrets)` hands every credential to a single step. GitHub hides secrets in logs by matching each one exactly, so a combined or re-encoded copy can appear in plain text.",
+    fix: "Remove `toJSON(secrets)` and pass the named secrets the step needs through `env:`. If a tool insists on a file of variables, write only the required ones. Search old run logs and artifacts for leaked values, and change any credential you find.",
+    effort: "S",
+  },
+  ci_persist_credentials: {
+    problem: "The build leaves its GitHub login where later steps can read it",
+    why: "By default the checkout step stores its access token for the rest of the job. Any later step, or a file you upload by mistake, can carry it away.",
+    fix: "Add `with: { persist-credentials: false }` to each `actions/checkout`. For the few jobs that push back to the repository, leave it on there and limit the job's `permissions:`, or pass a token only to the push step. Run each workflow once to confirm nothing relied on it.",
+    effort: "S",
+  },
+  ci_self_hosted_runner: {
+    problem: "Pull requests run on your own build machine",
+    why: "Code from a pull request runs on a machine inside your network and can leave something behind for the next build. On a public repository, that means code from strangers.",
+    fix: "Run `pull_request` jobs on GitHub's own machines with `runs-on: ubuntu-latest`, and keep `self-hosted` for trusted branches. If you must use your own, register it with `--ephemeral` so each machine does one job and is wiped, keep it off your internal network, and require approval for all outside contributors in the Actions settings.",
+    effort: "M",
+  },
+  ci_unsecure_commands: {
+    problem: "The build has turned an old, unsafe GitHub feature back on",
+    why: "GitHub switched this feature off because anything printed in a log could change how later steps behave. With it back on, a crafted message can take over the build.",
+    fix: "Delete `ACTIONS_ALLOW_UNSECURE_COMMANDS`. Replace the old commands it was allowing: `::set-env name=X::Y` becomes `echo \"X=Y\" >> \"$GITHUB_ENV\"`, and `::add-path::dir` becomes `echo \"dir\" >> \"$GITHUB_PATH\"`. Upgrade any old action that still needs it.",
+    effort: "S",
+  },
+  ci_github_env_untrusted: {
+    problem: "Outside text can change the settings of later build steps",
+    why: "Writing a pull request title or branch name into the shared environment lets its author add settings of their own. That is enough to run their code in your build.",
+    fix: "Do not write `github.event` or `github.head_ref` values to `$GITHUB_ENV` or `$GITHUB_PATH`. Pass the value to the one step that needs it with step-level `env:`. If it has to cross steps, check it first against a strict pattern such as `^[A-Za-z0-9._/-]+$` and write it to `$GITHUB_OUTPUT`.",
+    effort: "S",
+  },
+  ci_bot_condition: {
+    problem: "A workflow trusts a pull request based on who last touched it",
+    why: "`github.actor` is whoever triggered the run, not whoever wrote the change. Someone can arrange for a bot to be the last one to act and have their own code treated as the bot's, including merged automatically.",
+    fix: "Check the author instead: `if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'your-org/your-repo'`. For automatic merging, also use `dependabot/fetch-metadata` to limit it to patch updates and require status checks to pass first.",
+    effort: "S",
+  },
+  ci_hardcoded_credentials: {
+    problem: "Login details appear to be typed into a workflow file",
+    why: "Anyone who can read the repository can read what is there. If it includes a working password, they can use your registry or database.",
+    fix: "Move the password to a repository or environment secret and refer to it as `${{ secrets.REGISTRY_PASSWORD }}`. For GitHub's own registry use `${{ github.actor }}` with `${{ secrets.GITHUB_TOKEN }}`. Change any real password that was committed. If only a username is written out, that is low risk, and `${{ vars.REGISTRY_USER }}` tidies it.",
+    effort: "S",
+  },
+  ci_plaintext_downloads: {
+    problem: "The build downloads something over an unencrypted connection",
+    why: "A file fetched over plain `http://` can be swapped on the way. Whatever arrives becomes part of your build.",
+    fix: "Change the address to `https://`. If the host does not support it, get the file from another source. For anything you run or install, also check it with `echo \"<sha256>  file\" | sha256sum -c -` and fetch a fixed version.",
+    effort: "S",
+  },
+  ci_unpinned_images: {
+    problem: "The build runs inside images that can change between runs",
+    why: "Tests can start failing, or passing, because the image changed and not your code. A tampered image would also run inside your build.",
+    fix: "Add the digest to each `container:` and `services:` image, for example `image: postgres:17.6@sha256:<digest>`, which you can read with `docker buildx imagetools inspect postgres:17.6`. Renovate can keep the digests current.",
+    effort: "S",
+  },
+  ci_trusted_publishing: {
+    problem: "Packages are published with a long-lived password",
+    why: "If that token leaks, someone else can publish a version of your package to everyone who installs it. It keeps working until somebody remembers to cancel it.",
+    fix: "Set up trusted publishing on the registry (npm, PyPI, RubyGems and crates.io all support it), naming your repository and workflow file. Add `permissions: { id-token: write, contents: read }` to the publish job and remove the stored token. Publish a test version, then revoke the old token. If your registry has no such option, use a token limited to one package with an expiry date.",
+    effort: "M",
+  },
+  ci_deploy_concurrency: {
+    problem: "Two deploys can run at the same time",
+    why: "If two changes are merged close together, the older one can finish last and quietly replace the newer one on your live site.",
+    fix: "Add a group to the deploy job: `concurrency: { group: deploy-production, cancel-in-progress: false }`. Keep it `false` for deploys and migrations so nothing is stopped halfway, and use `true` for test runs. Merge two small changes in a row and check the second waits.",
+    effort: "S",
+  },
+  ci_job_timeouts: {
+    problem: "A stuck build can run for hours before it stops",
+    why: "GitHub's own limit is six hours. A hung test can use up paid minutes and hold up a release while everyone waits.",
+    fix: "Set `timeout-minutes:` on every job, at about two to three times its normal length: `15` suits most test jobs and `30` a slow build. Add a shorter one to any single step that talks to an outside service.",
+    effort: "S",
+  },
+  ci_action_typosquat: {
+    problem: "A build step uses a name that looks like a misspelling of a real one",
+    why: "Attackers register names one letter away from popular actions and wait for a typing mistake. Theirs would run with your build's secrets.",
+    fix: "Correct the owner, most likely to `actions/`, as in `actions/checkout` rather than `action/checkout` or `actons/checkout`. Open the old name on GitHub to see whether it exists. If it does and has run in your builds, change every secret that workflow could read.",
+    effort: "S",
+  },
+  ci_runs_tests: {
+    problem: "No test run was seen in the automated build",
+    why: "Without one, a change that breaks something can be merged and released with nobody told. Customers become the first to notice.",
+    fix: "Add a job on `pull_request` and on pushes to `main` that installs with `npm ci` and runs `npm test`, or `pytest`, `go test ./...`, `swift test` or `./gradlew test`. Then make it a required check on the default branch. If tests already run inside a custom script, naming the command in the workflow makes that visible.",
+    effort: "S",
+  },
+  ci_runs_lint: {
+    problem: "No code style or mistake checker was seen in the automated build",
+    why: "Simple mistakes that a tool would catch in seconds take up reviewers' time, or get through to your users.",
+    fix: "Add a step such as `npx eslint . --max-warnings 0`, `biome ci .`, `ruff check .` or `golangci-lint run` to the pull request workflow. If the current code has many warnings, start with errors only so the check can pass, then tighten it.",
+    effort: "S",
+  },
+  ci_runs_typecheck: {
+    problem: "The automated build was not seen checking types",
+    why: "Type errors point to code that will fail when used. Many build tools skip over them, so a green build can still ship one.",
+    fix: "Add `npx tsc --noEmit` as its own step, or `mypy .` or `pyright` for Python. Vite, esbuild and SWC remove types without checking them. `next build` does check, unless `typescript.ignoreBuildErrors` is set. Add a deliberate type error on a branch to prove the build fails.",
+    effort: "S",
+  },
+  ci_build_matrix: {
+    problem: "The build is tested on one version of one system only",
+    why: "Nice to have: this matters if other people install your package on versions you do not test. For an app you deploy yourself on one version, testing that version is enough.",
+    fix: "For a library or command-line tool, add `strategy: { matrix: { node: [22, 24], os: [ubuntu-latest, windows-latest] } }` and read it with `${{ matrix.node }}`. Match the list to what `engines` promises. For a deployed app, make sure the build uses the same runtime version as production and leave it there.",
+    effort: "S",
+  },
+  ci_dependency_cache: {
+    problem: "Every build downloads all dependencies again",
+    why: "Each run takes longer than it needs to, which slows down every fix and uses more paid build minutes.",
+    fix: "Turn on the cache in the set-up action: `actions/setup-node` with `cache: npm`, `actions/setup-python` with `cache: pip`, or `gradle/actions/setup-gradle`. Commit the lockfile, because the cache is keyed to it. Compare the install step's time on the second run. Do not share a cache with jobs that publish releases.",
+    effort: "S",
+  },
+  ci_security_scanning: {
+    problem: "No security scan was seen in the automated build",
+    why: "A known hole in a library, or a risky line of code, can reach your live product without anyone being warned.",
+    fix: "Turn on CodeQL default setup in the repository's security settings, or add Semgrep to the pull request workflow, and add `actions/dependency-review-action` to stop vulnerable packages at review. CodeQL default setup leaves no file in the repository, so if it is already on you can treat this as done.",
+    effort: "S",
+  },
+};

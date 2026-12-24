@@ -1,8 +1,8 @@
 "use client";
 
-import { useState, useRef, useEffect, type FormEvent, type ChangeEvent, type KeyboardEvent } from "react";
+import { useState, useRef, useEffect, type FormEvent, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronDownIcon, GlobeAltIcon, CodeBracketIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ChevronDownIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { useCreatePulseScan } from "@/hooks/use-pulse";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -21,20 +21,20 @@ import {
 const INPUT_TYPES: Array<{ value: PulseScanInputType; label: string; placeholder: string; description: string }> = [
   {
     value: "URL",
-    label: "URL",
+    label: "Live address",
     placeholder: "https://myapp.com",
-    description: "Web app, SaaS, marketing site, App Store listing, or Google Play listing — any live URL",
+    description: "Web app, SaaS, marketing site, App Store listing, or Google Play listing",
   },
   {
     value: "GITHUB_REPO",
-    label: "GitHub Repo",
+    label: "GitHub repo",
     placeholder: "owner/repo or https://github.com/owner/repo",
-    description: "Any codebase — Next.js, React Native, Flutter, Python, mobile, or full-stack",
+    description: "Any codebase: Next.js, React Native, Flutter, Python, mobile, or full-stack",
   },
   {
     value: "FREE_TEXT",
     label: "Description",
-    placeholder: "Describe the project — what it does, platform (web / iOS / Android), tech stack, current state…",
+    placeholder: "Describe the project: what it does, platform (web / iOS / Android), tech stack, current state…",
     description: "Use this for APK / IPA builds, internal tools, or any project without a public URL",
   },
 ];
@@ -124,6 +124,8 @@ function detectInputType(value: string, current: PulseScanInputType): PulseScanI
   if (/^https?:\/\//i.test(v) || /\.[a-z]{2,}(\/|$)/i.test(v)) return "URL";
   return current;
 }
+
+const looksLikeRepo = (v: string) => /github\.com\/[\w.-]+\/[\w.-]+/i.test(v) || /^[\w.-]+\/[\w.-]+$/.test(v);
 
 type AiProviderId = "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL";
 type Provider = { id: AiProviderId; label: string; model: string };
@@ -219,20 +221,26 @@ export function PulseNewScanForm({
   clients,
   configuredProviders,
   activeProvider,
+  initial,
 }: {
   clients: Array<{ id: string; name: string }>;
   configuredProviders: Provider[];
   activeProvider: AiProviderId;
+  /** Filled in when the form is opened from a scan, to run it again with its code or its site added. */
+  initial?: { url?: string; repo?: string; clientId?: string; platform?: string; name?: string };
 }) {
   const router = useRouter();
   const { mutateAsync, isPending } = useCreatePulseScan();
   const { canGenerateAi, isPending: permsPending } = usePermissions();
 
-  const [projectName, setProjectName] = useState("");
-  const [inputType, setInputType] = useState<PulseScanInputType>("URL");
-  const [inputValue, setInputValue] = useState("");
-  const [platform, setPlatform] = useState("WEB_APP");
-  const [clientId, setClientId] = useState("");
+  const [projectName, setProjectName] = useState(initial?.name ?? "");
+  const [inputType, setInputType] = useState<PulseScanInputType>(initial?.repo && !initial.url ? "GITHUB_REPO" : "URL");
+  const [inputValue, setInputValue] = useState(initial?.url ?? initial?.repo ?? "");
+  // The other half: the repository behind a site, or the live site of a repository. With both,
+  // one scan covers the two and answers what neither could alone.
+  const [companion, setCompanion] = useState(initial?.url ? initial.repo ?? "" : "");
+  const [platform, setPlatform] = useState(initial?.platform && PLATFORM_GROUPS.some((g) => g.options.some((o) => o.value === initial.platform)) ? initial.platform : "WEB_APP");
+  const [clientId, setClientId] = useState(clients.some((c) => c.id === initial?.clientId) ? initial!.clientId! : "");
   const [selectedProvider, setSelectedProvider] = useState<AiProviderId>(activeProvider);
   const [competitorUrls, setCompetitorUrls] = useState<string[]>([""]);
   const [showCompetitors, setShowCompetitors] = useState(false);
@@ -263,10 +271,23 @@ export function PulseNewScanForm({
     }
     // Project name is no longer required up front — derive it from the input (the
     // optional Advanced field overrides). Renamable on the scan afterward.
+    const extra = inputType === "FREE_TEXT" ? "" : companion.trim();
+    if (extra && inputType === "URL" && !looksLikeRepo(extra)) {
+      setError("That doesn't look like a GitHub repository. Use owner/repo, or its github.com link.");
+      return;
+    }
+    if (extra && inputType === "GITHUB_REPO" && !/\.[a-z]{2,}/i.test(extra)) {
+      setError("That doesn't look like a web address. Use something like https://myapp.com.");
+      return;
+    }
+    const liveUrl = inputType === "URL" ? inputValue.trim() : extra;
+    const repo = inputType === "GITHUB_REPO" ? inputValue.trim() : extra;
+    // A site with its code is filed as the site, so it stays one project with its earlier scans.
+    const scanType: PulseScanInputType = inputType === "FREE_TEXT" ? "FREE_TEXT" : liveUrl ? "URL" : "GITHUB_REPO";
     const resolvedName = projectName.trim() || deriveProjectName(inputType, inputValue);
 
     try {
-      let resolvedUrl = inputType === "URL" ? inputValue.trim() : undefined;
+      let resolvedUrl = liveUrl && scanType === "URL" ? liveUrl : undefined;
       if (resolvedUrl && !/^https?:\/\//i.test(resolvedUrl)) {
         resolvedUrl = `https://${resolvedUrl}`;
       }
@@ -278,9 +299,9 @@ export function PulseNewScanForm({
 
       const result = await mutateAsync({
         projectName: resolvedName,
-        inputType,
+        inputType: scanType,
         inputUrl: resolvedUrl,
-        inputGithubRepo: inputType === "GITHUB_REPO" ? inputValue.trim() : undefined,
+        inputGithubRepo: scanType !== "FREE_TEXT" && repo ? repo : undefined,
         inputDescription: inputType === "FREE_TEXT" ? inputValue.trim() : undefined,
         platform: effectivePlatform,
         clientId: clientId || undefined,
@@ -318,15 +339,16 @@ export function PulseNewScanForm({
   return (
     <form onSubmit={handleSubmit} className="app-card space-y-5 p-6 sm:p-7">
       {/* Input type — pill segmented control */}
-      <div className="inline-flex w-full rounded-full bg-[var(--surface-1)] p-1">
+      <div role="group" aria-label="What to scan" className="flex w-full rounded-[10px] bg-[var(--surface-1)] p-1">
         {INPUT_TYPES.map((type) => (
           <button
             key={type.value}
             type="button"
-            onClick={() => { setInputType(type.value); setInputValue(""); }}
+            aria-pressed={inputType === type.value}
+            onClick={() => { if (type.value === inputType) return; setInputType(type.value); setInputValue(companion && type.value !== "FREE_TEXT" ? companion : ""); setCompanion(inputType === "FREE_TEXT" ? "" : inputValue); }}
             disabled={isPending}
             className={cn(
-              "flex-1 rounded-full px-3 py-1.5 text-sm font-medium transition",
+              "flex-1 rounded-[7px] px-2 py-1.5 text-[13px] font-medium transition sm:px-3 sm:text-sm",
               inputType === type.value
                 ? "bg-[var(--surface-0)] text-[var(--text-1)] shadow-sm"
                 : "text-[var(--text-3)] hover:text-[var(--text-1)]",
@@ -337,64 +359,80 @@ export function PulseNewScanForm({
         ))}
       </div>
 
-      {/* The hero — a single command bar: paste a URL/repo, press ⌘↵ or Scan */}
-      <div className="space-y-2">
+      {/* The one thing it needs. Everything below is optional. */}
+      <div className="space-y-1.5">
+        <label htmlFor="pulse-input" className="app-field-label">
+          {inputType === "URL" ? "Address" : inputType === "GITHUB_REPO" ? "Repository" : "What are you building?"}
+        </label>
         {inputType === "FREE_TEXT" ? (
-          <>
-            <textarea
-              className="app-input min-h-[140px] resize-y text-base"
-              placeholder={selectedType.placeholder}
-              value={inputValue}
-              onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setInputValue(e.target.value)}
-              disabled={isPending}
-              autoFocus
-            />
-            <Button type="submit" variant="primary" size="lg" loading={isPending} className="w-full">
-              {isPending ? "Starting scan…" : "Run Pulse scan"}
-            </Button>
-          </>
+          <textarea
+            id="pulse-input"
+            className="app-input min-h-[140px] resize-y"
+            placeholder={selectedType.placeholder}
+            value={inputValue}
+            onChange={(e: ChangeEvent<HTMLTextAreaElement>) => setInputValue(e.target.value)}
+            disabled={isPending}
+            autoFocus
+          />
         ) : (
-          <div className="flex items-stretch gap-1.5 rounded-[14px] border border-[var(--border-2)] bg-[var(--surface-0)] p-1.5 shadow-sm transition focus-within:border-[var(--brand-400)] focus-within:shadow-[0_0_0_4px_var(--surface-brand-soft)]">
-            <span className="flex items-center pl-2.5 text-[var(--text-4)]">
-              {inputType === "GITHUB_REPO" ? <CodeBracketIcon className="h-5 w-5" /> : <GlobeAltIcon className="h-5 w-5" />}
-            </span>
-            <input
-              className="min-w-0 flex-1 bg-transparent px-1 text-lg text-[var(--text-1)] outline-none placeholder:text-[var(--text-4)]"
-              placeholder={selectedType.placeholder}
-              value={inputValue}
-              onChange={(e: ChangeEvent<HTMLInputElement>) => {
-                const v = e.target.value;
-                setInputValue(v);
-                const detected = detectInputType(v, inputType);
-                if (detected !== inputType) setInputType(detected);
-              }}
-              onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") e.currentTarget.form?.requestSubmit();
-              }}
-              disabled={isPending}
-              autoFocus
-              inputMode="url"
-            />
-            <Button type="submit" variant="primary" size="lg" loading={isPending} className="shrink-0">
-              {isPending ? "Scanning…" : "Run Pulse scan"}
-            </Button>
-          </div>
+          <input
+            id="pulse-input"
+            className="app-input"
+            placeholder={selectedType.placeholder}
+            value={inputValue}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => {
+              const v = e.target.value;
+              setInputValue(v);
+              const detected = detectInputType(v, inputType);
+              if (detected !== inputType) setInputType(detected);
+            }}
+            disabled={isPending}
+            autoFocus
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
         )}
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
           <p className="text-xs text-[var(--text-4)]">
             {storeTarget && !projectName.trim()
-              ? <>We&apos;ll name it from its {STORE_NAME[storeTarget]} listing — rename it any time.</>
+              ? <>We&apos;ll name it from its {STORE_NAME[storeTarget]} listing. Rename it any time.</>
               : derivedName
-                ? <>We&apos;ll call this <span className="font-medium text-[var(--text-2)]">{derivedName}</span> — rename it any time.</>
+                ? <>We&apos;ll call this <span className="font-medium text-[var(--text-2)]">{derivedName}</span>. Rename it any time.</>
                 : selectedType.description}
           </p>
           {inputType === "URL" && !inputValue && (
             <button type="button" onClick={() => setInputValue("https://vercel.com")} className="text-xs text-[var(--brand-600)] hover:underline">
-              Try an example →
+              Try an example
             </button>
           )}
         </div>
       </div>
+
+      {inputType !== "FREE_TEXT" && (
+        <div className="space-y-1.5">
+          <label htmlFor="pulse-companion" className="app-field-label">
+            {inputType === "URL" ? "Its GitHub repository (optional)" : "Its live address (optional)"}
+          </label>
+          <input
+            id="pulse-companion"
+            className="app-input"
+            placeholder={inputType === "URL" ? "owner/repo" : "https://myapp.com"}
+            value={companion}
+            onChange={(e: ChangeEvent<HTMLInputElement>) => setCompanion(e.target.value)}
+            disabled={isPending}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+          />
+          <p className="text-xs text-[var(--text-4)]">
+            {inputType === "URL"
+              ? "Add the code and one scan covers both. It settles most of what a site alone can't answer."
+              : "Add the site and one scan covers both the code and what visitors see."}
+          </p>
+        </div>
+      )}
 
       {/* Platform — compact, secondary. A store link fixes it: shown, not offered. */}
       {storeTarget ? (
@@ -405,14 +443,15 @@ export function PulseNewScanForm({
             {" "}· from its {STORE_NAME[storeTarget]} listing
           </p>
           <p className="text-xs text-[var(--text-4)]">
-            Set by the link. Pulse reads what the listing publishes; to assess the app&apos;s code, scan its GitHub repository.
+            Set by the link. Pulse reads what the listing publishes. Add the GitHub repository above to check the app&apos;s code too.
           </p>
         </div>
       ) : (
-        <label className="flex items-center gap-2 text-sm text-[var(--text-3)]">
-          Scanning as
+        <div className="space-y-1.5">
+          <label htmlFor="pulse-platform" className="app-field-label">What kind of product is it?</label>
           <select
-            className="app-select-compact w-auto"
+            id="pulse-platform"
+            className="app-select"
             value={platform}
             onChange={(e: ChangeEvent<HTMLSelectElement>) => setPlatform(e.target.value)}
             disabled={isPending}
@@ -425,7 +464,7 @@ export function PulseNewScanForm({
               </optgroup>
             ))}
           </select>
-        </label>
+        </div>
       )}
 
       {/* Advanced options — collapsed by default. Keeps the core form to four fields. */}
@@ -434,11 +473,12 @@ export function PulseNewScanForm({
           type="button"
           onClick={() => setShowAdvanced((v) => !v)}
           disabled={isPending}
-          className="flex w-full items-center justify-between gap-2 px-4 py-3 text-sm font-medium text-[var(--text-2)] transition hover:text-[var(--text-1)]"
+          aria-expanded={showAdvanced}
+          className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-sm font-medium text-[var(--text-2)] transition hover:text-[var(--text-1)]"
         >
-          <span>Advanced options</span>
-          <span className="flex items-center gap-2 text-xs font-normal text-[var(--text-4)]">
-            {clients.length > 0 ? "Client, " : ""}AI model, competitors, login
+          <span className="shrink-0">More options</span>
+          <span className="flex min-w-0 items-center gap-2 text-xs font-normal text-[var(--text-4)]">
+            <span className="truncate">{clients.length > 0 ? "Client, " : ""}markets, test login</span>
             <ChevronDownIcon className={cn("h-4 w-4 transition-transform", showAdvanced && "rotate-180")} />
           </span>
         </button>
@@ -454,7 +494,7 @@ export function PulseNewScanForm({
                 onChange={(e: ChangeEvent<HTMLInputElement>) => setProjectName(e.target.value)}
                 disabled={isPending}
               />
-              <p className="text-xs text-[var(--text-4)]">Leave blank to name it from the URL/repo — you can rename the scan later.</p>
+              <p className="text-xs text-[var(--text-4)]">Leave blank to name it from the address or repository. You can rename the scan later.</p>
             </div>
 
             {clients.length > 0 && (
@@ -618,7 +658,7 @@ export function PulseNewScanForm({
                       </button>
                     )}
                     <p className="text-xs text-[var(--text-4)]">
-                      We&apos;ll run a parallel scan on each competitor and AI will generate a side-by-side comparison.
+                      Pulse scans each competitor too, and AI writes a side-by-side comparison.
                     </p>
                   </div>
                 )}
@@ -641,7 +681,7 @@ export function PulseNewScanForm({
                 {showTestLogin && (
                   <div className="space-y-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-4">
                     <p className="text-xs text-[var(--text-3)]">
-                      Pulse will log into the app and scan the authenticated experience. Use a test or demo account — credentials are used once and never stored.
+                      Pulse will log into the app and check what a signed-in user sees. The login is used once and never stored.
                     </p>
                     <div className="grid gap-3 sm:grid-cols-2">
                       <div className="space-y-1.5">
@@ -670,7 +710,7 @@ export function PulseNewScanForm({
                       </div>
                     </div>
                     <div className="flex items-center gap-1.5 rounded-[8px] border border-amber-200 bg-amber-50 px-3 py-2">
-                      <span className="text-xs text-amber-700">Use a test account only. Never use your main account credentials. Credentials are discarded after the scan runs.</span>
+                      <span className="text-xs text-amber-700">Use a test account, never your own.</span>
                     </div>
                   </div>
                 )}
@@ -703,8 +743,12 @@ export function PulseNewScanForm({
         </p>
       )}
 
+      <Button type="submit" variant="primary" size="lg" loading={isPending} className="w-full">
+        {isPending ? "Starting scan…" : "Run Pulse scan"}
+      </Button>
+
       <p className="text-center text-xs text-[var(--text-4)]">
-        {ADVERTISED_CHECK_COUNT_LABEL} automated checks · security, compliance, performance & AI-app safety
+        {ADVERTISED_CHECK_COUNT_LABEL} automated checks. Pulse runs the ones that apply, usually in under a minute.
       </p>
     </form>
   );

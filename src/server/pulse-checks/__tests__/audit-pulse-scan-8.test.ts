@@ -85,8 +85,8 @@ describe("status_page: a linked hosted status page is a status page", () => {
     expect(get("status_page")?.status).toBe("INCONCLUSIVE");
   }, 30_000);
 
-  it("still WARNs when only someone else's status page or a tweet /status/ URL is linked", async () => {
-    serveHomepage(page(`<a href="https://www.githubstatus.com">GitHub status</a><a href="https://twitter.com/acme/status/1849000000">Launch tweet</a>`));
+  it("does not credit someone else's status page or a tweet /status/ URL", async () => {
+    serveHomepage(page(`<a href="https://www.githubstatus.com">GitHub status</a><a href="https://twitter.com/acme/status/1849000000">Launch tweet</a><a href="/login">Log in</a>`));
     const { get } = await scan();
     expect(get("status_page")?.status).toBe("WARN");
   }, 30_000);

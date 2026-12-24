@@ -118,7 +118,24 @@ export function isEmptyShell(html: string): boolean {
     head.includes('id="app"') ||
     head.includes("__next_data__");
   // A content-rich SSR page (Next/Nuxt) also has these markers, so require low text too.
-  return hasShellMarker && staticTextWordCount(html) < 100;
+  if (staticTextWordCount(html) >= 100) return false;
+  return hasShellMarker || hasEmptyMountPoint(html);
+}
+
+/**
+ * A mount point past the first 4000 characters, with next to nothing after it. excalidraw.com,
+ * app.uniswap.org and hoppscotch.io carry enough in <head> to push `<div id="root">` well past
+ * the window above, so their empty shells were judged as if they were the pages. The emptiness
+ * test keeps a short server-rendered page with the same marker (a sign-in form) out of it.
+ */
+function hasEmptyMountPoint(html: string): boolean {
+  const markup = html
+    .replace(/<(script|style|noscript)\b[\s\S]*?<\/\1>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
+  const mount = /<[a-z][\w-]*\b[^>]*\sid\s*=\s*["']?(?:root|app|__next|__nuxt)(?=["'\s>])[^>]*>/i.exec(markup);
+  if (!mount) return false;
+  const after = markup.slice(mount.index + mount[0].length);
+  return staticTextWordCount(after) < 15 && !/<(?:h1|h2|input|form|p)\b/i.test(after);
 }
 
 /**

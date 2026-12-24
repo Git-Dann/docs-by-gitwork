@@ -1,0 +1,93 @@
+import type { CheckGuidance, GuidanceTable } from "./types";
+import { APPS_CROSS_PLATFORM_GUIDANCE } from "./apps-cross-platform";
+import { APPS_NATIVE_GUIDANCE } from "./apps-native";
+import { APPS_PERFORMANCE_GUIDANCE } from "./apps-performance";
+import { APPS_SAAS_BUSINESS_GUIDANCE } from "./apps-saas-business";
+import { APPS_STORE_GUIDANCE } from "./apps-store";
+import { CODE_APPS_GUIDANCE } from "./code-apps";
+import { CODE_CI_GUIDANCE } from "./code-ci";
+import { CODE_CONTAINERS_GUIDANCE } from "./code-containers";
+import { CODE_OBSERVABILITY_GUIDANCE } from "./code-observability";
+import { CODE_QUALITY_GUIDANCE } from "./code-quality";
+import { CODE_REPO_GUIDANCE } from "./code-repo";
+import { CODE_VIBE_GUIDANCE } from "./code-vibe";
+import { NEW_2026_GUIDANCE } from "./new-2026";
+import { PLATFORM_AI_GUIDANCE } from "./platform-ai";
+import { PLATFORM_API_GUIDANCE } from "./platform-api";
+import { PLATFORM_AUTH_REPO_GUIDANCE } from "./platform-auth-repo";
+import { PLATFORM_AUTH_WEB_GUIDANCE } from "./platform-auth-web";
+import { PLATFORM_INFRA_GUIDANCE } from "./platform-infra";
+import { PLATFORM_ROLES_GUIDANCE } from "./platform-roles";
+import { REACH_ACCESSIBILITY_GUIDANCE } from "./reach-accessibility";
+import { REACH_AI_GUIDANCE } from "./reach-ai";
+import { REACH_GLOBAL_GUIDANCE } from "./reach-global";
+import { REACH_LEGAL_REPO_GUIDANCE } from "./reach-legal-repo";
+import { REACH_LEGAL_GUIDANCE } from "./reach-legal";
+import { REACH_MOBILE_GUIDANCE } from "./reach-mobile";
+import { REACH_PAGES_GUIDANCE } from "./reach-pages";
+import { REACH_SEO_GUIDANCE } from "./reach-seo";
+import { REACH_SOCIAL_GUIDANCE } from "./reach-social";
+import { REACH_TRUST_GUIDANCE } from "./reach-trust";
+import { SECURITY_DESKTOP_GUIDANCE } from "./security-desktop";
+import { SECURITY_EXTENSION_GUIDANCE } from "./security-extension";
+import { SECURITY_MOBILE_GUIDANCE } from "./security-mobile";
+import { SECURITY_REPO_GUIDANCE } from "./security-repo";
+import { SECURITY_SERVICE_GUIDANCE } from "./security-service";
+import { SECURITY_WEB_GUIDANCE } from "./security-web";
+
+export type { CheckGuidance, GuidanceTable } from "./types";
+
+/**
+ * The problem, why it matters and how to fix it, for every check. Server only: the tables are
+ * several hundred kilobytes, so the browser gets the few rows a scan needs, attached to its
+ * failing checks by `guidanceFor`.
+ */
+export const GUIDANCE_TABLES: GuidanceTable[] = [
+  APPS_CROSS_PLATFORM_GUIDANCE,
+  APPS_NATIVE_GUIDANCE,
+  APPS_PERFORMANCE_GUIDANCE,
+  APPS_SAAS_BUSINESS_GUIDANCE,
+  APPS_STORE_GUIDANCE,
+  CODE_APPS_GUIDANCE,
+  CODE_CI_GUIDANCE,
+  CODE_CONTAINERS_GUIDANCE,
+  CODE_OBSERVABILITY_GUIDANCE,
+  CODE_QUALITY_GUIDANCE,
+  CODE_REPO_GUIDANCE,
+  CODE_VIBE_GUIDANCE,
+  NEW_2026_GUIDANCE,
+  PLATFORM_AI_GUIDANCE,
+  PLATFORM_API_GUIDANCE,
+  PLATFORM_AUTH_REPO_GUIDANCE,
+  PLATFORM_AUTH_WEB_GUIDANCE,
+  PLATFORM_INFRA_GUIDANCE,
+  PLATFORM_ROLES_GUIDANCE,
+  REACH_ACCESSIBILITY_GUIDANCE,
+  REACH_AI_GUIDANCE,
+  REACH_GLOBAL_GUIDANCE,
+  REACH_LEGAL_REPO_GUIDANCE,
+  REACH_LEGAL_GUIDANCE,
+  REACH_MOBILE_GUIDANCE,
+  REACH_PAGES_GUIDANCE,
+  REACH_SEO_GUIDANCE,
+  REACH_SOCIAL_GUIDANCE,
+  REACH_TRUST_GUIDANCE,
+  SECURITY_DESKTOP_GUIDANCE,
+  SECURITY_EXTENSION_GUIDANCE,
+  SECURITY_MOBILE_GUIDANCE,
+  SECURITY_REPO_GUIDANCE,
+  SECURITY_SERVICE_GUIDANCE,
+  SECURITY_WEB_GUIDANCE,
+];
+
+export const GUIDANCE: ReadonlyMap<string, CheckGuidance> = new Map(GUIDANCE_TABLES.flatMap((t) => Object.entries(t)));
+
+/** Guidance for a check that did not pass; null for anything else, so payloads stay small. */
+export function guidanceFor(check: { checkKey: string; status: string }): CheckGuidance | null {
+  if (check.status !== "FAIL" && check.status !== "WARN") return null;
+  return GUIDANCE.get(check.checkKey) ?? null;
+}
+
+export function withGuidance<C extends { checkKey: string; status: string }>(checks: C[]): (C & { guidance: CheckGuidance | null })[] {
+  return checks.map((c) => ({ ...c, guidance: guidanceFor(c) }));
+}

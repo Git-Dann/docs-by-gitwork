@@ -19,10 +19,14 @@ describe("summariseCodeHealth", () => {
   });
 
   it("plans security first, as one step, then the rest with time and benefit", () => {
-    expect(s.plan[0].title).toBe("Upgrade the 3 outside libraries with known security holes");
+    expect(s.plan[0].title).toBe("Upgrade the 2 outside libraries with known security holes");
     expect(s.plan.length).toBeLessThanOrEqual(5);
     for (let i = 1; i < s.plan.length; i++) expect(s.plan[i].cumulativeShare).toBeGreaterThanOrEqual(s.plan[i - 1].cumulativeShare);
     for (const st of s.plan) expect(st.benefit.length).toBeGreaterThan(20);
+  });
+
+  it("says which libraries never reach the live product", () => {
+    expect(s.lines.find((l) => l.text.includes("known security hole"))?.text).toMatch(/3 outside libraries .*1 is only used by developers, not in the live product\./);
   });
 
   it("says how soon most of the risk is gone, when that is much sooner than the whole job", () => {

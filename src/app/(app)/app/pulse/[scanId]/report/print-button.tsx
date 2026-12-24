@@ -1,13 +1,7 @@
 "use client";
 
+import { Button } from "@/components/ui/button";
+
 export function PrintButton() {
-  return (
-    <button
-      type="button"
-      onClick={() => window.print()}
-      className="inline-flex items-center gap-2 rounded-[6px] bg-[#4f46e5] px-4 py-2 text-sm font-semibold text-white hover:bg-[#4338ca] transition"
-    >
-      Download PDF
-    </button>
-  );
+  return <Button variant="primary" size="sm" onClick={() => window.print()}>Download PDF</Button>;
 }

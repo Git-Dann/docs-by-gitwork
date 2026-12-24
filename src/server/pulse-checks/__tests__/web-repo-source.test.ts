@@ -103,7 +103,9 @@ describe("delivery and abuse safeguards", () => {
       "src/app.ts": `bucket({ public: true }); redirect(req.query.next); fetch(req.body.url); toolCall({});`,
       "src/api/webhook.ts": `export async function POST(req) { const event = await req.json(); await handle(event); }`,
     }));
-    for (const key of ["pulse_ci_untrusted_checkout", "pulse_container_secret_layer", "pulse_public_storage_policy", "pulse_open_redirect", "pulse_ssrf"]) expect(statusOf(checks, key)).toBe("FAIL");
+    for (const key of ["pulse_ci_untrusted_checkout", "pulse_container_secret_layer", "pulse_open_redirect", "pulse_ssrf"]) expect(statusOf(checks, key)).toBe("FAIL");
+    // A public bucket is public READ; who can write is not shown here.
+    expect(statusOf(checks, "pulse_public_storage_policy")).toBe("INCONCLUSIVE");
     expect(statusOf(checks, "pulse_container_nonroot")).toBe("WARN");
     expect(statusOf(checks, "pulse_webhook_replay")).toBe("WARN");
     expect(statusOf(checks, "pulse_ai_tool_controls")).toBe("WARN");
@@ -278,14 +280,16 @@ describe("Supabase RLS from the repo side", () => {
     expect(statusOf(checks, "web_supabase_rls_migrations")).toBe("FAIL");
   });
 
-  it("warns on a USING (true) policy — security theatre", () => {
+  // §476: with no command and no role this policy covers every right for everyone, the public key
+  // included, so anyone can delete every profile. That is the failure, not a caution about one.
+  it("fails a USING (true) policy that lets everyone do everything", () => {
     const checks = evaluateWebSourceChecks(snapshot({
       "package.json": JSON.stringify({ dependencies: { "@supabase/supabase-js": "^2.0.0" } }),
       "src/db.ts": `createClient(url, anonKey)`,
       "supabase/migrations/001_init.sql":
         `ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;\nCREATE POLICY p ON profiles USING (true);`,
     }));
-    expect(statusOf(checks, "web_supabase_rls_migrations")).toBe("WARN");
+    expect(statusOf(checks, "web_supabase_rls_migrations")).toBe("FAIL");
   });
 
   it("passes a scoped policy", () => {

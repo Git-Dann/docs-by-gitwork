@@ -148,8 +148,8 @@ export function dmarcPolicyChecks(hostname: string, applicable: ApplicableDmarc)
     const evidence = `No v=DMARC1 record at ${searched}`;
     return {
       policy: { category: CATEGORY, checkKey: "dmarc_quarantine_reject", label: DMARC_LABELS.policy, status: "WARN", detail: `${nothing} Configure DMARC to protect your domain from email impersonation.`, evidence },
-      reporting: { category: CATEGORY, checkKey: "dmarc_aggregate_reporting", label: DMARC_LABELS.reporting, status: "WARN", detail: `${nothing} With no record there is no aggregate-report destination (rua=mailto:…), so enforcement changes cannot be validated safely.`, evidence },
-      coverage: { category: CATEGORY, checkKey: "dmarc_full_coverage", label: DMARC_LABELS.coverage, status: "WARN", detail: `${nothing} Enforcement coverage therefore cannot be verified.`, evidence },
+      reporting: { category: CATEGORY, checkKey: "dmarc_aggregate_reporting", label: DMARC_LABELS.reporting, status: "NOT_APPLICABLE", detail: `${nothing} There is no record to carry a report address yet, and the missing record is already reported. Add rua=mailto: when you publish it.`, evidence },
+      coverage: { category: CATEGORY, checkKey: "dmarc_full_coverage", label: DMARC_LABELS.coverage, status: "NOT_APPLICABLE", detail: `${nothing} There is no policy whose coverage could be judged, and the missing record is already reported.`, evidence },
     };
   }
 
@@ -351,7 +351,8 @@ export async function runEmailDeliverabilityChecks(ctx: ExtendedCheckContext): P
     const declaresNullMx = mxLookup.ok && mxLookup.records.length > 0 && mxLookup.records.every((r) => /^\s*0\s+\.\s*$/.test(r));
     checks.push(!hasMtaSts && declaresNullMx
       ? { category: CATEGORY, checkKey: "mta_sts_policy", label: "MTA-STS enforced mail transfer", status: "NOT_APPLICABLE", detail: `${hostname} publishes a null MX record (RFC 7505), declaring that it accepts no email, so there is no inbound mail transfer for MTA-STS to protect.` }
-      : { category: CATEGORY, checkKey: "mta_sts_policy", label: "MTA-STS enforced mail transfer", status: hasMtaSts ? "PASS" : "WARN", detail: hasMtaSts ? `MTA-STS TXT record (v=STSv1) detected — supporting senders fetch the policy from mta-sts.${hostname} before delivering inbound email over TLS.` : "No MTA-STS policy — MTA-STS prevents SMTP downgrade attacks and ensures inbound email is delivered over encrypted connections." });
+      : { category: CATEGORY, checkKey: "mta_sts_policy", label: "MTA-STS enforced mail transfer", // Extra hardening few domains have; its sibling `tls_rpt_record` is optional too.
+        status: hasMtaSts ? "PASS" : "NOT_APPLICABLE", detail: hasMtaSts ? `MTA-STS TXT record (v=STSv1) detected — supporting senders fetch the policy from mta-sts.${hostname} before delivering inbound email over TLS.` : "Optional. No MTA-STS policy — MTA-STS prevents SMTP downgrade attacks and ensures inbound email is delivered over encrypted connections." });
   }
 
   // TLS-RPT
@@ -388,7 +389,10 @@ export async function runEmailDeliverabilityChecks(ctx: ExtendedCheckContext): P
       ? { category: CATEGORY, checkKey: "spf_hardfail", label: "SPF uses -all (hardfail)", status: "PASS", detail: `SPF ends in ~all (softfail) and the DMARC policy governing ${hostname} is ${dmarcEnforcement} at 100%. That is the recommended pairing: DMARC rejects mail that fails authentication, and ~all avoids receivers discarding forwarded mail before DKIM is checked. -all adds nothing here.`, evidence: spf }
       : spfRedirect
       ? { category: CATEGORY, checkKey: "spf_hardfail", label: "SPF uses -all (hardfail)", status: "INCONCLUSIVE", confidence: "LOW", detail: `The SPF record at ${hostname} delegates its policy with redirect=${spfRedirect}. Pulse did not evaluate that record, so whether unauthorised senders end in -all or ~all is unknown.`, evidence: spf }
-      : { category: CATEGORY, checkKey: "spf_hardfail", label: "SPF uses -all (hardfail)", status: hasSpfHardfail ? "PASS" : "WARN", detail: hasSpfHardfail ? "SPF -all (hardfail) configured — unauthorised senders are rejected." : hasSpfSoftfail ? "SPF uses ~all (softfail) — upgrade to -all (hardfail) to instruct receivers to reject rather than mark messages from unauthorised senders." : spf ? `The SPF record at ${hostname} ${allTerm ? `ends in ${allTerm}` : "has no all mechanism"} rather than -all, so receivers are not told to reject mail from unauthorised senders. End the record with -all.` : `No SPF record is published at ${hostname} — configure SPF to declare authorised sending servers. SPF is not inherited from parent domains (RFC 7208 §3.1).` });
+      : !spf
+      // `spf_record` already reports the missing record; there is no ending here to grade.
+      ? { category: CATEGORY, checkKey: "spf_hardfail", label: "SPF uses -all (hardfail)", status: "NOT_APPLICABLE", detail: `No SPF record is published at ${hostname}, so there is no ending to judge. SPF is not inherited from parent domains (RFC 7208 §3.1). The missing record is reported by the SPF record check.` }
+      : { category: CATEGORY, checkKey: "spf_hardfail", label: "SPF uses -all (hardfail)", status: hasSpfHardfail ? "PASS" : "WARN", detail: hasSpfHardfail ? "SPF -all (hardfail) configured — unauthorised senders are rejected." : hasSpfSoftfail ? "SPF uses ~all (softfail) — upgrade to -all (hardfail) to instruct receivers to reject rather than mark messages from unauthorised senders." : `The SPF record at ${hostname} ${allTerm ? `ends in ${allTerm}` : "has no all mechanism"} rather than -all, so receivers are not told to reject mail from unauthorised senders. End the record with -all.` });
   }
 
   // DMARC quarantine/reject — the governing policy, from the record RFC 7489
@@ -409,7 +413,13 @@ export async function runEmailDeliverabilityChecks(ctx: ExtendedCheckContext): P
     checks.push(probeInconclusive(CATEGORY, "spf_single_record", "Exactly one SPF policy is published", dnsFailed(spfLookup.reason)));
   } else {
     const publishedSpf = spfRecords.filter((record) => /\bv=spf1\b/i.test(record));
-    checks.push({ category: CATEGORY, checkKey: "spf_single_record", label: "Exactly one SPF policy is published", status: publishedSpf.length === 1 ? "PASS" : "WARN", detail: publishedSpf.length === 1 ? "Exactly one SPF policy is published, so receivers have an unambiguous sender-authorisation rule." : publishedSpf.length > 1 ? `${publishedSpf.length} SPF policies are published. Multiple SPF records cause a permanent evaluation error; merge them into one policy.` : `No SPF policy is published at ${hostname}. SPF is not inherited from parent domains (RFC 7208 §3.1), so this name has none of its own.` });
+    const single = { category: CATEGORY, checkKey: "spf_single_record", label: "Exactly one SPF policy is published" } as const;
+    checks.push(publishedSpf.length === 1
+      ? { ...single, status: "PASS", detail: "Exactly one SPF policy is published, so receivers have an unambiguous sender-authorisation rule." }
+      : publishedSpf.length > 1
+        ? { ...single, status: "WARN", detail: `${publishedSpf.length} SPF policies are published. Multiple SPF records cause a permanent evaluation error; merge them into one policy.` }
+        // None at all is `spf_record`'s finding. Said here as well, one gap counted three times.
+        : { ...single, status: "NOT_APPLICABLE", detail: `No SPF policy is published at ${hostname}, so there is no duplicate to look for. SPF is not inherited from parent domains (RFC 7208 §3.1). The missing record is reported by the SPF record check.` });
   }
 
   // Both read the SAME applicable record as the policy check above. They used to

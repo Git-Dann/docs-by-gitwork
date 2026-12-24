@@ -207,18 +207,18 @@ const STORE_POLICIES: Record<StoreTarget, GatePolicy> = {
  * Repos used to fall through to `launch-ready`, which requires the WEBSITE collector and
  * blocks on the website's privacy and terms pages — so every repo scan of every platform
  * was permanently INCONCLUSIVE ("url-checks did not run"), however good the code was.
- * What stops a repository shipping is a committed secret, so that is what blocks; the
+ * What stops a repository shipping is a committed secret or a planted package, so those block; the
  * collectors that read the repo are what it requires.
  */
 const SOURCE_POLICY: GatePolicy = {
   id: "source-code",
-  version: "1.0.0",
+  version: "1.1.0",
   label: "Source repository",
   description:
-    "For a codebase assessed from its repository: no committed secrets, and enough of the source read to say so. A deployed site, an API or a store listing is a separate scan.",
+    "For a codebase assessed from its repository: no committed secrets, no package known to be malicious, and enough of the source read to say so. A deployed site, an API or a store listing is a separate scan.",
   minCoverage: 70,
   minHealth: 60,
-  blockingKeys: ["repo_secret_keys", "android_signing_credentials_committed", "supabase_rls_enforced"],
+  blockingKeys: ["repo_secret_keys", "android_signing_credentials_committed", "supabase_rls_enforced", "dependency_malicious_packages"],
   blockingCategories: [CATEGORIES.SECRETS_KEYS],
   requiredCollectors: ["repo-shape", "github-checks", "code-agent"],
 };
@@ -270,6 +270,20 @@ export function gatePolicyById(id: string | null | undefined): GatePolicy {
   return GATE_POLICIES.find((policy) => policy.id === id) ?? DEFAULT_GATE_POLICY;
 }
 
+/** The site's own policy plus everything a repository is held to: both halves have to clear their bar. */
+function withSourcePolicy(site: GatePolicy): GatePolicy {
+  return {
+    ...site,
+    id: `${site.id}+${SOURCE_POLICY.id}`,
+    version: `${site.version}+${SOURCE_POLICY.version}`,
+    label: `${site.label} · with its code`,
+    description: `${site.description} Its repository was scanned too, so a committed secret or a malicious package also stops the release.`,
+    blockingKeys: [...new Set([...site.blockingKeys, ...SOURCE_POLICY.blockingKeys])],
+    blockingCategories: [...new Set([...site.blockingCategories, ...SOURCE_POLICY.blockingCategories])],
+    requiredCollectors: [...new Set([...site.requiredCollectors, ...SOURCE_POLICY.requiredCollectors])],
+  };
+}
+
 /**
  * The policy a scan is judged by. An explicit choice wins; otherwise a store link is
  * judged as the app it lists, and everything else by the general launch policy.
@@ -287,8 +301,11 @@ export function resolveGatePolicy(args: {
   platform?: string | null;
   /** True when the URL answered as an API (JSON). */
   apiTarget?: boolean;
+  /** True when the live site and its repository were scanned together. */
+  withSource?: boolean;
 }): GatePolicy {
   if (args.policyId) return gatePolicyById(args.policyId);
+  if (args.withSource) return withSourcePolicy(resolveGatePolicy({ ...args, withSource: false, inputType: "URL" }));
   const platform = (args.platform ?? "").toUpperCase();
   const label = PLATFORM_DISPLAY[platform];
   if (args.inputType === "GITHUB_REPO") {

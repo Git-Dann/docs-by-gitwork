@@ -38,8 +38,11 @@ import { RECORDED_CADENZA_CHECKS, RECORDED_CADENZA_CODE_HEALTH, RECORDED_CADENZA
 import { RECORDED_FAIRWAY_CHECKS, RECORDED_FAIRWAY_SCORE, RECORDED_FAIRWAY_TECH_STACK } from "@/lib/demo/demo-pulse-recorded-fairway";
 import { DEMO_CODE_HEALTH, DEMO_PORTFOLIO_REPORTS } from "@/lib/demo/demo-code-health";
 import { byUrgency, summariseRepo, workItemsFor } from "@/lib/code-portfolio";
+import { projectWork, sortWork, type WorkItem } from "@/lib/pulse-work";
 import { applyFindingCounts, buildProjects, sortProjects, decodeTargetKey, targetKey, type PulseProject } from "@/lib/pulse-projects";
-import { openFindingCounts, findingFingerprint } from "@/lib/pulse-findings";
+import { findingFingerprint } from "@/lib/pulse-findings";
+import { buildIssues, issueTask, openIssueCounts } from "@/lib/pulse-issues";
+import { DEMO_PULSE_GUIDANCE } from "@/lib/demo/demo-pulse-guidance";
 import type { CodeHealthReport } from "@/types/code-health";
 import { buildSummaryBoard, type SummaryClientInput } from "@/lib/client-summary";
 import type {
@@ -115,6 +118,7 @@ import { demoProjectsApi } from "@/lib/demo/demo-projects";
 import type { PulseScanDiff, ScanDiffItem } from "@/types/pulse";
 import { DEFAULT_NOTICE_CONTENT } from "@/lib/devsignal/processing-notice";
 import { resolveDemoPlatform } from "@/lib/demo/demo-platform";
+import { demoJourneys } from "@/lib/demo/demo-journeys";
 import { resolveDemoCommitments } from "@/lib/demo/demo-commitments";
 import { resolveDemoCandidate, setDemoOwnPhoto, resolveDemoStaff, resolveDemoTeamArchive } from "@/lib/demo/demo-staff";
 import { DEMO_PRESS_DOCS, demoPressAnalytics, demoPressListItem, getDemoPressDoc } from "@/lib/demo/demo-press";
@@ -4678,6 +4682,14 @@ function demoFindingSeed(scanId: string) {
   return { states, tasks };
 }
 
+/** The demo scan with the same guidance the server attaches to a real one. */
+function demoWithGuidance(scan: typeof demoScanNorthwind): typeof demoScanNorthwind {
+  return {
+    ...scan,
+    checks: scan.checks.map((c) => (c.status === "FAIL" || c.status === "WARN" ? { ...c, guidance: DEMO_PULSE_GUIDANCE[c.checkKey] ?? null } : c)),
+  };
+}
+
 function demoPulseFindings(scanId: string, isTask: boolean, init?: { method?: string; body?: unknown }) {
   const store = demoFindingStore.get(scanId) ?? demoFindingSeed(scanId);
   demoFindingStore.set(scanId, store);
@@ -4686,28 +4698,44 @@ function demoPulseFindings(scanId: string, isTask: boolean, init?: { method?: st
   let body: Record<string, unknown> = {};
   try { body = typeof init?.body === "string" ? JSON.parse(init.body) : {}; } catch { body = {}; }
   const checkKey = typeof body.checkKey === "string" ? body.checkKey : "";
-  const upsert = (patch: Partial<import("@/lib/pulse-findings").FindingState>) => {
-    const i = store.states.findIndex((st) => st.checkKey === checkKey);
-    const base = i >= 0 ? store.states[i] : { checkKey, decision: null, note: null, taskId: null, decidedByName: null, decidedAt: null };
+  // One decision or task covers every check of the issue, as the server does it.
+  const alsoKeys = Array.isArray(body.alsoKeys) ? body.alsoKeys.filter((k): k is string => typeof k === "string") : [];
+  const upsert = (key: string, patch: Partial<import("@/lib/pulse-findings").FindingState>) => {
+    const i = store.states.findIndex((st) => st.checkKey === key);
+    const base = i >= 0 ? store.states[i] : { checkKey: key, decision: null, note: null, taskId: null, decidedByName: null, decidedAt: null };
     const next = { ...base, ...patch };
     if (i >= 0) store.states[i] = next; else store.states.push(next);
   };
   if (isTask && method === "POST" && checkKey) {
     const id = `demo-pulse-task-${store.tasks.length + 2}`;
     const slug = CLIENTS.find((c) => c.id === scan.clientId)?.slug ?? null;
-    store.tasks.push({ id, status: "TODO", title: `[Pulse] ${checkKey}`, assigneeName: null, clientSlug: slug });
-    upsert({ taskId: id });
+    const issue = buildIssues(demoWithGuidance(scan).checks, store.states).find((x) => x.checkKeys.includes(checkKey));
+    store.tasks.push({ id, status: "TODO", title: issue ? issueTask(issue, scanId).title : `[Pulse] ${checkKey}`, assigneeName: null, clientSlug: slug });
+    for (const key of issue?.checkKeys ?? [checkKey]) upsert(key, { taskId: id });
     return { taskId: id, created: true, targetKey: targetKey(scan), clientId: scan.clientId, ...store };
   }
   if (method === "PUT" && checkKey) {
     const decision = body.decision === "ACCEPTED_RISK" || body.decision === "FALSE_POSITIVE" ? body.decision : null;
-    const check = scan.checks.find((c) => c.checkKey === checkKey);
-    upsert({
+    for (const key of new Set([checkKey, ...alsoKeys])) {
+    const check = scan.checks.find((c) => c.checkKey === key);
+    if (check) upsert(key, {
       decision, note: decision && typeof body.note === "string" ? body.note : null, decidedByName: "Alex Rivera", decidedAt: new Date().toISOString(),
       fingerprint: decision && check ? findingFingerprint(check) : null, decisionStatus: decision && check ? check.status : null, passedSinceDecision: false,
     });
+    }
   }
   return { targetKey: targetKey(scan), clientId: scan.clientId, ...store };
+}
+
+function demoPulseWork(): WorkItem[] {
+  return sortWork(buildProjects(demoPulseScanList).flatMap((p) => {
+    const id = p.latestCompletedScanId;
+    const scan = id ? (demoPulseScansById as Record<string, typeof demoScanNorthwind>)[id] : undefined;
+    if (!scan || !id) return [];
+    const store = demoFindingStore.get(id) ?? demoFindingSeed(id);
+    demoFindingStore.set(id, store);
+    return projectWork(p, buildIssues(scan.checks, store.states, store.tasks));
+  }));
 }
 
 /** Each demo project's open findings, by the same rule and the same in-memory decisions as its scan page. */
@@ -4717,7 +4745,7 @@ function demoWithOpenFindings(projects: PulseProject[]): PulseProject[] {
     if (!scan || !p.latestCompletedScanId) return p;
     const store = demoFindingStore.get(p.latestCompletedScanId) ?? demoFindingSeed(p.latestCompletedScanId);
     demoFindingStore.set(p.latestCompletedScanId, store);
-    return applyFindingCounts(p, openFindingCounts(scan.checks, store.states, store.tasks));
+    return applyFindingCounts(p, openIssueCounts(scan.checks, store.states, store.tasks));
   }));
 }
 
@@ -6048,6 +6076,7 @@ export function resolveDemoApi(
   // Pulse (AI project validation) — 3 seeded reports.
   if (pathname === "/api/pulse/scans") return { scans: demoPulseScanList };
   if (pathname === "/api/pulse/code-portfolio") return demoCodePortfolio();
+  if (pathname === "/api/pulse/work") return { items: demoPulseWork() };
   if (pathname === "/api/pulse/projects") return { projects: demoWithOpenFindings(buildProjects(demoPulseScanList)) };
   {
     const pp = pathname.match(/^\/api\/pulse\/projects\/([^/]+)$/);
@@ -6057,6 +6086,7 @@ export function resolveDemoApi(
       return scans.length ? { project: demoWithOpenFindings(buildProjects(scans))[0], scans } : { project: null, scans: [] };
     }
   }
+  if (pathname.startsWith("/api/pulse/journeys")) return demoJourneys(pathname, demoPulseScanList, search);
   if (pathname === "/api/pulse/stats") return demoPulseStats;
   if (pathname === "/api/pulse/portfolio") return { portfolio: demoPulsePortfolio };
   if (pathname === "/api/pulse/ai-search/answers") {
@@ -6103,7 +6133,7 @@ export function resolveDemoApi(
   }
   {
     const ps = pathname.match(/^\/api\/pulse\/scans\/([^/]+)$/);
-    if (ps) return { scan: demoPulseScansById[ps[1]] ?? demoScanNorthwind };
+    if (ps) return { scan: demoWithGuidance((demoPulseScansById[ps[1]] ?? demoScanNorthwind) as typeof demoScanNorthwind) };
   }
 
   // `/api/tasks` (list) — after the more specific /api/tasks/* cases above.

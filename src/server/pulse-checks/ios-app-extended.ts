@@ -133,6 +133,22 @@ const CATALOGUE: [string, string][] = [
 
 export const IOS_EXTENDED_KEYS: string[] = CATALOGUE.map(([k]) => k);
 
+/**
+ * A network request that blocks its thread. Reading a FILE this way (`Data(contentsOf:
+ * URL(fileURLWithPath:))`, a bundle resource) is fast and ordinary, and `await semaphore.wait()` is
+ * an async library that blocks nothing. A call already inside a background queue or detached task
+ * is left alone.
+ */
+export function blockingNetworkCall(swift: string): boolean {
+  const onBackground = (at: number) => /(?:DispatchQueue\.global\([^)]*\)\.async|Task\.detached)[^{}]*\{[^{}]*$/.test(swift.slice(Math.max(0, at - 400), at));
+  for (const m of swift.matchAll(/\b(?:Data|String)\(\s*contentsOf:\s*URL\(\s*string:/g)) if (!onBackground(m.index!)) return true;
+  for (const m of swift.matchAll(/(\bawait\s+)?\b\w*[sS]emaphore\.wait\(/g)) {
+    if (m[1] || onBackground(m.index!)) continue;
+    if (/URLSession|dataTask|downloadTask|uploadTask/.test(swift.slice(Math.max(0, m.index! - 800), m.index!))) return true;
+  }
+  return false;
+}
+
 /** A credential, card or one-time-code value, by the name it is held under. */
 const SENSITIVE_VALUE = /password|passcode|token|secret|apiKey|cvv|cvc|iban|cardNumber|\botp|oneTimeCode|\bpin\b/i;
 /** A screen that displays or collects a credential, card or one-time code. */
@@ -215,7 +231,8 @@ export function evaluateIosExtendedChecks(snapshot: RepoSnapshot): PulseScanChec
   }
 
   // ── Data at rest ───────────────────────────────────────────────────────────
-  const writesFiles = /\.write\(to:|FileManager\.default\.createFile|Data\(contentsOf:/.test(ctx.swift);
+  // Writes only: `Data(contentsOf:)` reads, usually a file bundled with the app.
+  const writesFiles = /\.write\(to:|FileManager\.default\.createFile/.test(ctx.swift);
   // A bare `.complete` matches any enum case of that name (`self.state = .complete`), which passed
   // NetNewsWire with no protection API anywhere. Require a real file-protection API, or the
   // app-wide default set in the entitlements (com.apple.developer.default-data-protection).
@@ -369,16 +386,16 @@ export function evaluateIosExtendedChecks(snapshot: RepoSnapshot): PulseScanChec
     { absence: true },
   );
 
-  const syncNetwork = /Data\(contentsOf:\s*URL|String\(contentsOf:\s*URL|semaphore\.wait\(\)/.test(ctx.swift);
+  const syncNetwork = blockingNetworkCall(ctx.swift);
   add(
     "ios_x_main_thread_io",
     "Networking is not performed synchronously on the main thread",
     syncNetwork ? "WARN" : "PASS",
     syncNetwork
-      ? "The sampled source performs synchronous I/O — `Data(contentsOf: URL)`, `String(contentsOf:)` or a semaphore " +
-        "wait around an async call. On the main thread this blocks the UI for the duration of the request, and on a " +
-        "poor connection the watchdog terminates the app after roughly 20 seconds. It is the most common cause of " +
-        "an app that 'freezes on a bad signal'."
+      ? "The sampled source loads a web address with `Data(contentsOf:)` or `String(contentsOf:)`, or waits on a " +
+        "semaphore for a network request. Both hold up the thread they run on until the server answers. On the main " +
+        "thread the app freezes for that long, and on a poor connection iOS can close it. Use " +
+        "`try await URLSession.shared.data(from:)` instead."
       : "No synchronous network I/O was found in the sampled source.",
   );
 
@@ -462,6 +479,8 @@ export function evaluateIosExtendedChecks(snapshot: RepoSnapshot): PulseScanChec
   );
 
   const target = /IPHONEOS_DEPLOYMENT_TARGET\s*=\s*([\d.]+)/.exec(ctx.pbxproj);
+  // 15 is the oldest iOS version the current Xcode builds for (Xcode 27 supports iOS 15 to 27).
+  // https://developer.apple.com/support/xcode/ — ios_deployment_target uses the same number.
   const targetMajor = target ? parseInt(target[1], 10) : null;
   add(
     "ios_x_deployment_target",

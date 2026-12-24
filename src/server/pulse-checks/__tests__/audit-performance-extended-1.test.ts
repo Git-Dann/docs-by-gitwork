@@ -133,8 +133,13 @@ describe("immutable_cache_assets", () => {
     const get = await run("https://docs.github.com/en/rest", `<html><head><link rel="stylesheet" href="/_next/static/css/bed97d901a6a23f3.css"/></head><body><h1>GitHub REST API</h1></body></html>`, { "cache-control": "public, max-age=60" });
     expect(get("immutable_cache_assets").status).toBe("PASS");
   });
-  it("still WARNs when the hashed asset lacks immutable (developer.mozilla.org)", async () => {
+  it("a year without the word immutable does the same job (developer.mozilla.org)", async () => {
     stubFetch({ "https://developer.mozilla.org/static/client/styles-global.b9d12c319ddb3888.css": { headers: { "cache-control": "public, max-age=31536000" } } });
+    const check = (await run("https://developer.mozilla.org/en-US/", `<html><head><link rel="stylesheet" href="/static/client/styles-global.b9d12c319ddb3888.css"/></head><body></body></html>`))("immutable_cache_assets");
+    expect(check.status).toBe("PASS");
+  });
+  it("still WARNs when the hashed asset is cached only briefly", async () => {
+    stubFetch({ "https://developer.mozilla.org/static/client/styles-global.b9d12c319ddb3888.css": { headers: { "cache-control": "public, max-age=3600" } } });
     const check = (await run("https://developer.mozilla.org/en-US/", `<html><head><link rel="stylesheet" href="/static/client/styles-global.b9d12c319ddb3888.css"/></head><body></body></html>`, { "cache-control": "public, max-age=3600" }))("immutable_cache_assets");
     expect(check.status).toBe("WARN");
     expect(check.detail).toContain("styles-global.b9d12c319ddb3888.css");
@@ -191,10 +196,10 @@ describe("critical_css_inlined", () => {
     const html = `<!DOCTYPE html><html lang="en"><head><title>Vercel Security Checkpoint</title><style>${css}</style></head><body></body></html>`;
     expect((await run("https://nextjs-boilerplate-five-plum-29.vercel.app/", html))("critical_css_inlined").status).toBe("PASS");
   });
-  it("still WARNs when every stylesheet is external and nothing is inlined (bolt.new)", async () => {
+  it("is optional when every stylesheet is external and nothing is inlined (bolt.new)", async () => {
     stubFetch({});
     const html = `<html><head><link rel="stylesheet" href="/assets/src-DXgMMW-9.css#"/><link rel="stylesheet" href="/assets/root-9vqqlNC4.css"/></head><body></body></html>`;
-    expect((await run("https://bolt.new/", html))("critical_css_inlined").status).toBe("WARN");
+    expect((await run("https://bolt.new/", html))("critical_css_inlined").status).toBe("NOT_APPLICABLE");
   });
 });
 

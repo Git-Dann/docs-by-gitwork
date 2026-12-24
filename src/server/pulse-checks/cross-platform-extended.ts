@@ -38,6 +38,10 @@ interface Ctx {
   manifests: string;
   packageJson: string;
   iosPlist: string;
+  /** The app's own Info.plist, when exactly one was read (Flutter). */
+  appPlist: string;
+  /** The app's own pubspec: the one nearest the repository root. */
+  appPubspec: string;
   androidManifest: string;
   /** Release Android manifests only (no src/debug, test or profile overlays), for deep-link reads. */
   releaseAndroidManifest: string;
@@ -91,11 +95,20 @@ export function stripBridgeComments(source: string): string {
   return out;
 }
 
+/** `sdk: ">=2.7.0 <3.0.0"`: a lower bound under 2.12 will not resolve with Dart 3. From 2.12 up, pub
+ *  reads `<3.0.0` as `<4.0.0`. https://dart.dev/resources/dart-3-migration */
+function dartLowerBoundTooOld(pubspecs: string): boolean {
+  return [...pubspecs.matchAll(/^[ \t]+sdk:[ \t]*["']?(?:>=|\^)[ \t]*2\.(\d+)/gm)].some((m) => Number(m[1]) < 12) ||
+    /^[ \t]+flutter:[ \t]*["']?(?:>=|\^)?[ \t]*1\./m.test(pubspecs);
+}
+
 function buildCtx(snapshot: RepoSnapshot, runtime: CrossPlatformRuntime): Ctx {
   const src: string[] = [];
   const manifests: string[] = [];
   let packageJson = "";
   const plist: string[] = [];
+  const appPlist: string[] = [];
+  const pubspecs: { path: string; text: string }[] = [];
   const androidManifest: string[] = [];
   const releaseAndroidManifest: string[] = [];
   let entitlements = "";
@@ -113,9 +126,16 @@ function buildCtx(snapshot: RepoSnapshot, runtime: CrossPlatformRuntime): Ctx {
     if (isSource(path)) {
       src.push(text);
       sampled++;
-    } else if (/pubspec\.ya?ml$/i.test(path)) manifests.push(text);
+    } else if (/pubspec\.ya?ml$/i.test(path)) {
+      manifests.push(text);
+      pubspecs.push({ path, text });
+    }
     else if (/(^|\/)package\.json$/i.test(path) && !packageJson) packageJson = text;
-    else if (/Info\.plist$/i.test(path)) plist.push(text);
+    else if (/Info\.plist$/i.test(path)) {
+      plist.push(text);
+      // Flutter's own AppFrameworkInfo.plist is always version 1.0, and an extension has its own.
+      if (/(^|\/)Info\.plist$/i.test(path) && !/<key>NSExtension<\/key>/.test(text)) appPlist.push(text);
+    }
     else if (/AndroidManifest\.xml$/i.test(path)) {
       androidManifest.push(text);
       if (!/(^|\/)src\/(debug|profile|androidTest|test)\//i.test(path)) releaseAndroidManifest.push(text);
@@ -135,6 +155,8 @@ function buildCtx(snapshot: RepoSnapshot, runtime: CrossPlatformRuntime): Ctx {
     manifests: manifests.join("\n"),
     packageJson,
     iosPlist: shell ? shell.iosPlist : plist.join("\n"),
+    appPlist: appPlist.length === 1 ? appPlist[0] : "",
+    appPubspec: pubspecs.sort((a, b) => a.path.split("/").length - b.path.split("/").length)[0]?.text ?? "",
     androidManifest: shell ? shell.androidManifest : androidManifest.join("\n"),
     releaseAndroidManifest: releaseAndroidManifest.join("\n"),
     entitlements,
@@ -274,18 +296,16 @@ export function evaluateCrossPlatformExtendedChecks(
             "the repository — confirm the team knows the rollback command before the next release.",
     );
   } else {
-    const otaRollback = /rollback|rollbackRetryOptions|previousVersion|revert/i.test(all);
+    // Shorebird, the Flutter mechanism, rolls a patch back from its console. The old test passed
+    // on any `revert` in the Dart source and warned about every project without one.
     add(
       "xp_ota_rollback",
       "Over-the-air updates can be rolled back",
-      !usesOta ? "SKIPPED" : otaRollback ? "PASS" : "WARN",
+      "SKIPPED",
       !usesOta
         ? "No over-the-air update mechanism was found."
-        : otaRollback
-          ? "The OTA configuration includes a rollback path."
-          : "OTA updates are configured with no rollback. A bad bundle then reaches every device at once with no way " +
-            "back except shipping another one — and if the bad bundle crashes on launch, it may never get far enough " +
-            "to fetch the fix.",
+        : "Shorebird patches are rolled back from its console, not in the app's code, so whether that is ready to use " +
+          "cannot be read from the repository. Check that someone on the team knows how before the next release.",
     );
   }
 
@@ -322,25 +342,24 @@ export function evaluateCrossPlatformExtendedChecks(
   if (isRn && ctx.shell && ctx.expo) {
     rnPermissionParity(ctx.shell, ctx.expo, add);
   } else {
-    const iosPerms = (ctx.iosPlist.match(/NS\w+UsageDescription/g) ?? []).length;
-    const androidPerms = (ctx.androidManifest.match(/uses-permission/g) ?? []).length;
-    add(
-      "xp_platform_parity_permissions",
-      "iOS and Android request a consistent permission set",
-      !bothPresent ? "SKIPPED" : Math.abs(iosPerms - androidPerms) <= 3 ? "PASS" : "WARN",
-      !bothPresent
-        ? "Only one platform's manifest was read, so parity could not be compared."
-        : Math.abs(iosPerms - androidPerms) <= 3
-          ? `iOS declares ${iosPerms} usage descriptions against ${androidPerms} Android permissions — broadly aligned.`
-          : `iOS declares ${iosPerms} usage descriptions but Android declares ${androidPerms} permissions. A large gap ` +
-            "usually means one platform requests something the other does not, so a feature silently does nothing on " +
-            "one of them — or, worse, iOS is missing a usage description for a permission the shared code path " +
-            "requests, which crashes the app on first use and fails review.",
-    );
+    if (!bothPresent) {
+      add(
+        "xp_platform_parity_permissions",
+        "iOS and Android request a consistent permission set",
+        "SKIPPED",
+        "Only one platform's manifest was read, so parity could not be compared.",
+      );
+    } else {
+      comparePermissions(
+        manifestPermissions(ctx.releaseAndroidManifest),
+        [...new Set(ctx.iosPlist.match(/\bNS\w+UsageDescription\b/g) ?? [])],
+        add,
+      );
+    }
   }
 
-  const iosVersion = /<key>CFBundleShortVersionString<\/key>\s*<string>([\d.]+)/.exec(ctx.iosPlist)?.[1];
-  const pubspecVersion = /^version:\s*([\d.]+)/m.exec(ctx.manifests)?.[1];
+  const iosVersion = /<key>CFBundleShortVersionString<\/key>\s*<string>([\d.]+)/.exec(isFlutter ? ctx.appPlist : ctx.iosPlist)?.[1];
+  const pubspecVersion = /^version:\s*([\d.]+)/m.exec(isFlutter ? ctx.appPubspec : ctx.manifests)?.[1];
   add(
     "xp_platform_parity_version",
     "iOS and Android build from the same version number",
@@ -401,19 +420,25 @@ export function evaluateCrossPlatformExtendedChecks(
   // "within the supported range" while rn_version_supported warned on them.
   const rnMinor = Number(/"react-native"\s*:\s*"[^"\d]*0\.(\d+)\./.exec(ctx.rootPackageJson || ctx.packageJson)?.[1] ?? -1);
   const oldDeps = isFlutter
-    ? /flutter:\s*"?[<^]?1\.|sdk:\s*">=2\.[0-9]\./.test(ctx.manifests)
+    ? dartLowerBoundTooOld(ctx.manifests)
     : rnMinor >= 0 && rnMinor < RN_OLDEST_SUPPORTED_MINOR;
   add(
     "xp_dependency_maintenance",
     "Cross-platform dependencies are actively maintained",
     oldDeps ? "WARN" : "PASS",
-    oldDeps
+    oldDeps && isFlutter
+      ? "The pubspec allows a Dart version older than 2.12, from before null safety. Dart 3, which every current " +
+        "Flutter release ships, refuses to resolve such a package, so the project cannot move to a supported Flutter " +
+        "version until it is migrated. Migrate with Dart 2.19, then raise the lower bound of `sdk:`."
+      : oldDeps
       ? "The project pins a framework version that is several releases behind. Cross-platform frameworks move fast " +
         "and each store SDK bump forces an upgrade eventually — the longer the gap, the more breaking changes have " +
         "to be absorbed at once, usually under deadline when a store rejects a build."
       : !isFlutter && rnMinor < 0
         ? "The React Native version could not be read from package.json."
-        : "The framework version is within the supported range.",
+        : isFlutter
+          ? "Nothing in the pubspec stops the project from using Dart 3 and a current Flutter release."
+          : "The framework version is within the supported range.",
   );
 
   const hardcodedDims = (ctx.source.match(/(width|height):\s*\d{2,4}\b/g) ?? []).length;
@@ -616,29 +641,34 @@ function rnPermissionParity(shell: RnAppShell, expo: ExpoNativeConfig, add: AddF
     );
     return;
   }
+  comparePermissions(android, ios, add);
+}
+
+/**
+ * The one difference that breaks an app: shared code asks for a protected resource that iOS has no
+ * usage description for, and iOS closes the app. The other direction is ordinary. Android's photo
+ * picker and camera intent need no permission, and most plugins add theirs when the manifests are
+ * merged at build time, so an iOS-only entry says nothing. For the same reason storage access and
+ * BLUETOOTH_CONNECT (which audio apps hold to route sound to a headset) are left out.
+ */
+function comparePermissions(android: string[], ios: string[], add: AddFn): void {
+  const key = "xp_platform_parity_permissions";
+  const label = "iOS and Android request a consistent permission set";
   const androidCats = PERMISSION_CATEGORIES.filter((c) => android.some((p) => c.android.test(p))).map((c) => c.name);
   const iosCats = PERMISSION_CATEGORIES.filter((c) => ios.some((k) => c.ios.test(k))).map((c) => c.name);
-  const androidOnly = androidCats.filter((c) => !iosCats.includes(c));
-  const iosOnly = iosCats.filter((c) => !androidCats.includes(c));
+  const androidOnly = androidCats.filter((c) => !iosCats.includes(c) && c !== "photo library" && c !== "Bluetooth");
+  const shared = androidCats.filter((c) => iosCats.includes(c));
   add(
     key,
     label,
-    androidOnly.length || iosOnly.length ? "WARN" : "PASS",
-    androidOnly.length || iosOnly.length
-      ? [
-          androidOnly.length
-            ? `Android requests ${androidOnly.join(", ")} but iOS has no matching usage description. If the shared ` +
-              "code path asks for it on iOS, the app is terminated on the spot — and App Review rejects a build that " +
-              "requests a protected resource without one."
-            : "",
-          iosOnly.length
-            ? `iOS declares a usage description for ${iosOnly.join(", ")} but Android does not request it, so that ` +
-              "feature cannot work on Android (or the iOS description is a leftover that App Review will ask about)."
-            : "",
-        ].filter(Boolean).join(" ")
-      : androidCats.length
-        ? `Both platforms declare the same runtime-permission categories (${androidCats.join(", ")}).`
-        : "Neither platform requests a runtime permission that the other lacks.",
+    androidOnly.length ? "WARN" : "PASS",
+    androidOnly.length
+      ? `Android requests ${androidOnly.join(", ")} but iOS has no matching usage description. If the shared code ` +
+        "asks for it on iOS, iOS closes the app on the spot, and App Review rejects a build that requests a " +
+        "protected resource without one."
+      : shared.length
+        ? `Both platforms declare the permissions the app shares (${shared.join(", ")}).`
+        : "Android requests no protected resource that iOS is missing a usage description for.",
   );
 }
 

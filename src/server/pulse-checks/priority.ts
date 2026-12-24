@@ -6,6 +6,7 @@ import type { PulseScanCheckInput, PulseScanCheckRecord } from "@/types/pulse";
 import { WEIGHTED_CATEGORIES } from "./categories";
 import { CRITICAL_KEYS } from "./confidence";
 import { isDerivedRestatement } from "./standards-derived";
+import { NICE_TO_HAVE } from "./nice-to-have";
 
 export type PriorityTier = "P1" | "P2" | "P3" | null;
 export interface CheckPriority {
@@ -63,6 +64,8 @@ const COSMETIC = new Set([
   "flutter_dev_endpoints",
 ]);
 const COSMETIC_DAMPING = 0.3;
+/** Just under P2 (2.5), so these lead the "Nice to have" list and never leave it. */
+const NICE_TO_HAVE_CEILING = 2.4;
 
 /** Deterministic priority for a single check. PASS/SKIPPED → not a priority (null). */
 export function computePriority(check: AnyCheck): CheckPriority {
@@ -82,6 +85,8 @@ export function computePriority(check: AnyCheck): CheckPriority {
   let score = base * certainty * categoryWeight;
   if (check.status === "FAIL" && HARD_CRITICAL.has(check.checkKey)) score += 4; // launch gate
   if (COSMETIC.has(check.checkKey)) score *= COSMETIC_DAMPING; // nice-to-have, never P1/P2
+  // Being certain that something optional is missing does not make it urgent.
+  if (NICE_TO_HAVE.has(check.checkKey)) score = Math.min(score, NICE_TO_HAVE_CEILING);
 
   const tier: PriorityTier = score >= 6 ? "P1" : score >= 2.5 ? "P2" : "P3";
   return { score: Math.round(score * 10) / 10, tier };

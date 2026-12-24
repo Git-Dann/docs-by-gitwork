@@ -355,8 +355,13 @@ describe("email deliverability — a resolver blip is not a broken mail setup", 
       // No TLS-RPT record means there is no destination to judge: `tls_rpt_record` reports the
       // absence, and a second WARN here used to contradict it ("has no valid destination").
       if (key === "tls_rpt_destination") continue;
+      // Likewise: `spf_record` and `dmarc_quarantine_reject` report the missing records.
+      if (["spf_hardfail", "spf_single_record", "dmarc_aggregate_reporting", "dmarc_full_coverage"].includes(key)) {
+        expect(statusOf(checks, key), key).toBe("NOT_APPLICABLE");
+        continue;
+      }
       // BIMI is an optional brand logo, not a defect when absent.
-      if (key === "bimi_record_present") continue;
+      if (key === "bimi_record_present" || key === "mta_sts_policy") continue;
       // With no mail records at all there is nothing to say about a sending subdomain.
       if (key === "transactional_subdomain") continue;
       // A DKIM selector can be named anything, so nothing at the four common ones is not
@@ -454,9 +459,9 @@ describe("a resolver rcode failure reaches the checks, and NXDOMAIN still doesn'
   it("still reports genuinely absent mail records when the resolver answered NXDOMAIN", async () => {
     vi.stubGlobal("fetch", dnsResponder({}, "nxdomain"));
     const checks = await runEmailDeliverabilityChecks(context());
-    for (const key of ["spf_hardfail", "dmarc_quarantine_reject"]) {
-      expect(statusOf(checks, key), key).toBe("WARN");
-    }
+    expect(statusOf(checks, "dmarc_quarantine_reject")).toBe("WARN");
+    // The absence is an answer, so not INCONCLUSIVE; `spf_record` is the check that reports it.
+    expect(statusOf(checks, "spf_hardfail")).toBe("NOT_APPLICABLE");
   });
 
   it("still FAILs on a dangling CNAME returned with an explicit NOERROR", async () => {

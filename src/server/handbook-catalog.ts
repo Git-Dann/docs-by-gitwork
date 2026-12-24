@@ -15,7 +15,11 @@ import { HANDBOOK_BODIES } from "@/server/handbook-bodies";
 // v3 = language guides, hidden search keywords, admonition/flair markup;
 // v4 = fully re-authored infographic-style content + removes the auto-seeded per-client project docs
 //      (the Handbook is the devs' bible, not a client directory).
-export const HANDBOOK_SEED_VERSION = 4;
+// v5 = adds "Using Pulse". From here an article says which version last changed it (`since`), and a
+//      bump writes only those, so adding one article no longer overwrites members' edits to the rest.
+export const HANDBOOK_SEED_VERSION = 5;
+/** Articles without a `since` were last changed in this version. */
+const SINCE_DEFAULT = 4;
 
 interface SeedArticle {
   slug: string;
@@ -26,6 +30,8 @@ interface SeedArticle {
   /** Optional explicit hidden search terms; the seeder also auto-derives related terms. */
   keywords?: string[];
   featured?: boolean;
+  /** The HANDBOOK_SEED_VERSION that added or last rewrote this article. */
+  since?: number;
   content: string;
 }
 
@@ -973,6 +979,16 @@ export const HANDBOOK_SEED: SeedArticle[] = [
     ),
   },
   {
+    slug: "using-pulse",
+    title: "Using Pulse: what to work on, and picking up a product",
+    category: "Playbooks",
+    summary: "How to find your next job, fix it, prove it is fixed, and learn a product you have never seen.",
+    tags: ["pulse", "handover", "quality", "playbook"],
+    keywords: ["scan", "findings", "to do", "audit", "fix kit", "journeys", "deploy gate", "sbom"],
+    since: 5,
+    content: "See handbook-bodies.ts.",
+  },
+  {
     slug: "client-handover-checklist",
     title: "Client handover checklist",
     category: "Playbooks",
@@ -1238,9 +1254,9 @@ export const HANDBOOK_SEED: SeedArticle[] = [
 
 /**
  * Seed / refresh the built-in Handbook articles. Version-gated: runs only when the workspace's
- * stored `handbookSeedVersion` is below `HANDBOOK_SEED_VERSION`. On a version bump it upserts every
- * built-in article by slug (create if missing, refresh core fields if present) and advances the
- * version — so improved built-in content ships on deploy, but members' edits are preserved between
+ * stored `handbookSeedVersion` is below `HANDBOOK_SEED_VERSION`. On a version bump it upserts each
+ * built-in article changed since then, by slug (create if missing, refresh core fields if present),
+ * and advances the version — so improved built-in content ships on deploy, but members' edits are preserved between
  * bumps and their own (differently-slugged) articles are never touched. Idempotent; safe every boot.
  */
 export async function seedHandbookArticles(workspaceId: string): Promise<number> {
@@ -1259,7 +1275,9 @@ export async function seedHandbookArticles(workspaceId: string): Promise<number>
 
   const now = new Date();
   let written = 0;
+  const had = workspace?.handbookSeedVersion ?? 0;
   for (const [i, a] of HANDBOOK_SEED.entries()) {
+    if ((a.since ?? SINCE_DEFAULT) <= had) continue;
     // Content is the assembled, infographic-style body (handbook-bodies.ts); fall back to any inline
     // content if a body is missing for a slug.
     const content = HANDBOOK_BODIES[a.slug] ?? a.content;

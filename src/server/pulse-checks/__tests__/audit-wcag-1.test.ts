@@ -26,11 +26,11 @@ describe("audit wcag-1: aria_hidden_not_focusable", () => {
     expect((await check(html, "aria_hidden_not_focusable")).status).toBe("PASS");
   });
 
-  it("still fails a focusable control inside an aria-hidden container (github.com Toggle-menu)", async () => {
+  it("a closed menu its stylesheet can hide is not proof (github.com Toggle-menu); a bare container still fails", async () => {
     const html = `<div class=" Toggle-menu--isHidden" aria-hidden="true"><div id="_R_agl_" data-testid="ActionMenu"><button class="Primer_Brand__Button-module__Button___scH9Z" aria-haspopup="true" aria-label="Select a GitHub feature"><span>Code</span></button></div></div>`;
-    expect((await check(html, "aria_hidden_not_focusable")).status).toBe("FAIL");
-    // a class named "hidden" is not the hidden attribute
-    expect((await check(`<div class="hidden" aria-hidden="true"><a href="/pricing">Pricing</a></div>`, "aria_hidden_not_focusable")).status).toBe("FAIL");
+    expect((await check(html, "aria_hidden_not_focusable")).status).toBe("INCONCLUSIVE");
+    // a class named "hidden" is not the hidden attribute, so it is not a PASS either
+    expect((await check(`<div class="hidden" aria-hidden="true"><a href="/pricing">Pricing</a></div>`, "aria_hidden_not_focusable")).status).toBe("INCONCLUSIVE");
     expect((await check(`<div aria-hidden="true"><span tabindex="0">x</span></div>`, "aria_hidden_not_focusable")).status).toBe("FAIL");
   });
 });

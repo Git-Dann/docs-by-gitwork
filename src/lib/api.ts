@@ -1,3 +1,5 @@
+import type { PulseRecheck } from "@/types/pulse-recheck";
+import type { SpeedWithout } from "@/types/pulse-speed-without";
 import type { CostingConfigResponse, PackageCostingInput, PackageCostingResult, SavedCostingConfig } from "@/types/costing";
 import type { BoardColumnDef } from "@/lib/tasks/board-columns";
 import type { ReportTask } from "@/lib/standup-report";
@@ -37,7 +39,7 @@ import type {
   OnboardingFormStructure,
   OnboardingFormSummary,
 } from "@/types/onboarding";
-import type { PulseScanRecord, PulseScanListItem, BrowserAgentInsights, DiscoveryKit, IndustryBenchmark } from "@/types/pulse";
+import type { PulseScanRecord, PulseScanListItem, BrowserAgentInsights, DiscoveryKit, IndustryBenchmark, PulseReviewResponse } from "@/types/pulse";
 import type {
   CandidateListParams,
   CandidateListResponse,
@@ -1424,6 +1426,11 @@ export async function getPulseProjects(): Promise<{ projects: import("@/lib/puls
   return apiFetch("/api/pulse/projects");
 }
 
+/** The serious open issues of every project, in the order to do them. */
+export async function getPulseWork(): Promise<{ items: import("@/lib/pulse-work").WorkItem[] }> {
+  return apiFetch("/api/pulse/work");
+}
+
 /** One project and every scan of it. */
 export async function getPulseProject(slug: string): Promise<{ project: import("@/lib/pulse-projects").PulseProject; scans: PulseScanListItem[] }> {
   return apiFetch(`/api/pulse/projects/${slug}`);
@@ -1486,9 +1493,25 @@ export interface PulseFindingsResponse {
 export async function getPulseFindings(scanId: string): Promise<PulseFindingsResponse> {
   return apiFetch<PulseFindingsResponse>(`/api/pulse/scans/${scanId}/findings`);
 }
+/** What the ready-made fixes are written from. Null for a scan from before they were kept. */
+export async function getPulseFixFacts(scanId: string): Promise<{ facts: import("@/lib/pulse-fix-kit/facts").FixFacts | null }> {
+  return apiFetch<{ facts: import("@/lib/pulse-fix-kit/facts").FixFacts | null }>(`/api/pulse/scans/${scanId}/fix-facts`);
+}
+
+/** What the product behind a scan is made of, for its handover. */
+/** What people have confirmed about the product behind a scan (src/lib/pulse-signoff.ts). */
+export async function getPulseSignOffs(scanId: string) {
+  return apiFetch<{ signOffs: import("@/lib/pulse-signoff").SignOff[] }>(`/api/pulse/scans/${scanId}/sign-offs`);
+}
+export async function addPulseSignOff(scanId: string, input: { question: string; answer: import("@/lib/pulse-signoff").SignOffAnswer; note: string | null }) {
+  return apiFetch<{ signOffs: import("@/lib/pulse-signoff").SignOff[] }>(`/api/pulse/scans/${scanId}/sign-offs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input) });
+}
+export async function getPulseProductMap(scanId: string) {
+  return apiFetch<{ map: import("@/types/pulse-map").ProductMap | null; commitsSince: number | null }>(`/api/pulse/scans/${scanId}/handover`);
+}
 export async function setPulseFindingDecision(
   scanId: string,
-  input: { checkKey: string; decision: import("@/lib/pulse-findings").FindingDecision | null; note?: string | null },
+  input: { checkKey: string; alsoKeys?: string[]; decision: import("@/lib/pulse-findings").FindingDecision | null; note?: string | null; reviewInMonths?: number | null },
 ): Promise<PulseFindingsResponse> {
   return apiFetch<PulseFindingsResponse>(`/api/pulse/scans/${scanId}/findings`, {
     method: "PUT",
@@ -1695,6 +1718,36 @@ export async function triggerBrowserAgent(scanId: string): Promise<{ insights: B
     `/api/pulse/scans/${scanId}/run-browser`,
     { method: "POST" },
   );
+}
+
+/** The AI code review on a scan, or null when nobody has run one. */
+export async function getPulseReview(scanId: string): Promise<PulseReviewResponse> {
+  return apiFetch<PulseReviewResponse>(`/api/pulse/scans/${scanId}/review`);
+}
+
+/** Start an AI code review. It runs in the background: poll `getPulseReview`. */
+export async function startPulseReview(scanId: string): Promise<PulseReviewResponse> {
+  return apiFetch<PulseReviewResponse>(`/api/pulse/scans/${scanId}/review`, { method: "POST" });
+}
+
+/** What "Check again" has found on a scan, or null when nobody has used it. */
+export async function getPulseRecheck(scanId: string): Promise<{ recheck: PulseRecheck | null }> {
+  return apiFetch(`/api/pulse/scans/${scanId}/recheck`);
+}
+
+/** Look at the live product again for these checks. Runs in the background: poll `getPulseRecheck`. */
+export async function startPulseRecheck(scanId: string, checkKeys: string[]): Promise<{ recheck: PulseRecheck | null }> {
+  return apiFetch(`/api/pulse/scans/${scanId}/recheck`, { method: "POST", body: JSON.stringify({ checkKeys }) });
+}
+
+/** What the page was like without each of its biggest third parties, or null when nobody has asked. */
+export async function getPulseSpeedWithout(scanId: string): Promise<{ without: SpeedWithout | null }> {
+  return apiFetch(`/api/pulse/scans/${scanId}/speed-without`);
+}
+
+/** Load the page again without them. Runs in the background: poll `getPulseSpeedWithout`. */
+export async function startPulseSpeedWithout(scanId: string): Promise<{ without: SpeedWithout | null }> {
+  return apiFetch(`/api/pulse/scans/${scanId}/speed-without`, { method: "POST" });
 }
 
 export async function triggerDiscoveryKit(scanId: string): Promise<{ kit: DiscoveryKit }> {

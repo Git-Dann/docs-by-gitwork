@@ -17,8 +17,10 @@ import { trimCharsEnd } from "@/lib/linear-text";
  * the raw string exactly, so `Example.com/` and `example.com` were one project on the home
  * screen and two in the history.
  */
-export function targetKey(scan: { inputUrl: string | null; inputGithubRepo: string | null; projectName: string }): string {
-  if (scan.inputGithubRepo) {
+export function targetKey(scan: { inputUrl: string | null; inputGithubRepo: string | null; projectName: string; inputType?: string }): string {
+  // A site scanned together with its code is still that site: the same project, and the same
+  // "ignored" and "sent to" marks on its findings, as when only the site was scanned.
+  if (scan.inputGithubRepo && !(scan.inputUrl && scan.inputType !== "GITHUB_REPO")) {
     return `repo:${trimCharsEnd(scan.inputGithubRepo.trim().toLowerCase().replace(/^https?:\/\/(www\.)?github\.com\//, "").replace(/\.git$/, ""), "/")}`;
   }
   if (scan.inputUrl) {
@@ -37,6 +39,24 @@ export function targetKey(scan: { inputUrl: string | null; inputGithubRepo: stri
   }
   return `name:${scan.projectName.trim().toLowerCase()}`;
 }
+
+/** `https://…` is a site, `owner/repo` is code. */
+export function targetOf(value: string): { inputUrl: string | null; inputGithubRepo: string | null; projectName: string } {
+  const v = value.trim();
+  const repo = /^(?:https?:\/\/(?:www\.)?github\.com\/)?([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/i.exec(v);
+  if (repo && !/^[\w-]+(?:\.[\w-]+)+\//.test(v)) return { inputUrl: null, inputGithubRepo: repo[1]!, projectName: v };
+  return { inputUrl: /^https?:\/\//i.test(v) ? v : `https://${v}`, inputGithubRepo: null, projectName: v };
+}
+
+/**
+ * Whether two scans of one project looked at the same things. A site with its code answers far
+ * more than the site alone, so a score going from one to the other is not a rise or a fall.
+ * Nor is one from or to 0, which Pulse only gives to something it could not open.
+ */
+export function comparableScans(a: Comparable, b: Comparable): boolean {
+  return Boolean(a.inputGithubRepo) === Boolean(b.inputGithubRepo) && a.healthScore !== 0 && b.healthScore !== 0;
+}
+type Comparable = { inputGithubRepo: string | null; healthScore?: number | null };
 
 /** A target key in a URL path segment, and back. Plain URL-encoding: runs in the browser too. */
 export function encodeTargetKey(key: string): string {
@@ -118,8 +138,10 @@ export function buildProjects(scans: PulseScanListItem[], now: number = Date.now
   for (const [key, list] of groups) {
     const byDate = [...list].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     const latest = byDate[byDate.length - 1];
-    const history = byDate
-      .filter((s) => s.status === "COMPLETED" && s.healthScore !== null)
+    const scored = byDate.filter((s) => s.status === "COMPLETED" && s.healthScore !== null);
+    const newest = scored[scored.length - 1];
+    const history = scored
+      .filter((s) => s === newest || comparableScans(s, newest))
       .map((s) => ({ scanId: s.id, at: s.createdAt, score: s.healthScore as number }));
     const last = history[history.length - 1];
     const prev = history[history.length - 2];
@@ -135,7 +157,10 @@ export function buildProjects(scans: PulseScanListItem[], now: number = Date.now
       attention.push(`Fell ${-change.by} points since ${fmtDate(change.since)}`);
       rank = Math.min(rank, 0);
     }
-    if (last && last.score < 50) {
+    if (last && last.score === 0) {
+      attention.push("The last scan could not open it");
+      rank = Math.min(rank, 1);
+    } else if (last && last.score < 50) {
       attention.push("Score below 50");
       rank = Math.min(rank, 2);
     }
@@ -150,7 +175,7 @@ export function buildProjects(scans: PulseScanListItem[], now: number = Date.now
       key,
       slug: encodeTargetKey(key),
       name: latest.projectName,
-      target: latest.inputGithubRepo ?? latest.inputUrl ?? latest.projectName,
+      target: (latest.inputType === "GITHUB_REPO" ? latest.inputGithubRepo : latest.inputUrl) ?? latest.inputGithubRepo ?? latest.projectName,
       inputType: latest.inputType,
       clientId: latest.clientId,
       clientName: latest.clientName,
@@ -188,7 +213,7 @@ export function applyFindingCounts(project: PulseProject, counts: { open: number
   if (!counts) return { ...project, openFindings: null, urgentFindings: null };
   const out: PulseProject = { ...project, openFindings: counts.open, urgentFindings: counts.urgent };
   if (counts.urgent > 0) {
-    out.attention = [...project.attention, `${counts.urgent} urgent ${counts.urgent === 1 ? "finding" : "findings"}`];
+    out.attention = [...project.attention, `${counts.urgent} to fix first`];
     out.rank = Math.min(project.rank, 3);
   }
   return out;

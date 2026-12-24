@@ -61,7 +61,7 @@ describe("React Native — credential storage", () => {
 describe("React Native — the two native shells must agree", () => {
   it("names the platform when only one permits cleartext", () => {
     const checks = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
       "android/app/src/main/AndroidManifest.xml": `<application android:usesCleartextTraffic="true" />`,
       "ios/App/Info.plist": `<dict><key>CFBundleName</key><string>App</string></dict>`,
     }));
@@ -72,7 +72,7 @@ describe("React Native — the two native shells must agree", () => {
 
   it("passes when neither shell permits cleartext", () => {
     const checks = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
       "android/app/src/main/AndroidManifest.xml": `<application android:name=".MainApplication" />`,
       "ios/App/Info.plist": `<dict><key>CFBundleName</key><string>App</string></dict>`,
     }));
@@ -83,7 +83,7 @@ describe("React Native — the two native shells must agree", () => {
 describe("React Native — build configuration", () => {
   it("warns when Hermes is explicitly disabled", () => {
     const checks = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
       "android/gradle.properties": `hermesEnabled=false`,
     }));
     expect(statusOf(checks, "rn_hermes_enabled")).toBe("WARN");
@@ -96,21 +96,21 @@ describe("React Native — build configuration", () => {
     expect(statusOf(old, "rn_version_supported")).toBe("WARN");
 
     const current = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
     }));
     expect(statusOf(current, "rn_version_supported")).toBe("PASS");
   });
 
   it("passes release logging when the babel plugin strips console", () => {
     const withPlugin = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
       "babel.config.js": `module.exports = { env: { production: { plugins: ["transform-remove-console"] } } }`,
       "src/api.ts": `console.log("request", body)`,
     }));
     expect(statusOf(withPlugin, "rn_release_logging")).toBe("PASS");
 
     const without = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
       "babel.config.js": `module.exports = { presets: ["module:metro-react-native-babel-preset"] }`,
       "src/api.ts": `console.log("request", body)`,
     }));
@@ -124,7 +124,7 @@ describe("React Native — accessibility is a ratio, not a presence test", () =>
     // accessible control. The same mistake is available here.
     const many = Array.from({ length: 20 }, () => `<TouchableOpacity onPress={x} />`).join("\n");
     const checks = evaluateReactNativeChecks(snapshot({
-      "package.json": JSON.stringify({ dependencies: { "react-native": "0.86.0" } }),
+      "package.json": JSON.stringify({ dependencies: { "react-native": "0.88.0" } }),
       "src/Screen.tsx": `${many}\n<Pressable accessibilityLabel="Close" />`,
     }));
     expect(statusOf(checks, "rn_accessibility_labels")).toBe("WARN");

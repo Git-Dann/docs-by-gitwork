@@ -560,19 +560,27 @@ function leftoverChecks(ctx: CleanContext): PulseScanCheckInput[] {
   });
 
   // Committed build output or dependencies.
-  const artifacts = ctx.paths.filter((p) =>
-    isCommittedArtifact(p),
-  );
+  // `go mod vendor` is a supported way to ship a Go service, and Go checks it against go.sum.
+  const goVendor = ctx.paths.filter((p) => /(^|\/)vendor\/modules\.txt$/.test(p)).map((p) => p.slice(0, -"modules.txt".length));
+  const artifacts = ctx.paths.filter((p) => isCommittedArtifact(p) && !goVendor.some((dir) => p.startsWith(dir)));
+  // `vendor/` is a package manager's folder only where one installs into it (Composer, or
+  // Bundler's vendor/bundle). Anywhere else it is a copy somebody chose to keep.
+  const managedVendor = ctx.paths.some((p) =>
+    /(^|\/)vendor\/(?:autoload\.php|composer\/|bundle\/)/.test(p));
+  const copiedIn = !managedVendor && artifacts.length > 0 && artifacts.every((p) => /(^|\/)vendor\//i.test(p));
   if (artifacts.length > 0) {
     const dirs = [...new Set(artifacts.map((p) => p.split("/").find((s) => /^(node_modules|vendor|\.next|dist|build|coverage|__pycache__|\.venv)$/i.test(s)) ?? p.split("/")[0]))];
     checks.push({
       category: CATEGORIES.CODE_QUALITY,
       checkKey: "clean_committed_artifacts",
       label: "Build output and dependencies are not committed",
-      status: dirs.some((d) => /node_modules|vendor|\.venv/i.test(d)) ? "FAIL" : "WARN",
+      status: copiedIn ? "WARN" : dirs.some((d) => /node_modules|vendor|\.venv/i.test(d)) ? "FAIL" : "WARN",
       confidence: "HIGH",
-      detail:
-        `${artifacts.length.toLocaleString()} committed file(s) live under ${dirs.join(", ")}. Committed dependencies ` +
+      detail: copiedIn
+        ? `${artifacts.length.toLocaleString("en-GB")} committed file(s) live under vendor, and no package manager here ` +
+          `installs into it, so this looks like other people's code copied in on purpose. Nothing will tell you when the ` +
+          `original gets a security fix. Record where each copy came from and its version, and check for updates.`
+        : `${artifacts.length.toLocaleString("en-GB")} committed file(s) live under ${dirs.join(", ")}. Committed dependencies ` +
         `or build output make every diff unreadable, inflate clone times, and — the part that actually bites — mean ` +
         `the repository's dependency tree is whatever was on one person's machine on one day, rather than what the ` +
         `lockfile resolves. Add these to .gitignore and remove them with \`git rm -r --cached\`.`,

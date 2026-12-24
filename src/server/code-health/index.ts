@@ -8,9 +8,18 @@ import { auditDependencies } from "./dependencies";
 import { historySecretsCheck, scanDeletedSecrets, type HistorySecretsResult } from "./history-secrets";
 import { auditLicences, licenceCheck, type LicenceAudit } from "./licences";
 import type { LockedPackage } from "./dependencies";
+import { everyFileChecks, readEveryFile, type EveryFile } from "./every-file";
+import { deprecatedCheck } from "./library-upkeep";
+import { packageUsage } from "./package-imports";
+import { manifestsIn, projectLibraryChecks, setupFiles } from "./project-libraries";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { CodeHealthReport } from "@/types/code-health";
+import type { ProductMap } from "@/types/pulse-map";
+import { productMapFromFiles, readCheckout } from "@/server/pulse-map/from-checkout";
+import { routeProtectionUnavailable } from "@/server/pulse-checks/route-protection";
+import type { RouteGuards } from "@/server/pulse-map/route-guards";
+import { sourceChecks } from "./source-checks";
 
 export type { CodeHealthReport } from "@/types/code-health";
 export { SUPERSEDED_BY_CODE_HEALTH, answeredByCodeHealth } from "./checks";
@@ -18,6 +27,12 @@ export { SUPERSEDED_BY_CODE_HEALTH, answeredByCodeHealth } from "./checks";
 export interface CodeHealthResult {
   report: CodeHealthReport | null;
   checks: PulseScanCheckInput[];
+  /** Sampled checks a read of every file answered, beyond those the report settles. */
+  answered?: string[];
+  /** Every credential that read found, by file and kind, never the value. Null when it did not finish. */
+  exposedSecrets?: { file: string; type: string }[] | null;
+  /** What the product is made of, read from the same checkout. Null when there was none. */
+  productMap: ProductMap | null;
   /** Why the full measure did not run, when it did not. */
   unavailable: string | null;
 }
@@ -40,13 +55,38 @@ export async function runCodeHealth(repoInput: string, opts: { history?: boolean
     const since = new Date(Date.now() - HISTORY_MONTHS * 30.44 * 86_400_000).toISOString().slice(0, 10);
     let historySecrets: PulseScanCheckInput | null = null;
     let licences: LicenceAudit | null = null;
+    let productMap: ProductMap | null = null;
+    let every: EveryFile | null = null;
+    const libraryChecks: PulseScanCheckInput[] = [];
+    const fromSource: PulseScanCheckInput[] = [];
     const report = await withCheckout(slug, { sizeKb: meta?.size ?? null, historySince: withHistory ? since : null }, async (c) => {
+      const read = await readCheckout(c.dir, c.files);
+      let guards: RouteGuards | null = null;
+      try {
+        productMap = productMapFromFiles(parsed, c.files, read, (found) => { guards = found; });
+      } catch (e) {
+        console.warn(`[code-health] ${slug}: product map unavailable: ${(e as Error).message.slice(0, 200)}`);
+      }
+      fromSource.push(...(await sourceChecks(c.dir, c.files, read, guards).catch((e) => {
+        console.warn(`[code-health] ${slug}: source checks unavailable: ${(e as Error).message.slice(0, 200)}`);
+        return [];
+      })));
       const { report: measuredReport, measured } = await analyseCheckout({ repo: slug, branch, commit: c.commit, dir: c.dir, files: c.files });
+      const everyFile = await readEveryFile({ dir: c.dir, files: c.files }).catch((e) => {
+        console.warn(`[code-health] ${slug}: full read unavailable: ${(e as Error).message.slice(0, 200)}`);
+        return null;
+      });
+      every = everyFile;
+      const texts = await setupFiles(c.dir, c.files);
+      const manifests = manifestsIn(texts);
+      const importsPackage = everyFile
+        ? packageUsage(everyFile.imports, everyFile.config, manifests, everyFile.complete)
+        : () => null;
       // The lockfile audit and the history are independent reads of the same checkout: they
       // run side by side, and neither failing can take the measure (or the other) with it.
       let lockedPackages: LockedPackage[] = [];
       const [dependencies, history, deletedSecrets] = await Promise.all([
-        auditDependencies({ dir: c.dir, files: c.files, onPackages: (p) => { lockedPackages = p; } }),
+        auditDependencies({ dir: c.dir, files: c.files, onPackages: (p) => { lockedPackages = p; }, importsPackage }),
         withHistory
           ? c
               .git(logArgs(since))
@@ -65,6 +105,10 @@ export async function runCodeHealth(repoInput: string, opts: { history?: boolean
       ]);
       // Licences of the libraries the project declares, against its own licence.
       licences = await auditLicences(lockedPackages, await projectLicence(c.dir, c.files)).catch(() => null);
+      libraryChecks.push(...(await projectLibraryChecks({ dir: c.dir, files: c.files, texts, manifests, every: everyFile, locked: lockedPackages }).catch((e) => {
+        console.warn(`[code-health] ${slug}: library checks unavailable: ${(e as Error).message.slice(0, 200)}`);
+        return [];
+      })));
       if (withHistory) {
         historySecrets = historySecretsCheck(
           deletedSecrets,
@@ -79,8 +123,17 @@ export async function runCodeHealth(repoInput: string, opts: { history?: boolean
     const checks = [...codeHealthChecks(report), ...structureChecks(report), ...dependencyChecks(report)];
     if (historySecrets) checks.push(historySecrets);
     // Only when the library audit found lockfiles: no pinned libraries, nothing to review.
-    if (report.dependencies?.status === "checked") checks.push(licenceCheck(licences));
-    return { report, checks, unavailable: null };
+    if (report.dependencies?.status === "checked") checks.push(licenceCheck(licences), deprecatedCheck(licences));
+    checks.push(...libraryChecks, ...fromSource);
+    // Set inside the callback, which the type checker can't follow.
+    const read = every as EveryFile | null;
+    const settled = read ? everyFileChecks(read) : { checks: [], answered: [] };
+    checks.push(...settled.checks);
+    return {
+      report, checks, productMap, unavailable: null,
+      answered: settled.answered,
+      exposedSecrets: read && settled.answered.includes("repo_secret_keys") ? read.secrets.map((s) => ({ file: s.path, type: s.kind })) : null,
+    };
   } catch (error) {
     if (error instanceof CloneError) {
       const why =
@@ -117,5 +170,5 @@ async function projectLicence(dir: string, files: string[]): Promise<{ licenceTe
 }
 
 function unavailable(reason: string): CodeHealthResult {
-  return { report: null, checks: [codeHealthUnavailable(reason)], unavailable: reason };
+  return { report: null, checks: [codeHealthUnavailable(reason), routeProtectionUnavailable(reason)], productMap: null, unavailable: reason };
 }

@@ -20,6 +20,7 @@
 
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
+import { playTargetFloor, PLAY_TARGET_SDK_FLOOR } from "./android-app";
 import { isVendoredPath, stripCStyleComments, type RepoSnapshot } from "./native-mobile";
 
 const SOUND_ABSENCE_COVERAGE = 0.3;
@@ -27,14 +28,37 @@ const INCONCLUSIVE_NOTE =
   " (Based on a partial source sample, so this result is inconclusive and is not counted toward the score.)";
 
 /**
- * Google Play's minimum target API for app updates. 35 since 31 Aug 2025; an upload
- * below the floor is rejected outright, so this is a shipping gate, not advice.
+ * Flutter 3 stable releases, newest first. Minor numbers skip (3.32, 3.35, 3.38…), so "how far
+ * behind" is counted in releases, never by subtracting minors.
+ * https://docs.flutter.dev/release/release-notes (read 23 Dec 2026)
  */
-const PLAY_TARGET_SDK_FLOOR = 35;
-/** Flutter minor versions behind current before the pin is called stale. */
-const FLUTTER_STALE_MINOR = 6;
-/** Roughly-current Flutter minor at time of writing; only used for a distance heuristic. */
-const FLUTTER_CURRENT_MINOR = 32;
+export const FLUTTER_STABLE_MINORS = [50, 47, 44, 41, 38, 35, 32, 29, 27, 24, 22, 19, 16, 13, 10, 7, 3, 0];
+/** Stable releases behind before a pin is called stale. */
+const FLUTTER_STALE_RELEASES = 3;
+
+/**
+ * What `flutter.targetSdkVersion` resolves to in a given Flutter 3 minor, from the Flutter
+ * Gradle plugin at each release tag (packages/flutter_tools/gradle in github.com/flutter/flutter):
+ * 34 in 3.24, 35 from 3.27, 36 from 3.35.
+ */
+function flutterDefaultTargetSdk(minor: number): number {
+  return minor >= 35 ? 36 : minor >= 27 ? 35 : 34;
+}
+
+interface FlutterVersion {
+  major: number;
+  minor: number;
+  /** An exact pin (FVM), or only the oldest version the pubspec allows. */
+  exact: boolean;
+}
+
+function flutterVersion(ctx: Pick<FlutterContext, "fvm" | "pubspec">): FlutterVersion | null {
+  const pin = /"(?:flutterSdkVersion|flutter)"\s*:\s*"(\d+)\.(\d+)/.exec(ctx.fvm) ?? /^\s*(\d+)\.(\d+)\.\d+\s*$/m.exec(ctx.fvm);
+  if (pin) return { major: Number(pin[1]), minor: Number(pin[2]), exact: true };
+  const environment = /^environment:[ \t]*\n((?:[ \t]+[^\n]*\n?|[ \t]*\n)+)/m.exec(ctx.pubspec)?.[1] ?? "";
+  const lower = /^[ \t]+flutter:[ \t]*["']?(>=|\^)?[ \t]*(\d+)\.(\d+)/m.exec(environment);
+  return lower ? { major: Number(lower[2]), minor: Number(lower[3]), exact: lower[1] === undefined } : null;
+}
 
 interface FlutterContext {
   snapshot: RepoSnapshot;
@@ -180,21 +204,22 @@ function environmentChecks(ctx: FlutterContext): PulseScanCheckInput[] {
   });
 
   // Logging that is not compile-excluded from release.
+  // `print` and `debugPrint` both write to the device log in a release build. `log()` from
+  // dart:developer does not: a release runtime returns from it without writing anything
+  // (Developer_log in the Dart SDK's runtime/lib/developer.cc), and a bare `log(` is as often the
+  // one from dart:math.
   const logCalls = countMatches(ctx.dart, /(?:^|[^\w.])(?:print|debugPrint)\s*\(/);
-  const devLogCalls = countMatches(ctx.dart, /(?:^|[^\w.])log\s*\(/);
   const debugGuards = countMatches(ctx.dart, /kDebugMode|kReleaseMode|kProfileMode/);
-  const unguarded = logCalls + devLogCalls > 10 && debugGuards === 0;
+  const unguarded = logCalls > 10 && debugGuards === 0;
   checks.push(
     absence(ctx, {
       category: C,
       checkKey: "flutter_release_logging",
       label: "Logging excluded from release builds",
-      status: unguarded ? "FAIL" : devLogCalls > 0 && debugGuards > 0 ? "WARN" : "PASS",
+      status: unguarded ? "FAIL" : "PASS",
       detail: unguarded
-        ? `${logCalls + devLogCalls} logging call sites and no kDebugMode/kReleaseMode guard anywhere. \`print\` is stripped in release by the Dart compiler only when tree-shaken away — \`dart:developer\`'s \`log()\` is not, and neither writes nothing on a real device. Wrap diagnostics in \`if (kDebugMode)\`.`
-        : devLogCalls > 0 && debugGuards > 0
-          ? `${debugGuards} build-mode guard${debugGuards !== 1 ? "s" : ""} present, but ${devLogCalls} \`dart:developer\` \`log()\` call${devLogCalls !== 1 ? "s are" : " is"} also used. Unlike \`print\`, \`log()\` is NOT removed in release — check none of them carry auth state or user data.`
-          : "Logging is either absent or gated on a build-mode flag.",
+        ? `${logCalls} \`print\`/\`debugPrint\` call sites and no kDebugMode/kReleaseMode guard anywhere. Neither is removed from a release build, so whatever they print is written to the device log. Wrap diagnostics in \`if (kDebugMode)\`, or use \`log()\` from \`dart:developer\`, which does nothing in release.`
+        : "Few or no `print` calls, or they sit behind a build-mode flag.",
     }),
   );
 
@@ -285,9 +310,21 @@ function releaseChecks(ctx: FlutterContext): PulseScanCheckInput[] {
   const hasGradle = ctx.buildGradle.length > 0;
 
   // Play's target-API floor is a hard upload gate.
-  const targetMatch = /targetSdk(?:Version)?\s*[= ]\s*(\d+)/.exec(ctx.buildGradle);
-  const target = targetMatch ? Number(targetMatch[1]) : null;
-  const inheritsFromFlutter = /targetSdk(?:Version)?\s+flutter\.targetSdkVersion/.test(ctx.buildGradle);
+  // Read from the app module when it was fetched: a plugin's own build.gradle does not set
+  // what the store sees.
+  const appGradle = [...ctx.snapshot.files].filter(([p]) => /(^|\/)android\/app\/build\.gradle(\.kts)?$/i.test(p)).map(([, t]) => t).join("\n");
+  const gradle = stripCStyleComments(appGradle || ctx.buildGradle);
+  const { floor, device } = playTargetFloor(ctx.androidManifest);
+  const targetMatch = /targetSdk(?:Version)?\s*[= (]\s*(\d+)/.exec(gradle);
+  const inheritsFromFlutter = /targetSdk(?:Version)?\s*[= (]\s*flutter\.targetSdkVersion/.test(gradle);
+  const version = flutterVersion(ctx);
+  const versionName = version ? `${version.major}.${version.minor}` : "";
+  const inherited = version && version.major === 3 ? flutterDefaultTargetSdk(version.minor) : version && version.major > 3 ? null : version ? 33 : null;
+  // `flutter: ">=3.24.0"` is the oldest version allowed, not the one the release was built with:
+  // enough to pass on, not enough to fail on.
+  const inheritedKnown = inherited !== null && (version!.exact || inherited >= floor);
+  const target = targetMatch ? Number(targetMatch[1]) : inheritsFromFlutter && inheritedKnown ? inherited : null;
+  const source = targetMatch ? "" : ` (the default of Flutter ${versionName}${version?.exact ? "" : " and later"})`;
   checks.push({
     category: C,
     checkKey: "flutter_target_sdk",
@@ -295,34 +332,38 @@ function releaseChecks(ctx: FlutterContext): PulseScanCheckInput[] {
     status: !hasGradle
       ? "SKIPPED"
       : target === null
-        ? inheritsFromFlutter ? "WARN" : "SKIPPED"
-        : target >= PLAY_TARGET_SDK_FLOOR ? "PASS" : "FAIL",
+        ? inheritsFromFlutter ? "INCONCLUSIVE" : "SKIPPED"
+        : target >= floor ? "PASS" : "FAIL",
     detail: !hasGradle
       ? "No build.gradle could be read."
       : target === null
         ? inheritsFromFlutter
-          ? `targetSdk is inherited from the pinned Flutter SDK (\`flutter.targetSdkVersion\`) rather than declared, so it cannot be read from source. Google Play requires targetSdk ${PLAY_TARGET_SDK_FLOOR}+ for updates and rejects anything lower — verify the resolved value with a real build, because an old Flutter pin silently puts you under the floor.`
+          ? `targetSdk comes from the Flutter version used to build (\`flutter.targetSdkVersion\`), and the code does not say which version that is. Google Play requires ${PLAY_TARGET_SDK_FLOOR} for updates, which is the default from Flutter 3.35. Check the version your release build uses.`
           : "No targetSdk declaration found."
-        : target >= PLAY_TARGET_SDK_FLOOR
-          ? `targetSdk ${target} meets Google Play's current floor of ${PLAY_TARGET_SDK_FLOOR}.`
-          : `targetSdk ${target} is below Google Play's floor of ${PLAY_TARGET_SDK_FLOOR}. Play REJECTS app updates below the floor, so no release can be shipped until this rises — which for a Flutter app usually means upgrading the Flutter SDK first.`,
+        : target >= floor
+          ? `targetSdk ${target}${source} meets Google Play's current floor of ${floor}${device ? ` for ${device}` : ""}.`
+          : `targetSdk ${target}${source} is below Google Play's floor of ${floor}${device ? ` for ${device}` : ""}. Play REJECTS app updates below the floor, so no release can be shipped until this rises — which for a Flutter app usually means upgrading the Flutter SDK first.`,
   });
 
   // Flutter SDK currency, from an FVM pin or the environment constraint.
-  const pinned = /"flutterSdkVersion"\s*:\s*"(\d+)\.(\d+)/.exec(ctx.fvm) ?? /^\s*(\d+)\.(\d+)\.\d+\s*$/m.exec(ctx.fvm);
-  const minor = pinned ? Number(pinned[2]) : null;
-  const behind = minor === null ? null : FLUTTER_CURRENT_MINOR - minor;
+  const pinned = version?.exact ? version : null;
+  const behind = pinned === null || pinned.major > 3
+    ? null
+    : pinned.major < 3
+      ? FLUTTER_STABLE_MINORS.length
+      : FLUTTER_STABLE_MINORS.filter((m) => m > pinned.minor).length;
+  const stale = behind !== null && behind >= FLUTTER_STALE_RELEASES;
   checks.push({
     category: C,
     checkKey: "flutter_sdk_currency",
     label: "Flutter SDK pin is current",
-    status: minor === null ? "SKIPPED" : behind !== null && behind >= FLUTTER_STALE_MINOR ? "WARN" : "PASS",
+    status: pinned === null ? "SKIPPED" : stale ? "WARN" : "PASS",
     detail:
-      minor === null
+      pinned === null
         ? "No pinned Flutter SDK version found (no FVM config)."
-        : behind !== null && behind >= FLUTTER_STALE_MINOR
-          ? `Flutter is pinned to 3.${minor}.x, roughly ${behind} minor releases behind. An old pin caps the Android targetSdk the toolchain will produce, which is how a project ends up unable to upload to Play, and leaves engine-level security fixes unapplied.`
-          : `Flutter pinned to 3.${minor}.x — reasonably current.`,
+        : stale
+          ? `Flutter is pinned to ${versionName}.x, ${behind} stable releases behind. An old pin caps the Android targetSdk the toolchain will produce, which is how a project ends up unable to upload to Play, and leaves engine-level security fixes unapplied.`
+          : `Flutter is pinned to ${versionName}.x, which is ${behind ? `${behind} stable release${behind === 1 ? "" : "s"} behind the newest` : "current"}.`,
   });
 
   // R8 / resource shrinking on release.
@@ -405,7 +446,7 @@ function performanceChecks(ctx: FlutterContext): PulseScanCheckInput[] {
         : usesHls
           ? "HLS playback detected — the player can adapt bitrate to available bandwidth."
           : usesProgressive
-            ? "Video is played from progressive .mp4 URLs with no HLS manifest. A progressive file has ONE fixed bitrate, so on a weak or metered connection the player cannot step down — it just buffers. For a video-led app this is usually the single largest cause of \"slow on low data\"."
+            ? "Video is played from progressive .mp4 URLs with no HLS manifest. A progressive file has ONE fixed bitrate, so on a weak or metered connection the player cannot step down — it just buffers. In a video-led app, that is what people on slow connections notice."
             : "Video playback detected but no media URLs found in the sampled source — confirm whether delivery is HLS.",
     }),
   );

@@ -136,6 +136,7 @@ export function describeRelevance(relevance: NonNullable<NonNullable<PulseScanRe
       .map(([feature]) => FEATURE_LABEL[feature] ?? feature);
     parts.push(`${r.feature_absent} are about ${features.join(", ")}, which Pulse did not detect`);
   }
+  if (r.sign_in_page) parts.push(`${r.sign_in_page} are about a public site, and this address opens on a sign-in page (scan the public site for those)`);
   if (r.needs_evidence) parts.push(`${r.needs_evidence} catalogue controls need evidence Pulse cannot collect from outside`);
   if (r.not_applicable) parts.push(`${r.not_applicable} reported themselves not applicable`);
   if (r.withheld) parts.push(`${r.withheld} are withheld — Pulse cannot verify them from what it scanned, or they are being rebuilt after an audit found they could give a wrong answer`);
@@ -167,13 +168,13 @@ export function effectiveTechStack(scan: PulseScanRecord): { stack: string[]; in
   return { stack: [...new Set(out)], inferred: true };
 }
 
-export type Tab = "overview" | "checks" | "gaps" | "opportunities" | "roadmap" | "readiness" | "stack" | "discovery" | "competitors" | "compliance" | "technical";
+export type Tab = "overview" | "checks" | "gaps" | "opportunities" | "roadmap" | "readiness" | "stack" | "discovery" | "competitors" | "compliance" | "technical" | "pages" | "handover";
 
 /**
- * Four tabs on the page; the older, finer ids still exist so deep links and
+ * Six tabs at most; the older, finer ids still exist so deep links and
  * `setActiveTab("gaps")` from a card keep working. Each maps to the tab it lives in.
  */
-export type PrimaryTab = "summary" | "checks" | "plan" | "technical";
+export type PrimaryTab = "summary" | "checks" | "pages" | "handover" | "plan" | "technical";
 
 export const PRIMARY_OF: Record<Tab, PrimaryTab> = {
   overview: "summary",
@@ -185,6 +186,8 @@ export const PRIMARY_OF: Record<Tab, PrimaryTab> = {
   opportunities: "plan",
   roadmap: "plan",
   stack: "plan",
+  pages: "pages",
+  handover: "handover",
   technical: "technical",
   competitors: "technical",
   discovery: "technical",

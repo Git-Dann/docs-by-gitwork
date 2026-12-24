@@ -1,48 +1,43 @@
 "use client";
 
-import { isDerivedRestatement } from "@/server/pulse-checks/standards-derived";
 import { cn } from "@/lib/format";
 import { AI_MATURITY_LABELS } from "@/types/pulse";
 import { CodeHealthPanel } from "@/components/pulse/code-health-panel";
 import { ScanDiffBody, ScoreChange } from "@/components/pulse/pulse-scan-diff";
 import Link from "next/link";
+import { codeFacts } from "@/lib/pulse-code-facts";
 import { encodeTargetKey, targetKey } from "@/lib/pulse-projects";
+import { PULSE_PLATFORM_LABEL } from "@/lib/pulse-store-url";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { ScoreExplainer } from "./score-explainer";
 import { PillarStrip } from "./scan-helpers";
-import { VitalMetric, VitalScore } from "./vitals";
+import { CookiesCard } from "./cookies-card";
+import { SpeedCard } from "./speed-card";
 import { DiscoveryTab } from "./discovery-tab";
+import { ScanJourneys } from "@/components/pulse/journeys/scan-journeys";
+import { renderTopFindings } from "./top-findings";
 import type { ScanView } from "./use-scan-view";
+
+/** 1st, 2nd, 3rd, 4th; 11th to 13th are the exceptions. */
+function ordinalSuffix(n: number): string {
+  const teens = n % 100 >= 11 && n % 100 <= 13;
+  return teens ? "th" : { 1: "st", 2: "nd", 3: "rd" }[n % 10] ?? "th";
+}
 
 export function renderSummaryAnnotations(v: ScanView) {
   const { grades, inSummary, llm, scan, scanDiff, scoreHistory } = v;
   return (
     <>
-      {/* Detail annotation row — trust-bucket confidence breakdown, letter grades, AI maturity,
-          and the score-history trend. Secondary/detail context under the cover's primary
-          pass/warn/fail strip, rather than a second competing stat block. */}
+      {/* Letter grades, AI maturity, the score's trend and why it is what it is. No counts: the
+          header has them, and a second set counted a different way read as a contradiction. */}
       {inSummary && (() => {
-        // Counted over the same checks the Findings tab lists: a derived standards row restates a
-        // check already counted, and counting both put "192 confirmed issues" beside 101 findings.
-        const b = (name: string) => scan.checks.filter((c) => c.trustBucket === name && !isDerivedRestatement(c.checkKey)).length;
-        const confirmed = b("CONFIRMED"), likely = b("LIKELY"), inconclusive = b("INCONCLUSIVE"), working = b("VERIFIED_WORKING");
-        const hasTrust = confirmed + likely + inconclusive + working > 0;
         const hasGrades = grades.length > 0;
         const hasTrend = scoreHistory.length >= 2;
         const hasMaturity = llm?.aiMaturityScore != null;
-        if (!hasTrust && !hasGrades && !hasTrend && !hasMaturity && !scan.scoreBreakdown) return null;
+        if (!hasGrades && !hasTrend && !hasMaturity && !scan.scoreBreakdown) return null;
         return (
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
-            {hasTrust && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
-                <span className="widget-data-label">Confidence</span>
-                {working > 0 && <span className="text-[var(--success-text)]">{working} verified working</span>}
-                {confirmed > 0 && <span className="text-[var(--danger-500)]">{confirmed} confirmed {confirmed !== 1 ? "problems" : "problem"}</span>}
-                {likely > 0 && <span className="text-[var(--warning-text)]">{likely} likely</span>}
-                {inconclusive > 0 && <span className="text-[var(--text-3)]">{inconclusive} inconclusive</span>}
-              </div>
-            )}
             {hasGrades && (
               <div className="flex flex-wrap items-center gap-2">
                 {grades.map((g) => {
@@ -110,14 +105,34 @@ export function renderSummaryAnnotations(v: ScanView) {
 }
 
 export function renderOverviewDashboard(v: ScanView) {
-  const { activeTab, benchmark, benchmarking, codeDeployBoth, complianceMissing, discoveryExpanded, handleBenchmarkSuggestions, inSummary, inTechnical, llm, pricingTier, scan, scanDiff, scorecard, sectionNo, setActiveTab, setDiscoveryExpanded, setPricingTier, showCodeIntel, showDeployIntel, showTechStack, showWebVitals, techStackInfo, techVitalsBoth } = v;
+  const { activeTab, benchmark, benchmarking, codeDeployBoth, complianceMissing, discoveryExpanded, handleBenchmarkSuggestions, inSummary, inTechnical, llm, pricingTier, scan, scanDiff, scorecard, sectionNo, setActiveTab, setDiscoveryExpanded, setPricingTier, showCodeIntel, showDeployIntel, showTechStack, showWebVitals, techStackInfo } = v;
+  const benchmarkType = benchmark && benchmark.projectType !== "all" ? PULSE_PLATFORM_LABEL[benchmark.projectType] ?? benchmark.projectType : "";
+  const facts = scan.codeInsights ? codeFacts(scan.checks, scan.codeInsights) : null;
   return (
     <>
       {/* ═══ OVERVIEW TAB — BENTO DASHBOARD ═══════════════════════════════ */}
       {(inSummary || inTechnical || activeTab === "readiness") && (
         <div className="space-y-4">
 
-          {/* Directly under the headline score, because that is where the reader
+          {/* The AI's own summary of the product, when there is one. Always labelled as AI. */}
+          {inSummary && llm?.executiveSummary && (
+            <div className="widget-card">
+              <div className="widget-header">
+                <span className="widget-header-label">{`${sectionNo()} // IN SHORT`}</span>
+                <span className="widget-header-right">Written by AI</span>
+              </div>
+              <div className="widget-body space-y-2.5">
+                <p className="max-w-[46rem] text-sm leading-6 text-[var(--text-2)]">{llm.executiveSummary}</p>
+                {llm.proposalHook && <p className="max-w-[46rem] text-sm font-medium leading-6 text-[var(--text-1)]">{llm.proposalHook}</p>}
+              </div>
+            </div>
+          )}
+
+          {inSummary && renderTopFindings(v, sectionNo())}
+
+          {inSummary && <ScanJourneys scanId={scan.id} projectSlug={encodeTargetKey(targetKey(scan))} />}
+
+          {/* Under the findings, because that is where the reader
               asks "which part of this is the problem?" — the question the whole
               rollup exists to answer. On the Checks tab it would sit above the
               wall it is meant to save you reading. */}
@@ -134,9 +149,9 @@ export function renderOverviewDashboard(v: ScanView) {
               className="widget-card w-full text-left transition hover:border-[var(--brand-400)]"
             >
               <div className="widget-header">
-                <span className="widget-header-label">COMPLIANCE BY MARKET</span>
+                <span className="widget-header-label">{`${sectionNo()} // COMPLIANCE BY MARKET`}</span>
                 <span className={cn("widget-header-right", complianceMissing > 0 ? "text-amber-600" : "text-emerald-600")}>
-                  {complianceMissing > 0 ? `${complianceMissing} missing` : "all clear"} · details →
+                  {complianceMissing > 0 ? `${complianceMissing} missing` : "all clear"}<span className="hidden sm:inline"> · details</span> →
                 </span>
               </div>
               <div className="widget-body">
@@ -184,9 +199,9 @@ export function renderOverviewDashboard(v: ScanView) {
               shows pass/warn/fail counts + score, the readiness banner shows the
               failing-check gate, and the Checks tab holds the full per-category detail. */}
 
-          {/* Row: Tech Stack · Web Vitals */}
+          {/* Tech stack, then speed */}
           {inTechnical && (showTechStack || showWebVitals) && (
-          <div className={cn("grid grid-cols-1 gap-3", techVitalsBoth && "sm:grid-cols-2")}>
+          <div className="grid grid-cols-1 gap-3">
 
             {/* 06 // TECH STACK */}
             {showTechStack && (
@@ -226,43 +241,11 @@ export function renderOverviewDashboard(v: ScanView) {
             </div>
             )}
 
-            {/* 07 // WEB VITALS */}
-            {showWebVitals && (
-            <div className="widget-card">
-              <div className="widget-header">
-                <span className="widget-header-label">{`${sectionNo()} // WEB VITALS`}</span>
-                {scan.browserInsights && <span className="widget-header-right">Lighthouse · mobile</span>}
-              </div>
-              <div className="widget-body-compact">
-                {scan.browserInsights ? (
-                  <div className="space-y-3">
-                    <div className="grid grid-cols-4 gap-2">
-                      <VitalScore label="Perf"  score={scan.browserInsights.performanceScore} />
-                      <VitalScore label="A11y"  score={scan.browserInsights.accessibilityScore} />
-                      <VitalScore label="SEO"   score={scan.browserInsights.seoScore} />
-                      <VitalScore label="BP"    score={scan.browserInsights.bestPracticesScore} />
-                    </div>
-                    {(scan.browserInsights.lcp !== null || scan.browserInsights.fcp !== null) && (
-                      <div className="grid gap-1.5 sm:grid-cols-2">
-                        {scan.browserInsights.lcp !== null && <VitalMetric label="LCP" value={scan.browserInsights.lcp >= 1000 ? `${(scan.browserInsights.lcp / 1000).toFixed(1)} s` : `${scan.browserInsights.lcp} ms`} status={scan.browserInsights.lcp <= 2500 ? "PASS" : scan.browserInsights.lcp <= 4000 ? "WARN" : "FAIL"} />}
-                        {scan.browserInsights.fcp !== null && <VitalMetric label="FCP" value={scan.browserInsights.fcp >= 1000 ? `${(scan.browserInsights.fcp / 1000).toFixed(1)} s` : `${scan.browserInsights.fcp} ms`} status={scan.browserInsights.fcp <= 1800 ? "PASS" : scan.browserInsights.fcp <= 3000 ? "WARN" : "FAIL"} />}
-                        {scan.browserInsights.tbt !== null && <VitalMetric label="TBT" value={scan.browserInsights.tbt >= 1000 ? `${(scan.browserInsights.tbt / 1000).toFixed(1)} s` : `${scan.browserInsights.tbt} ms`} status={scan.browserInsights.tbt <= 200 ? "PASS" : scan.browserInsights.tbt <= 600 ? "WARN" : "FAIL"} />}
-                        {scan.browserInsights.cls !== null && <VitalMetric label="CLS" value={scan.browserInsights.cls.toFixed(3)} status={scan.browserInsights.cls <= 0.1 ? "PASS" : scan.browserInsights.cls <= 0.25 ? "WARN" : "FAIL"} />}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <p className="py-1 text-sm text-[var(--text-3)]">
-                    {scan.inputType === "URL"
-                      ? "Run the Browser & Performance agent (above) to capture Lighthouse scores + Core Web Vitals."
-                      : "Web vitals need a live URL — they're not available for this scan type."}
-                  </p>
-                )}
-              </div>
-            </div>
-            )}
+            {showWebVitals && <SpeedCard scan={scan} num={sectionNo()} previousScanId={scanDiff?.previousScanId ?? null} />}
           </div>
           )}
+
+          {inTechnical && scan.cookies && <CookiesCard inventory={scan.cookies} num={sectionNo()} />}
 
           {/* Row: Code Intelligence · Deploy Intelligence */}
           {inTechnical && (showCodeIntel || showDeployIntel) && (
@@ -273,27 +256,20 @@ export function renderOverviewDashboard(v: ScanView) {
               <div className="widget-card">
                 <div className="widget-header">
                   <span className="widget-header-label">{`${sectionNo()} // CODE INTELLIGENCE`}</span>
-                  {scan.codeInsights && <span className="widget-header-right">GitHub GraphQL</span>}
+                  {scan.codeInsights && <span className="widget-header-right">From GitHub</span>}
                 </div>
                 <div className="widget-body-compact">
-                  {scan.codeInsights ? (
+                  {scan.codeInsights && facts ? (
                     <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-[6px] bg-[var(--surface-1)] p-2.5">
-                        <p className="widget-data-label mb-1">Vulnerabilities</p>
-                        {scan.codeInsights.vulnerabilities.length === 0 ? (
-                          <p className="text-sm font-semibold text-emerald-600">None</p>
-                        ) : (
-                          <p className="text-sm font-semibold text-red-600">
-                            {scan.codeInsights.vulnerabilities.filter((v) => v.severity === "CRITICAL").length}C · {scan.codeInsights.vulnerabilities.filter((v) => v.severity === "HIGH").length}H
-                          </p>
-                        )}
-                      </div>
-                      <div className="rounded-[6px] bg-[var(--surface-1)] p-2.5">
-                        <p className="widget-data-label mb-1">Branch protection</p>
-                        <p className={cn("text-sm font-semibold", scan.codeInsights.branchProtected ? "text-emerald-600" : "text-red-600")}>
-                          {scan.codeInsights.branchProtected ? (scan.codeInsights.requiresReviews ? "Protected + reviews" : "Protected") : "None"}
-                        </p>
-                      </div>
+                      {([["Vulnerabilities", facts.vulnerabilities], ["Branch protection", facts.branchProtection], ["Exposed secrets", facts.secrets]] as const).map(([label, fact]) => (
+                        <div key={label} className="rounded-[6px] bg-[var(--surface-1)] p-2.5">
+                          <p className="widget-data-label mb-1">{label}</p>
+                          <p className={cn(
+                            "text-sm font-semibold",
+                            fact.tone === "good" ? "text-[var(--success-text)]" : fact.tone === "bad" ? "text-[var(--danger-500)]" : "text-[var(--text-3)]",
+                          )}>{fact.text}</p>
+                        </div>
+                      ))}
                       {scan.codeInsights.commitVelocity !== null && (
                         <div className="rounded-[6px] bg-[var(--surface-1)] p-2.5">
                           <p className="widget-data-label mb-1">Velocity</p>
@@ -310,21 +286,6 @@ export function renderOverviewDashboard(v: ScanView) {
                           </p>
                         </div>
                       )}
-                      {(() => {
-                        const secrets = scan.codeInsights.exposedSecrets ?? [];
-                        return (
-                          <div className="rounded-[6px] bg-[var(--surface-1)] p-2.5">
-                            <p className="widget-data-label mb-1">Exposed secrets</p>
-                            {secrets.length === 0 ? (
-                              <p className="text-sm font-semibold text-emerald-600">None</p>
-                            ) : (
-                              <p className="text-sm font-semibold text-red-600" title={secrets.map((s) => `${s.type} in ${s.file}`).join("\n")}>
-                                {secrets.length} found
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })()}
                       {scan.codeInsights.uniqueContributors !== null && (
                         <div className="rounded-[6px] bg-[var(--surface-1)] p-2.5">
                           <p className="widget-data-label mb-1">Contributors</p>
@@ -459,8 +420,8 @@ export function renderOverviewDashboard(v: ScanView) {
           {inTechnical && benchmark && (
             <div className="widget-card">
               <div className="widget-header">
-                <span className="widget-header-label">{`${sectionNo()} // INDUSTRY BENCHMARKS`}</span>
-                <span className="widget-header-right">vs {benchmark.peerCount} {benchmark.projectType} scan{benchmark.peerCount !== 1 ? "s" : ""}</span>
+                <span className="widget-header-label">{`${sectionNo()} // YOUR OTHER PROJECTS`}</span>
+                <span className="widget-header-right">vs {benchmark.peerCount} {benchmarkType ? `${benchmarkType} ` : ""}{benchmark.peerCount === 1 ? "scan" : "scans"}</span>
               </div>
               <div className="widget-body">
                 <div className="flex items-end justify-between gap-4">
@@ -470,12 +431,12 @@ export function renderOverviewDashboard(v: ScanView) {
                       "font-serif text-4xl font-bold leading-none tabular-nums",
                       benchmark.percentile >= 75 ? "text-emerald-600" : benchmark.percentile >= 40 ? "text-amber-600" : "text-red-600",
                     )}>
-                      {benchmark.percentile}<span className="text-lg">th</span>
+                      {benchmark.percentile}<span className="text-lg">{ordinalSuffix(benchmark.percentile)}</span>
                     </p>
                     <p className="mt-1.5 text-xs text-[var(--text-3)]">
                       {benchmark.percentile >= 50
-                        ? `Ahead of ${benchmark.percentile}% of ${benchmark.projectType} projects you've scanned`
-                        : `Behind the typical ${benchmark.projectType} project — room to climb`}
+                        ? `Ahead of ${benchmark.percentile}% of the ${benchmarkType ? `${benchmarkType} ` : ""}projects you've scanned`
+                        : `Behind the typical ${benchmarkType ? `${benchmarkType} ` : ""}project`}
                     </p>
                   </div>
                   <div className="text-right">
@@ -494,7 +455,7 @@ export function renderOverviewDashboard(v: ScanView) {
                     title={`You ${benchmark.yourScore}`}
                   />
                 </div>
-                <div className="mt-1 flex justify-between text-[10px] text-[var(--text-4)]"><span>0</span><span>median</span><span>100</span></div>
+                <div className="mt-1 flex justify-between text-[10px] text-[var(--text-4)]"><span>0</span><span>100</span></div>
               </div>
             </div>
           )}

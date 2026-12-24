@@ -365,7 +365,7 @@ export async function runLegalExtended(ctx: ExtendedCheckContext): Promise<Pulse
   });
 
   const hasDistanceSelling = /distance (selling|contract)|right of withdrawal|eu.*consumer|consumer.*directive/i.test(html);
-  checks.push({ category: CATEGORIES.LEGAL, checkKey: "distance_selling_notice", label: "EU Distance Selling regulations disclosure", status: hasEuSignals && isEcommerce ? (hasDistanceSelling ? "PASS" : "WARN") : "PASS", detail: hasEuSignals && isEcommerce ? (hasDistanceSelling ? "Distance selling disclosure detected." : "EU e-commerce signals detected but no distance selling notice — EU Distance Selling Regulations require pre-contract information on your identity, goods, and cancellation rights.") : "Not applicable." });
+  checks.push({ category: CATEGORIES.LEGAL, checkKey: "distance_selling_notice", label: "EU Distance Selling regulations disclosure", status: hasEuSignals && isEcommerce ? (hasDistanceSelling ? "PASS" : "INCONCLUSIVE") : "PASS", detail: hasEuSignals && isEcommerce ? (hasDistanceSelling ? "Distance selling disclosure detected." : "This page does not mention the right to cancel an online order. Shops selling to consumers in the EU and UK must explain it before the order is placed, usually in the returns policy or at checkout, which this check did not read.") : "Not applicable." });
 
   const hasCopyright = /copyright|©|\(c\)\s*20[0-9]{2}/i.test(html);
   checks.push({ category: CATEGORIES.LEGAL, checkKey: "intellectual_property_notice", label: "Copyright notice present", status: hasCopyright ? "PASS" : "WARN", detail: hasCopyright ? "Copyright notice detected." : "No copyright notice found — add a © copyright notice to assert intellectual property ownership." });

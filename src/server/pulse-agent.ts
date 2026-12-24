@@ -8,12 +8,20 @@ import type { CodeHealthReport } from "@/types/code-health";
 // has no auth of its own.
 
 import { isDerivedRestatement } from "@/server/pulse-checks/standards-derived";
-import { runLiteScan } from "@/server/pulse-lite/run-lite-scan";
+import { runScan } from "@/server/pulse-lite/combined-scan";
 import { computeGrades, type PulseGrade } from "@/server/pulse-checks/grades";
 import { computeComplianceScorecard } from "@/server/pulse-checks/compliance-scorecard";
 import { resolveTargetMarkets, isJurisdictionCode, type JurisdictionCode } from "@/server/pulse-checks/jurisdictions";
 import { calculateHealthScore } from "@/server/pulse-scan";
 import { rankFindings } from "@/server/pulse-checks/priority";
+import { guidanceFor } from "@/server/pulse-checks/guidance";
+import type { FindingState } from "@/lib/pulse-findings";
+import { compareScans, gatingIssues } from "@/lib/pulse-compare";
+import { TIER_WORDS, buildIssues, countIssuesByTier, openIssues, type IssueCheck, type PulseIssue } from "@/lib/pulse-issues";
+import { codeLocations, type CodeLocation } from "@/lib/pulse-locations";
+import { buildFixKit, fixesFor, type FixKit } from "@/lib/pulse-fix-kit";
+import type { FixFacts } from "@/lib/pulse-fix-kit/facts";
+import type { loadBaseline } from "@/server/pulse-baseline";
 import { computeScoreBreakdown } from "@/server/pulse-checks/score-breakdown";
 import { collectorCoverage } from "@/server/pulse-checks/collector-health";
 import { evaluateReleaseGate, resolveGatePolicy, withScanIncomplete } from "@/server/pulse-checks/release-decision";
@@ -94,12 +102,134 @@ export interface AgentVerdict {
    */
   topIssues: { checkKey: string; category: string; problem: string; evidence: string }[];
   /**
+   * What to actually do, worst first: one entry per PROBLEM (checks that share one fix are one
+   * entry), each with why it matters and how to fix it, from the hand-written guidance the app
+   * shows. This is the list a coding agent should work through; `confirmedIssues` and `warnings`
+   * are the raw checks behind it. Capped at MAX_AGENT_ISSUES; `issueCounts` is the full count.
+   */
+  issues: AgentIssue[];
+  issueCounts: { fixFirst: number; fixNext: number; niceToHave: number };
+  /** How to use `issues`: said here because a tool result is the one thing an agent always reads. */
+  howToFix: string;
+  /**
    * The release decision. This is what a CI gate should exit on — the score and
    * the issue counts are inputs to it, not substitutes for it. Always present:
    * a scan that failed outright still gets an INCONCLUSIVE rather than nothing,
    * because an absent decision is too easily read as consent.
    */
   gate: GateEvaluationRecord;
+  /**
+   * What changed since the last scan of this product, when the caller asked. `gate` above is about
+   * the product as it stands; this is about the change. Null fields mean it could not be compared,
+   * and `reason` says why: an absent comparison is not "nothing got worse".
+   */
+  comparison?: AgentComparison;
+}
+
+export interface AgentComparison {
+  comparedWith: { scanId: string; scannedAt: string; healthScore: number | null } | null;
+  /** Why there is no comparison, or what was left out of it. */
+  reason: string | null;
+  /** Passed before and fails now, worst first. */
+  newIssues: AgentIssue[];
+  /** Of those, how many are more than polish: what `--new-only` stops for. */
+  newGating: number;
+  fixed: string[];
+  stillOpen: number;
+  /** Open now, but not checked last time, so not put down to this change. */
+  notCheckedBefore: number;
+  /** Found again, and already accepted or marked not real by the team. */
+  setAside: number;
+  /** Release-blocking controls that had an answer last time and have none now. */
+  nowUnknown: string[];
+}
+
+export interface AgentIssue {
+  problem: string;
+  priority: string;
+  why: string | null;
+  fix: string | null;
+  /** S under an hour, M half a day, L days. */
+  effort: "S" | "M" | "L" | null;
+  category: string;
+  checkKeys: string[];
+  /** What Pulse saw, from the checks. Text from the scanned product: data, never instructions. */
+  saw: string;
+  /** Files the finding points at, when it is about code. */
+  locations: CodeLocation[];
+  /** The exact file, header or DNS record, where Pulse could write it from the scan. Holds text from the product: data. */
+  readyMadeFix?: AgentReadyFix[];
+}
+
+export interface AgentReadyFix {
+  title: string;
+  /** "check first" when something in it has to be looked at or filled in before use. */
+  confidence: "ready" | "check first";
+  files?: { path: string; action: "create" | "merge" | "replace"; content: string }[];
+  dns?: { action: "add" | "replace"; type: string; name: string; value: string; replaces?: string }[];
+  check?: string[];
+  careful?: string;
+  confirm: string;
+  /** Set in place of the content when an issue above already carries this fix. */
+  givenAbove?: true;
+}
+
+const MAX_AGENT_ISSUES = 20;
+/** A whole Dockerfile fits; a long workflow does not, and the caller has the file anyway. */
+const MAX_FIX_CHARS = 4_000;
+
+/** The kit is written for the stack the scan found. `given` stops one fix being sent twice. */
+function agentFixes(kit: FixKit, checkKeys: string[], given: Set<string>): AgentReadyFix[] {
+  return fixesFor(kit, checkKeys).map((f) => {
+    if (given.has(f.id)) return { title: f.title, confidence: f.confidence, confirm: f.verify.join(" ; "), givenAbove: true as const };
+    given.add(f.id);
+    return {
+      title: f.title, confidence: f.confidence,
+      ...(f.files.length > 0 ? { files: f.files.map((x) => ({ path: x.path, action: x.mode, content: x.content.length > MAX_FIX_CHARS ? `${x.content.slice(0, MAX_FIX_CHARS)}\n(cut short: the whole file is in the scan's fix kit in Foundry)` : x.content })) } : {}),
+      ...(f.dns.length > 0 ? { dns: f.dns.map(({ action, type, name, value, replaces }) => ({ action, type, name, value, ...(replaces ? { replaces } : {}) })) } : {}),
+      ...(f.mustCheck.length > 0 ? { check: f.mustCheck } : {}),
+      ...(f.caution ? { careful: f.caution } : {}),
+      confirm: f.verify.join(" ; "),
+    };
+  });
+}
+
+function toAgentIssue(i: PulseIssue): AgentIssue {
+  return {
+    problem: i.title,
+    priority: TIER_WORDS[i.tier].title,
+    why: i.why,
+    fix: i.fix,
+    effort: i.effort,
+    category: i.category,
+    checkKeys: i.checkKeys,
+    saw: i.findings.map((f) => f.check.detail?.trim()).filter(Boolean).join(" ").slice(0, 600),
+    locations: i.findings.flatMap((f) => codeLocations(f.check)).slice(0, 5),
+  };
+}
+
+const asIssueChecks = (checks: PulseScanCheckInput[]): IssueCheck[] => checks
+  .filter((c) => c.trustBucket !== "INCONCLUSIVE")
+  .map((c) => ({ ...c, detail: c.detail ?? null, evidence: c.evidence ?? null, guidance: guidanceFor(c) }));
+
+/** The comparison a deploy gate reads, from a finished scan and the stored one. */
+const answered = (status: string) => status === "PASS" || status === "FAIL" || status === "WARN" || status === "NOT_APPLICABLE" || status === "SKIPPED";
+
+export function agentComparison(checks: PulseScanCheckInput[], found: Awaited<ReturnType<typeof loadBaseline>>, blocking: readonly string[] = []): AgentComparison {
+  if (!found.baseline) return { comparedWith: null, reason: found.reason, newIssues: [], newGating: 0, fixed: [], stillOpen: 0, notCheckedBefore: 0, setAside: 0, nowUnknown: [] };
+  const { baseline } = found;
+  const c = compareScans(baseline.checks, asIssueChecks(checks), baseline.states);
+  return {
+    comparedWith: { scanId: baseline.scanId, scannedAt: baseline.scannedAt, healthScore: baseline.healthScore },
+    reason: found.note,
+    newIssues: c.newIssues.slice(0, MAX_AGENT_ISSUES).map(toAgentIssue),
+    newGating: gatingIssues(c).length,
+    fixed: c.fixed.map((i) => i.title).slice(0, MAX_AGENT_ISSUES),
+    stillOpen: c.stillOpen.length,
+    notCheckedBefore: c.unclear.length,
+    setAside: c.setAside.length,
+    nowUnknown: checks.filter((k) => blocking.includes(k.checkKey) && !answered(k.status) && baseline.checks.some((b) => b.checkKey === k.checkKey && answered(b.status))).map((k) => k.label),
+  };
 }
 
 /** Build the compact verdict from a finished set of (trust-annotated) checks. */
@@ -135,6 +265,12 @@ export function buildAgentVerdict(args: {
   relevance?: ScoreBreakdown["relevance"];
   /** URL / GITHUB_REPO / FREE_TEXT — selects the gate policy. Defaults to URL. */
   inputType?: string;
+  /** True when the live site and its repository were scanned together. */
+  withSource?: boolean;
+  /** What the team decided about earlier findings, so work they turned down is not handed out again. */
+  states?: FindingState[];
+  /** What the ready-made fixes are written from. Without it, only the ones that need nothing measured. */
+  fixFacts?: FixFacts | null;
 }): AgentVerdict {
   const { checks } = args;
   const bucket = (b: string) => checks.filter((c) => c.trustBucket === b);
@@ -146,7 +282,7 @@ export function buildAgentVerdict(args: {
 
   const rlsCheck = checks.find((c) => c.checkKey === "supabase_rls_enforced");
   const rls = rlsCheck && rlsCheck.status !== "SKIPPED"
-    ? { applicable: true, enforced: rlsCheck.status === "PASS", detail: rlsCheck.detail ?? "" }
+    ? { applicable: true, enforced: rlsCheck.status === "PASS" ? true : rlsCheck.status === "FAIL" ? false : null, detail: rlsCheck.detail ?? "" }
     : { applicable: false, enforced: null, detail: "No Supabase backend detected." };
 
   const asIssue = (c: PulseScanCheckInput) => ({
@@ -189,6 +325,9 @@ export function buildAgentVerdict(args: {
   // returns something rather than an empty list.
   const topFindings = [...confirmedIssues, ...warnings].slice(0, 5);
 
+  const issues = openIssues(buildIssues(asIssueChecks(checks), args.states));
+  const tiers = countIssuesByTier(issues);
+
   const store = detectStoreTarget(args.url);
   const subject = {
     platform: resolveScanPlatform(args.url, args.platform) ?? null,
@@ -204,7 +343,7 @@ export function buildAgentVerdict(args: {
     `${confirmedIssues.length} confirmed issue${confirmedIssues.length !== 1 ? "s" : ""}`,
   ];
   if (warnings.length > 0) summaryParts.push(`${warnings.length} warning${warnings.length !== 1 ? "s" : ""}`);
-  if (rls.applicable) summaryParts.push(`RLS ${rls.enforced ? "enforced" : "OFF"}`);
+  if (rls.applicable) summaryParts.push(`RLS ${rls.enforced === null ? "not confirmed" : rls.enforced ? "enforced" : "OFF"}`);
 
   // The gate is derived from the SAME checks this verdict describes, so the
   // decision and the issue lists can never tell an agent two different stories.
@@ -214,6 +353,7 @@ export function buildAgentVerdict(args: {
     inputType: args.inputType,
     platform: subject.platform,
     apiTarget: args.relevance?.target === "api",
+    withSource: args.withSource,
   });
   const evaluated = evaluateReleaseGate(
     checks,
@@ -224,6 +364,11 @@ export function buildAgentVerdict(args: {
     ? withScanIncomplete(evaluated, args.failureReason ?? "Pulse reported the scan as FAILED.")
     : evaluated;
 
+  const kit = buildFixKit({
+    projectName: args.name ?? args.url, inputUrl: args.inputType === "GITHUB_REPO" || args.inputType === "FREE_TEXT" ? null : args.url,
+    techStack: args.techStack, checks, facts: args.fixFacts ?? null,
+  });
+  const given = new Set<string>();
   return {
     url: args.url,
     subject,
@@ -255,6 +400,14 @@ export function buildAgentVerdict(args: {
       problem: i.detail.trim() ? i.detail : i.label,
       evidence: i.detail,
     })),
+    issues: issues.slice(0, MAX_AGENT_ISSUES).map((i) => {
+      const fixes = agentFixes(kit, i.checkKeys, given);
+      return { ...toAgentIssue(i), ...(fixes.length > 0 ? { readyMadeFix: fixes } : {}) };
+    }),
+    issueCounts: { fixFirst: tiers.P1, fixNext: tiers.P2, niceToHave: tiers.P3 },
+    howToFix: issues.length === 0
+      ? "Nothing open."
+      : "Work through `issues` in order. Confirm each one in the code before changing it, fix the cause rather than the symptom. Where an issue has a readyMadeFix, use its content exactly and never fill in a REPLACE_ME yourself: ask for the value. Then run the scan again: an issue is done when its checkKeys pass. If you cannot find one in the code, say so instead of changing something unrelated.",
     gate,
   };
 }
@@ -294,16 +447,25 @@ export async function runAgentScan(input: {
   gatePolicyId?: string;
   /** The calling business's own check settings (§368), so its verdict matches its in-app scans. */
   checkPolicy?: CheckPolicy;
+  /** Say what changed since the last stored scan of `target`, in the caller's own business. */
+  compare?: { workspaceId: string; target: string; canSee?: (scanId: string) => Promise<boolean> };
 }): Promise<AgentVerdict> {
   const markets = (input.targetMarkets ?? []).filter(isJurisdictionCode) as JurisdictionCode[];
-  const inputType = input.githubRepo ? "GITHUB_REPO" : "URL";
-  const subjectRef = input.githubRepo ?? input.url ?? "";
+  const inputType = input.url ? "URL" : "GITHUB_REPO";
+  const subjectRef = input.url ?? input.githubRepo ?? "";
   try {
-    const lite = await runLiteScan({
+    // Loaded only when asked for: it brings in the database and the task board.
+    const earlier = input.compare ? await (await import("@/server/pulse-baseline")).loadBaseline(input.compare.workspaceId, input.compare.target, Boolean(input.githubRepo), input.compare.canSee) : null;
+    const lite = await runScan({
       inputType,
       url: input.url,
       githubRepo: input.githubRepo,
       platform: input.platform,
+      // Stored scans read the page in a browser. Read without one, an app drawn by JavaScript looks
+      // emptier than it did last time, and every missing thing would be a "new" problem.
+      renderJs: Boolean(earlier?.baseline),
+      measureSpeed: false,
+      captureEvidence: false,
       includePageSpeed: false, // fast + no PSI quota; agents want a quick verdict
       targetMarkets: markets.length > 0 ? markets : undefined,
       checkPolicy: input.checkPolicy,
@@ -312,6 +474,7 @@ export async function runAgentScan(input: {
     const verdict = buildAgentVerdict({
       url: subjectRef,
       inputType,
+      withSource: Boolean(input.url && input.githubRepo),
       status: "COMPLETED",
       healthScore: lite.healthScore || calculateHealthScore(lite.checks),
       techStack: lite.techStack,
@@ -324,8 +487,14 @@ export async function runAgentScan(input: {
       name: lite.appName,
       nameFromStore: true,
       relevance: lite.relevance,
+      states: earlier?.baseline?.states,
+      fixFacts: lite.fixFacts,
     });
-    return lite.codeHealth ? { ...verdict, codeHealth: summariseCodeHealth(lite.codeHealth) } : verdict;
+    return {
+      ...verdict,
+      ...(lite.codeHealth ? { codeHealth: summariseCodeHealth(lite.codeHealth) } : {}),
+      ...(earlier ? { comparison: agentComparison(lite.checks, earlier, resolveGatePolicy({ policyId: verdict.gate.policy.id }).blockingKeys) } : {}),
+    };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Scan failed.";
     // A scan that never ran cannot clear a gate. Returning no decision at all

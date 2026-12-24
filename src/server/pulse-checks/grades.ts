@@ -18,6 +18,11 @@ export interface PulseGrade {
 
 type AnyCheck = PulseScanCheckInput | PulseScanCheckRecord;
 
+/** An A means nothing serious is wrong, so a check that fails outright holds the grade at B. */
+function capped(pct: number, failed: boolean): number {
+  return failed ? Math.min(pct, 84) : pct;
+}
+
 function letter(pct: number): LetterGrade {
   if (pct >= 95) return "A+";
   if (pct >= 85) return "A";
@@ -39,10 +44,11 @@ export function isGraded(check: Pick<AnyCheck, "status">): boolean {
 }
 
 /** Pass-ratio (0–100) over a set of check keys that reached a verdict. */
-function passRatio(checks: AnyCheck[], keys: Set<string>): { pct: number; applicable: number; passed: number } {
+function passRatio(checks: AnyCheck[], keys: Set<string>): { pct: number; applicable: number; passed: number; failed: boolean } {
   const relevant = checks.filter((c) => keys.has(c.checkKey) && isGraded(c));
   const passed = relevant.filter((c) => c.status === "PASS").length;
-  return { pct: relevant.length === 0 ? 0 : Math.round((passed / relevant.length) * 100), applicable: relevant.length, passed };
+  const failed = relevant.some((c) => c.status === "FAIL");
+  return { pct: relevant.length === 0 ? 0 : capped(Math.round((passed / relevant.length) * 100), failed), applicable: relevant.length, passed, failed };
 }
 
 const SECURITY_HEADER_KEYS = new Set([
@@ -51,7 +57,7 @@ const SECURITY_HEADER_KEYS = new Set([
   "cross_origin_opener_policy", "cross_origin_resource_policy", "cross_origin_embedder_policy",
 ]);
 
-const TLS_KEYS = new Set(["ssl_valid", "hsts_header", "certificate_expiry_30d"]);
+const TLS_KEYS = new Set(["ssl_valid", "hsts_header", "certificate_expiry_30d", "tls_certificate_chain", "tls_old_versions_refused"]);
 
 /** Letter grades mirroring the tools clients trust. Each is null/"—" if nothing ran. */
 export function computeGrades(checks: AnyCheck[]): PulseGrade[] {
@@ -74,7 +80,7 @@ export function computeGrades(checks: AnyCheck[]): PulseGrade[] {
   const a11yChecks = checks.filter((c) => c.category === "Accessibility" && isGraded(c));
   if (a11yChecks.length > 0) {
     const passed = a11yChecks.filter((c) => c.status === "PASS").length;
-    const pct = Math.round((passed / a11yChecks.length) * 100);
+    const pct = capped(Math.round((passed / a11yChecks.length) * 100), a11yChecks.some((c) => c.status === "FAIL"));
     grades.push({ key: "accessibility", label: "Accessibility", grade: letter(pct), score: pct,
       basis: `${passed}/${a11yChecks.length} WCAG checks passed` });
   }

@@ -42,12 +42,12 @@ import { ACCESS_RIGHT_CLAIM, PORTABILITY_RIGHT_CLAIM } from "./privacy-notice-ri
 import {
   analysePage,
   classifyPage,
+  isUndrawn,
   pageIdentity,
   type CrawlObservation,
   type PageKind,
   type TrustTopic,
 } from "./site-crawl";
-import { isEmptyShell } from "@/server/pulse-lite/spa-detect";
 
 /** A page the crawl read that can stand as evidence. */
 export interface EvidencePage {
@@ -61,7 +61,7 @@ export interface EvidencePage {
 
 /** Every readable page the crawl fetched beyond the homepage, de-duplicated. */
 export function crawlEvidencePages(obs: CrawlObservation): EvidencePage[] {
-  const ctx = { home: obs.home, catchAllBody: obs.catchAll && obs.catchAll.status === 200 ? obs.catchAll.body : null };
+  const ctx = { home: obs.home, catchAllBody: obs.catchAll && obs.catchAll.status === 200 ? obs.catchAll.body : null, rendered: obs.rendered };
   const homeId = pageIdentity(obs.home.finalUrl || obs.home.url);
   const seen = new Set<string>([homeId]);
   const out: EvidencePage[] = [];
@@ -70,7 +70,7 @@ export function crawlEvidencePages(obs: CrawlObservation): EvidencePage[] {
     ...(obs.trustPages ?? []).map((p) => ({ fetch: p.fetch, kind: null as PageKind | null, topic: p.topic })),
   ];
   for (const c of candidates) {
-    if (classifyPage(c.fetch, ctx) !== "page" || isEmptyShell(c.fetch.body)) continue;
+    if (classifyPage(c.fetch, ctx) !== "page" || isUndrawn(c.fetch.body, obs.rendered)) continue;
     const url = c.fetch.finalUrl || c.fetch.url;
     const id = pageIdentity(url);
     if (seen.has(id)) continue;
@@ -131,6 +131,8 @@ interface Rule {
   find: (p: EvidencePage) => string | null;
   /** The sentence the PASS opens with. */
   found: string;
+  /** What `find` returns, when it is not a sentence from the page's text. */
+  quoteIs?: "title";
 }
 
 const runsOf = (p: EvidencePage) => proseRuns(p.html);
@@ -158,6 +160,19 @@ const policyRule = (key: keyof typeof COMPANY_POLICY_CLAIMS, pages: Rule["pages"
   };
 };
 
+/**
+ * A page of the site that is, by its own address, the page the check asks about. The homepage
+ * checks can only try the usual addresses, which says nothing on a site that answers every
+ * address with the same app; the crawl followed the site's own links and read what opened.
+ */
+const pageRule = (path: RegExp, what: string): Rule => ({
+  from: INCONCLUSIVE,
+  pages: (p) => path.test(pathOf(p.url).replace(/\/+$/, "")),
+  find: (p) => p.title,
+  found: `The site has ${what}.`,
+  quoteIs: "title",
+});
+
 export const CRAWL_EVIDENCE_RULES: Readonly<Record<string, Rule>> = {
   // Not from a privacy notice: those quote the regulator's own phone hours (gov.uk's lists the
   // ICO's "Monday to Friday, 9am to 4:30pm"), which are not the business's.
@@ -183,6 +198,16 @@ export const CRAWL_EVIDENCE_RULES: Readonly<Record<string, Rule>> = {
   eu_art27_representative: { from: INCONCLUSIVE, pages: legalPage, find: claim(EU_REPRESENTATIVE_CLAIM), found: "The site names an EU representative under GDPR Art. 27." },
   transfer_impact_assessment: { from: INCONCLUSIVE, pages: legalPage, find: anyClaim(TRANSFER_MECHANISM_CLAIMS), found: "The site names a mechanism for international data transfers. Pulse did not review the agreements themselves." },
   gdpr_right_to_access: { from: INCONCLUSIVE, pages: (p) => privacyPage(p) && english(p), find: claim(ACCESS_RIGHT_CLAIM), found: "The privacy notice tells people about the right of access (asking for a copy of their personal data)." },
+  about_page: pageRule(/\/(?:about(?:-us)?|company|team|our-(?:story|team)|who-we-are)$/, "an about or team page"),
+  contact_page: pageRule(/\/(?:contact(?:-us)?|get-in-touch|talk-to-(?:us|sales))$/, "a contact page"),
+  faq_page: pageRule(/\/(?:faqs?|help|help-cent(?:er|re))$/, "an FAQ or help page"),
+  changelog: pageRule(/\/(?:changelog|release-notes|releases|whats-new)$/, "a changelog"),
+  documentation: pageRule(/\/(?:docs|documentation|developers?)$/, "a documentation page"),
+  careers_page: pageRule(/\/(?:careers?|jobs)$/, "a careers page"),
+  blog_resources: pageRule(/\/(?:blog|resources|articles|insights)$/, "a blog or resources page"),
+  accessibility_statement: pageRule(/\/accessibility(?:-statement)?$/, "an accessibility statement"),
+  cookie_policy_page: pageRule(/\/cookies?(?:-(?:policy|notice))?$/, "a cookie policy page"),
+  dpa_available: pageRule(/\/(?:dpa|data-processing-(?:agreement|addendum))$/, "a data processing agreement page"),
   gdpr_right_to_portability: { from: INCONCLUSIVE, pages: (p) => privacyPage(p) && english(p), find: claim(PORTABILITY_RIGHT_CLAIM), found: "The privacy notice tells people about the right to data portability." },
 };
 
@@ -212,7 +237,7 @@ export function upgradeFromCrawl(checks: PulseScanCheckInput[], pages: EvidenceP
         confidence: "HIGH" as const,
         confidenceReason: "Quoted from a page the crawl read on this site.",
         evidenceStrength: "VERIFIED" as const,
-        detail: `${rule.found} Found on ${page.url}, which says: "${quote}"`,
+        detail: `${rule.found} ${rule.quoteIs === "title" ? `Found at ${page.url}, titled` : `Found on ${page.url}, which says:`} "${quote}"`,
         evidence: `${page.url}: ${quote}`,
       };
     }

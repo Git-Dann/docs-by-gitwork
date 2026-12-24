@@ -44,6 +44,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
       "foundry_find", "foundry", "client_timeline", "search_knowledge",
       // §374: the fact sheet, distilled from meetings and requests (Foundry's own records).
       "client_facts",
+      "pulse_findings",
     ],
   },
   {

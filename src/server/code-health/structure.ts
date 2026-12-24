@@ -711,6 +711,15 @@ function resolveRuby(ctx: ResolveContext, file: string, spec: string): Resolutio
   return ctx.dirs.has(`lib/${first}`) ? internal([]) : EXTERNAL;
 }
 
+/** One JavaScript or TypeScript import at a time: the file `spec` means when written in `file`, or null. */
+export function jsImportResolver(files: string[], config: RepoImportConfig): (file: string, spec: string) => string | null {
+  const ctx = buildContext(files, config);
+  return (file, spec) => {
+    const r = resolveJs(ctx, file, spec);
+    return r.kind === "internal" ? r.targets[0] ?? null : null;
+  };
+}
+
 export interface ResolvedImports {
   /** Importing file to the tracked files it imports. Never contains a self-edge. */
   edges: Map<string, Set<string>>;

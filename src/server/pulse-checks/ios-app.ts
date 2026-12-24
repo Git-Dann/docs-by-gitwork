@@ -455,7 +455,8 @@ function securityChecks(ctx: IosContext): PulseScanCheckInput[] {
   });
 
   // Certificate pinning — advisory: absence is common and defensible.
-  const pins = /(urlSession\s*\(\s*_?\s*\w*\s*,\s*didReceive\s+challenge|SecTrustEvaluate|serverTrustPolicy|pinnedCertificates|publicKeyHashes)/i.test(ctx.swift);
+  // iOS pins in Info.plist (NSPinnedDomains) as well as in code.
+  const pins = /NSPinnedDomains|\bTSKPinnedDomains\b/.test(ctx.plist) || /(urlSession\s*\(\s*_?\s*\w*\s*,\s*didReceive\s+challenge|SecTrustEvaluate|serverTrustPolicy|pinnedCertificates|publicKeyHashes)/i.test(ctx.swift);
   checks.push(
     absence(ctx, {
       category: C,
@@ -807,12 +808,14 @@ function storeReadinessChecks(ctx: IosContext): PulseScanCheckInput[] {
     category: C,
     checkKey: "ios_deployment_target",
     label: "iOS deployment target is current",
-    status: target === null ? "SKIPPED" : target >= 16 ? "PASS" : target >= 14 ? "WARN" : "FAIL",
+    // 15 is the oldest version the current Xcode builds for (https://developer.apple.com/support/xcode/),
+    // and the line ios_x_deployment_target draws, so the two cannot disagree about one app.
+    status: target === null ? "SKIPPED" : target >= 15 ? "PASS" : target >= 14 ? "WARN" : "FAIL",
     detail:
       target === null
         ? "Could not read IPHONEOS_DEPLOYMENT_TARGET from the project file."
-        : target >= 16
-          ? `Deployment target is iOS ${targetMatch![1]} — recent enough for current SwiftUI and privacy APIs.`
+        : target >= 15
+          ? `Deployment target is iOS ${targetMatch![1]}, a version the current Xcode still builds for.`
           : `Deployment target is iOS ${targetMatch![1]}. Supporting versions this old blocks current SwiftUI, Swift Concurrency and privacy APIs while covering a very small additional share of active devices.`,
   });
 
@@ -847,10 +850,10 @@ function accessibilityChecks(ctx: IosContext): PulseScanCheckInput[] {
       category: C,
       checkKey: "ios_dynamic_type",
       label: "Dynamic Type supported",
-      status: typed === 0 ? "WARN" : scaledShare >= 0.5 ? "PASS" : scaledShare >= 0.2 ? "WARN" : "FAIL",
+      status: typed === 0 ? "INCONCLUSIVE" : scaledShare >= 0.5 ? "PASS" : scaledShare >= 0.2 ? "WARN" : "FAIL",
       detail:
         typed === 0
-          ? "No font declarations found in the sampled source, so Dynamic Type support could not be assessed."
+          ? "No font declarations were found in the source read. SwiftUI text without one uses the body style, which follows the reader's text size, so this is not a problem in itself. Test the largest size in Settings, Accessibility."
           : scaledShare >= 0.5
             ? `${scaled} of ${typed} font usages scale with the user's font-size setting (${Math.round(scaledShare * 100)}%).`
             : `Only ${scaled} of ${typed} font usages scale with the user's font-size setting (${Math.round(scaledShare * 100)}%) — ${fixedFonts} use a hardcoded point size (.font(.custom(size:)), UIFont.systemFont(ofSize:) or UIFont(name:size:)). Text at a fixed point size ignores the system font-size setting entirely, so a user who raised it for legibility sees almost no change. Pass relativeTo: when declaring a custom font, or size it with @ScaledMetric.`,
@@ -919,7 +922,7 @@ function performanceChecks(ctx: IosContext): PulseScanCheckInput[] {
         : usesHls
           ? `HLS is referenced (a .m3u8 manifest, an \`hls\` field or the HLS MIME type) — the player can adapt bitrate to the available bandwidth.${capsBitrate ? " preferredPeakBitRate is also set, so cellular playback can be capped." : ""}`
           : usesProgressive
-            ? "Video is played from progressive .mp4 URLs with no HLS manifest. A progressive file has ONE fixed bitrate, so on a weak or metered connection the player cannot step down — it just buffers. For a video-led app this is usually the single largest cause of \"slow on low data\". Serve an HLS (.m3u8) ladder and set preferredPeakBitRate on cellular."
+            ? "Video is played from progressive .mp4 URLs with no HLS manifest. A progressive file has ONE fixed bitrate, so on a weak or metered connection the player cannot step down — it just buffers. In a video-led app, that is what people on slow connections notice. Serve an HLS (.m3u8) ladder and set preferredPeakBitRate on cellular."
             : "Video playback detected but no media URLs found in the sampled source — confirm whether delivery is HLS.",
       evidence: playsVideo && usesProgressive && !usesHls ? "Progressive .mp4 playback, no .m3u8 manifest" : undefined,
     }),
@@ -1005,7 +1008,9 @@ function performanceChecks(ctx: IosContext): PulseScanCheckInput[] {
   // Offline / cache fallback when the network is unavailable.
   // An app-level persistent store (e.g. a Bodega/Boutique SQLite timeline cache) is
   // also a fallback: it renders last-known content without any HTTP cache policy.
-  const cacheFallback = /(returnCacheDataElseLoad|returnCacheDataDontLoad|useProtocolCachePolicy|waitsForConnectivity|SQLiteStorageEngine|\bimport\s+(?:Bodega|Boutique)\b)/i.test(ctx.swift);
+  // `waitsForConnectivity` waits and `useProtocolCachePolicy` is the default: neither shows
+  // anything while the phone is offline.
+  const cacheFallback = /(returnCacheDataElseLoad|returnCacheDataDontLoad|SQLiteStorageEngine|NSPersistent(?:CloudKit)?Container|\bModelContainer\b|\bimport\s+(?:Bodega|Boutique|SwiftData|CoreData|RealmSwift|GRDB|SQLite|SQLiteData|FirebaseFirestore|FirebaseFirestoreSwift)\b)/i.test(ctx.swift);
   checks.push(
     absence(ctx, {
       category: C,
@@ -1013,8 +1018,8 @@ function performanceChecks(ctx: IosContext): PulseScanCheckInput[] {
       label: "Serves cached data when offline",
       status: cacheFallback ? "PASS" : "WARN",
       detail: cacheFallback
-        ? "A cache-fallback policy is applied when the network is unavailable, so previously-loaded content still renders offline."
-        : "No offline cache-fallback policy or app-level offline store detected. Without returnCacheDataElseLoad, waitsForConnectivity or a persisted copy of the last response, a brief connection drop can empty the UI instead of showing the last-known content.",
+        ? "The app keeps a local copy of its data (a cache-first request policy or an on-device store), so earlier content can still be shown when the connection drops."
+        : "No offline cache-fallback policy or app-level offline store detected. Without returnCacheDataElseLoad or a saved copy of the last response, a brief connection drop can empty the UI instead of showing the last-known content.",
     }),
   );
 

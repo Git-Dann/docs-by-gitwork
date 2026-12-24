@@ -35,7 +35,6 @@ export async function loadCodePortfolio(scope: PortfolioScope): Promise<CodePort
   const scans = await prisma.pulseScan.findMany({
     where: {
       workspaceId: workspace.id,
-      inputType: "GITHUB_REPO",
       status: "COMPLETED",
       inputGithubRepo: { not: null },
       ...(scopedByClient ? (scope.triggeredByUserId ? { OR: [scopedByClient, { triggeredByUserId: scope.triggeredByUserId }] } : scopedByClient) : {}),

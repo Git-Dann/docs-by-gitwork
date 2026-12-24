@@ -96,9 +96,17 @@ export interface ContrastSample {
   layers: string[];
   fontSizePx: number;
   fontWeight: number;
+  /** The same element's number at every width, and where its text is drawn (page pixels). */
+  id?: number;
+  box?: PageBox;
+  /** The first line of the text alone, where only this colour is drawn. */
+  line?: PageBox;
 }
 
+export interface PageBox { x: number; y: number; w: number; h: number }
+
 export interface TargetItem {
+  id?: number;
   ref: ElementRef;
   /** Page coordinates (CSS px) at the mobile viewport. */
   x: number;
@@ -214,6 +222,9 @@ export interface ContrastFailure {
   required: number;
   fg: string;
   bg: string;
+  id?: number;
+  box?: PageBox;
+  line?: PageBox;
 }
 
 export function contrastFailures(samples: ContrastSample[]): { measured: number; failures: ContrastFailure[] } {
@@ -229,7 +240,7 @@ export function contrastFailures(samples: ContrastSample[]): { measured: number;
     // Two decimals, as the WCAG tools report: 4.499 is a failure, 4.5 is not.
     const floored = Math.floor(ratio * 100) / 100;
     if (floored < required) {
-      failures.push({ ref: s.ref, ratio: floored, required, fg: fmt(fg.a < 1 ? over(fg, bg) : fg), bg: fmt(bg) });
+      failures.push({ ref: s.ref, ratio: floored, required, fg: fmt(fg.a < 1 ? over(fg, bg) : fg), bg: fmt(bg), ...(s.id !== undefined ? { id: s.id } : {}), ...(s.box ? { box: s.box } : {}), ...(s.line ? { line: s.line } : {}) });
     }
   }
   return { measured, failures };

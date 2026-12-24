@@ -1,4 +1,7 @@
+import { SpeedReportCard } from "@/components/pulse/scan/speed-card";
 import Link from "next/link";
+import { TIER_WORDS, countIssuesByTier } from "@/lib/pulse-issues";
+import { reportIssues, type ReportDecisions } from "@/lib/pulse-report-issues";
 import { STATUS_WORDS } from "@/lib/pulse-status-words";
 import { GATE_LABEL, ReleaseGateBanner } from "@/components/pulse/release-gate-banner";
 import {
@@ -9,7 +12,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { DocumentCover, HealthScoreRing } from "@/components/document-cover";
 import { CodeHealthPanel } from "@/components/pulse/code-health-panel";
-import { PlainScanBox } from "@/components/pulse/code-health-sections";
+import { ReportIssues } from "@/components/pulse/report-issues";
 import { cn, formatDate } from "@/lib/format";
 import type { PulseScanRecord } from "@/types/pulse";
 // Report-view domain groupings are derived from the single source of truth.
@@ -33,7 +36,7 @@ function UrgencyBadge({ urgency }: { urgency: string }) {
     : urgency === "HIGH"   ? "bg-orange-100 text-orange-700 border-orange-200"
     : "bg-amber-100 text-amber-700 border-amber-200";
   return (
-    <span className={cn("inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-semibold", cls)}>
+    <span className={cn("inline-flex items-center rounded-[4px] border px-2 py-0.5 text-[11px] font-semibold uppercase", cls)}>
       {urgency}
     </span>
   );
@@ -58,7 +61,7 @@ function ValueBadge({ value }: { value: string }) {
   );
 }
 
-function VitalsGrid({ insights }: { insights: NonNullable<PulseScanRecord["browserInsights"]> }) {
+function VitalsGrid({ insights, num }: { num: string; insights: NonNullable<PulseScanRecord["browserInsights"]> }) {
   const fmt = (ms: number | null) => ms !== null ? (ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`) : "—";
   const lcpStatus = (insights.lcp ?? 99999) <= 2500 ? "good" : (insights.lcp ?? 99999) <= 4000 ? "ok" : "poor";
   const fcpStatus = (insights.fcp ?? 99999) <= 1800 ? "good" : (insights.fcp ?? 99999) <= 3000 ? "ok" : "poor";
@@ -71,7 +74,7 @@ function VitalsGrid({ insights }: { insights: NonNullable<PulseScanRecord["brows
   return (
     <div className="widget-card">
       <div className="widget-header">
-        <span className="widget-header-label">WEB VITALS</span>
+        <span className="widget-header-label">{`${num} // WEB VITALS`}</span>
         <span className="widget-header-right">Lighthouse · mobile</span>
       </div>
       <div className="widget-body-compact">
@@ -223,6 +226,8 @@ export function PulseReportView({
   brandLogoUrl,
   example = false,
   brand,
+  imageBase,
+  decided,
 }: {
   scan: PulseScanRecord;
   brandLogoUrl?: string;
@@ -231,26 +236,28 @@ export function PulseReportView({
    * "Talk to <them>" at their website or email, and the powered-by line they chose.
    */
   brand?: { companyName: string; href: string; poweredBy: string | null };
+  /** Where the scan's pictures are served to whoever is reading this. Omitted: none are shown. */
+  imageBase?: string;
+  /** What the team has decided about its findings. Keys only: never the note, or who decided. */
+  decided?: ReportDecisions;
   /** An illustrative report (the /pulse/features examples): says so on the cover. */
   example?: boolean;
 }) {
   const llm = scan.llmAnalysis;
-  const inputRef = scan.inputUrl ?? (scan.inputGithubRepo ? `github.com/${scan.inputGithubRepo}` : null);
+  // Sections come and go with what the scan has, so each takes the next number as it renders.
+  let section = 0;
+  const num = () => String(++section).padStart(2, "0");
+  const inputRef = [scan.inputUrl, scan.inputGithubRepo && `github.com/${scan.inputGithubRepo}`].filter(Boolean).join(" and ") || null;
 
-  // Build the 4-up stat strip — same colours/labels the internal report uses so the two
-  // surfaces feel like one product
+  // The counts the scan page opens with: problems to fix, not checks that failed, because one
+  // problem can fail several checks. "Doesn't apply" is not shown: it is not about this product.
+  const tiers = countIssuesByTier(reportIssues(scan.checks, decided).open);
   const passCount = scan.checks.filter((c) => c.status === "PASS").length;
-  const warnCount = scan.checks.filter((c) => c.status === "WARN").length;
-  const failCount = scan.checks.filter((c) => c.status === "FAIL").length;
-  const unknownCount = scan.checks.filter((c) => ["INCONCLUSIVE", "ERROR", "NOT_TESTED", "EVIDENCE_REQUIRED"].includes(c.status)).length;
-  // Same words and order as the scan page. "Doesn't apply" is not shown: it is not about this product.
   const coverStats = [
-    { count: failCount, label: STATUS_WORDS.FAIL, color: "#DC2626", bg: "#FEF2F2" },
-    { count: warnCount, label: STATUS_WORDS.WARN, color: "#D97706", bg: "#FFFBEB" },
+    { count: tiers.P1, label: TIER_WORDS.P1.title, color: "#DC2626", bg: "#FEF2F2" },
+    { count: tiers.P2, label: TIER_WORDS.P2.title, color: "#D97706", bg: "#FFFBEB" },
+    { count: tiers.P3, label: TIER_WORDS.P3.title, color: "#475569", bg: "#F9FAFB" },
     { count: passCount, label: STATUS_WORDS.PASS, color: "#16A34A", bg: "#F0FDF4" },
-    ...(unknownCount > 0
-      ? [{ count: unknownCount, label: STATUS_WORDS.INCONCLUSIVE, color: "#475569", bg: "#F9FAFB" }]
-      : []),
   ];
 
   const meta: Array<{ label: string; value: string }> = [];
@@ -300,16 +307,15 @@ export function PulseReportView({
 
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6">
 
-        {/* Before any detail: the decision with its reasons, as on the scan page, then what to
-            fix first in plain words. Same order in both places, so a shared report reads the same. */}
+        {/* Before any detail: the decision with its reasons, then every problem in plain words. */}
         {scan.scoreBreakdown?.gate && <ReleaseGateBanner gate={scan.scoreBreakdown.gate} />}
-        <PlainScanBox checks={scan.checks} gate={scan.scoreBreakdown?.gate ?? null} />
+        {scan.checks.some((c) => c.status === "FAIL" || c.status === "WARN") && <ReportIssues checks={scan.checks} num={num()} decided={decided} evidence={scan.evidence} imageBase={imageBase} />}
 
         {/* Tech stack */}
         {scan.techStack && scan.techStack.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">01 // TECH STACK</span>
+              <span className="widget-header-label">{`${num()} // TECH STACK`}</span>
               <span className="widget-header-right">{scan.techStack.length} detected</span>
             </div>
             <div className="widget-body-compact">
@@ -325,13 +331,13 @@ export function PulseReportView({
         )}
 
         {/* Code health — repo scans only: the full-checkout measure and its register */}
-        {scan.codeHealth && <CodeHealthPanel report={scan.codeHealth} rows={25} />}
+        {scan.codeHealth && <CodeHealthPanel report={scan.codeHealth} rows={25} num={num()} />}
 
         {/* Compliance by market */}
         {scan.complianceScorecard && scan.complianceScorecard.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">COMPLIANCE BY MARKET</span>
+              <span className="widget-header-label">{`${num()} // COMPLIANCE BY MARKET`}</span>
               <span className="widget-header-right">
                 {scan.complianceScorecard.reduce((n, e) => n + e.failing, 0)} requirements outstanding
               </span>
@@ -363,7 +369,7 @@ export function PulseReportView({
         {scan.llmAnalysis?.techStackAnalysis?.targetArchitecture && scan.llmAnalysis.techStackAnalysis.targetArchitecture.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">RECOMMENDED ARCHITECTURE</span>
+              <span className="widget-header-label">{`${num()} // RECOMMENDED ARCHITECTURE`}</span>
             </div>
             <div className="widget-body space-y-2.5">
               {scan.llmAnalysis.techStackAnalysis.targetArchitecture.map((t) => {
@@ -382,13 +388,14 @@ export function PulseReportView({
         )}
 
         {/* Core Web Vitals */}
-        {scan.browserInsights && <VitalsGrid insights={scan.browserInsights} />}
+        {scan.browserInsights && <VitalsGrid num={num()} insights={scan.browserInsights} />}
+        {!scan.browserInsights && scan.speedLab && <SpeedReportCard num={num()} lab={scan.speedLab} />}
 
         {/* Health narrative */}
         {llm?.healthNarrative && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">02 // HEALTH SUMMARY</span>
+              <span className="widget-header-label">{`${num()} // HEALTH SUMMARY`}</span>
             </div>
             <div className="widget-body">
               <p className="text-sm leading-relaxed text-[var(--text-2)] [overflow-wrap:break-word]">{llm.healthNarrative}</p>
@@ -400,7 +407,7 @@ export function PulseReportView({
         {llm?.productionBlockers && (llm.productionBlockers as Array<{blocker:string;why:string;urgency:string;category:string;recommendedService?:string}>).length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">03 // PRODUCTION BLOCKERS</span>
+              <span className="widget-header-label">{`${num()} // PRODUCTION BLOCKERS`}</span>
               <span className="widget-header-right" style={{ color: "#dc2626" }}>
                 {(llm.productionBlockers as Array<{urgency:string}>).filter((b) => b.urgency === "CRITICAL").length} critical
               </span>
@@ -430,7 +437,7 @@ export function PulseReportView({
         {/* Check categories — domain-grouped */}
         <div className="widget-card">
           <div className="widget-header">
-            <span className="widget-header-label">04 // AUTOMATED CHECKS</span>
+            <span className="widget-header-label">{`${num()} // AUTOMATED CHECKS`}</span>
             <span className="widget-header-right">{scan.checks.filter((c) => c.status !== "SKIPPED").length} checks</span>
           </div>
           <div className="widget-body">
@@ -442,7 +449,7 @@ export function PulseReportView({
         {llm?.criticalGaps && llm.criticalGaps.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">05 // CRITICAL GAPS</span>
+              <span className="widget-header-label">{`${num()} // CRITICAL GAPS`}</span>
               <span className="widget-header-right">{llm.criticalGaps.length} identified</span>
             </div>
             <div className="divide-y divide-[var(--border-2)]">
@@ -466,7 +473,7 @@ export function PulseReportView({
         {llm?.strengths && llm.strengths.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">06 // STRENGTHS</span>
+              <span className="widget-header-label">{`${num()} // STRENGTHS`}</span>
             </div>
             <div className="divide-y divide-[var(--border-2)]">
               {llm.strengths.slice(0, 4).map((s, i) => (
@@ -486,7 +493,7 @@ export function PulseReportView({
         {llm?.buildOpportunities && llm.buildOpportunities.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">07 // BUILD OPPORTUNITIES</span>
+              <span className="widget-header-label">{`${num()} // BUILD OPPORTUNITIES`}</span>
               <span className="widget-header-right">{llm.buildOpportunities.length} identified</span>
             </div>
             <div className="divide-y divide-[var(--border-2)]">
@@ -511,7 +518,7 @@ export function PulseReportView({
         {llm?.scalingRoadmap && llm.scalingRoadmap.length > 0 && (
           <div className="widget-card">
             <div className="widget-header">
-              <span className="widget-header-label">08 // BUILD ROADMAP</span>
+              <span className="widget-header-label">{`${num()} // BUILD ROADMAP`}</span>
               <span className="widget-header-right">{llm.scalingRoadmap.length} phases</span>
             </div>
             <div className="widget-body space-y-4">

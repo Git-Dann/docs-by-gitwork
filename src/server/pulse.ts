@@ -1,4 +1,7 @@
 import type { CodeHealthReport } from "@/types/code-health";
+import { fixFactsForAgentData, type FixFacts } from "@/lib/pulse-fix-kit/facts";
+import type { SpeedLab } from "@/types/pulse-speed";
+import type { CookieInventory } from "@/types/pulse-privacy";
 import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 import { enrichCodeHealth } from "@/server/code-health/enrich";
 import { NotFoundError, canSeeAllClients, type EffectiveUser, getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -18,6 +21,7 @@ import {
   getDefaultAssetPayload,
 } from "@/server/proposals";
 import { calculateHealthScore, SCAN_VERSION } from "@/server/pulse-scan";
+import { guidanceFor } from "@/server/pulse-checks/guidance";
 import { resolveTargetMarkets, isJurisdictionCode, type JurisdictionCode } from "@/server/pulse-checks/jurisdictions";
 import { computeComplianceScorecard } from "@/server/pulse-checks/compliance-scorecard";
 import { computeScoreBreakdown } from "@/server/pulse-checks/score-breakdown";
@@ -25,15 +29,16 @@ import { collectorCoverage, type CollectorExecution } from "@/server/pulse-check
 import { evaluateReleaseGate, resolveGatePolicy } from "@/server/pulse-checks/release-decision";
 import { detectStoreTarget, isPlaceholderStoreName, provisionalStoreProjectName, resolveScanPlatform } from "@/lib/pulse-store-url";
 import { describeDiff, diffChecks } from "@/server/pulse-checks/scan-diff";
-import { applyFindingCounts, buildProjects, sortProjects, targetKey, type PulseProject } from "@/lib/pulse-projects";
+import { applyFindingCounts, buildProjects, comparableScans, sortProjects, targetKey, type PulseProject } from "@/lib/pulse-projects";
 import { computePricingBandsForWorkspace } from "@/server/pulse-pricing";
 import { analyseWithClaude, generateDiscoveryKit, generateCompetitorComparison } from "@/server/pulse-ai";
-import { runLiteScan } from "@/server/pulse-lite/run-lite-scan";
+import { runScan, unreadableRepo, unreadableRepoMessage } from "@/server/pulse-lite/combined-scan";
 import { runAuthAgent } from "@/server/pulse-agents/auth-agent";
 import type { AuthPageContent } from "@/server/pulse-agents/auth-agent";
 import { runUrlChecks } from "@/server/pulse-scan";
 import { reconcilePulseTasksAfterScan } from "@/server/tasks";
-import { countOpenFindingsForScans } from "@/server/pulse-findings";
+import { projectWork, sortWork, type WorkItem } from "@/lib/pulse-work";
+import { countOpenFindingsForScans, issuesForScans } from "@/server/pulse-findings";
 import {
   sendPulseScanCompletedPush,
   sendPulseScanFailedPush,
@@ -58,6 +63,9 @@ import type {
   PulseScanDiff,
   CheckCategory,
 } from "@/types/pulse";
+import type { ProductMap } from "@/types/pulse-map";
+import type { CapturedImage, ScanEvidence, ScanPages } from "@/types/pulse-evidence";
+import { saveScanImages } from "@/server/pulse-evidence/store";
 import { runVisualAgent } from "@/server/pulse-agents/visual-agent";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
@@ -68,7 +76,7 @@ import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 export const pulseInclude = {
   client: {
-    select: { id: true, name: true },
+    select: { id: true, name: true, slug: true },
   },
   checks: {
     orderBy: { sortOrder: "asc" as const },
@@ -90,6 +98,7 @@ export function serializePulseScan(record: PulseScanDbRecord): PulseScanRecord {
     workspaceId: record.workspaceId,
     clientId: record.clientId,
     clientName: record.client?.name ?? null,
+    clientSlug: record.client?.slug ?? null,
     projectName: record.projectName,
     inputType: record.inputType,
     inputUrl: record.inputUrl,
@@ -110,6 +119,10 @@ export function serializePulseScan(record: PulseScanDbRecord): PulseScanRecord {
     codeHealth: ((record.agentData as { codeHealth?: CodeHealthReport | null } | null)?.codeHealth) ?? null,
     deployInsights: ((record.agentData as { deployInsights?: DeployAgentInsights | null } | null)?.deployInsights) ?? null,
     browserInsights: ((record.agentData as { browserInsights?: BrowserAgentInsights | null } | null)?.browserInsights) ?? null,
+    speedLab: ((record.agentData as { speedLab?: SpeedLab | null } | null)?.speedLab) ?? null,
+    cookies: ((record.agentData as { cookies?: CookieInventory | null } | null)?.cookies) ?? null,
+    evidence: ((record.agentData as { evidence?: ScanEvidence | null } | null)?.evidence) ?? null,
+    pages: ((record.agentData as { pages?: ScanPages | null } | null)?.pages) ?? null,
     visualInsights: ((record.agentData as { visualInsights?: VisualAgentInsights | null } | null)?.visualInsights) ?? null,
     aiError: ((record.agentData as { aiError?: string | null } | null)?.aiError) ?? null,
     competitorUrls: asJson<string[] | null>(record.competitorUrls, null),
@@ -147,6 +160,7 @@ export function serializePulseScan(record: PulseScanDbRecord): PulseScanRecord {
       controlId: check.controlId ?? null,
       detectorStatus: (check.detectorStatus as PulseScanCheckRecord["detectorStatus"]) ?? null,
       detectorDetail: check.detectorDetail ?? null,
+      guidance: guidanceFor(check),
     })),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
@@ -302,19 +316,32 @@ const scanTargetKey = targetKey;
  * `targetKey` rule. History and diff used to match the raw URL exactly, so a scan of
  * `example.com/` had no history with `Example.com`.
  */
-async function sameTargetScans(scan: { workspaceId: string; inputType: string; inputUrl: string | null; inputGithubRepo: string | null; projectName: string }) {
+async function sameTargetScans(scan: { id?: string; workspaceId: string; inputType: string; inputUrl: string | null; inputGithubRepo: string | null; projectName: string }) {
   const key = targetKey(scan);
   const rows = await prisma.pulseScan.findMany({
     where: { workspaceId: scan.workspaceId, status: "COMPLETED", inputType: scan.inputType as Prisma.PulseScanWhereInput["inputType"] },
     orderBy: { completedAt: "asc" },
     select: { id: true, completedAt: true, healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true },
   });
-  return rows.filter((r) => targetKey(r) === key);
+  // A site scanned with its code answers far more than the site alone, so the two are
+  // one project but not one trend: only like is compared with like.
+  return rows.filter((r) => targetKey(r) === key && (r.id === scan.id || comparableScans(r, { inputGithubRepo: scan.inputGithubRepo })));
 }
 
 /** Every project (one per scanned target), most urgent first, scoped like the scan list. */
 export async function getPulseProjects(workspaceId: string, params?: { clientIds?: string[] | null; triggeredByUserId?: string | null }): Promise<PulseProject[]> {
   return withOpenFindings(buildProjects(await listPulseScans(workspaceId, params)));
+}
+
+/** The serious open issues of every project, in the order to do them (src/lib/pulse-work.ts). */
+export async function getPulseWork(workspaceId: string, params: { clientIds?: string[] | null; triggeredByUserId?: string | null; viewerId: string | null }): Promise<WorkItem[]> {
+  const projects = buildProjects(await listPulseScans(workspaceId, params));
+  const issues = await issuesForScans(projects.map((p) => p.latestCompletedScanId).filter((x): x is string => Boolean(x)));
+  const taskIds = [...new Set([...issues.values()].flat().flatMap((i) => i.findings.map((f) => f.task?.id)).filter((x): x is string => Boolean(x)))];
+  const mine = params.viewerId && taskIds.length
+    ? new Set((await prisma.task.findMany({ where: { id: { in: taskIds }, assignees: { some: { id: params.viewerId } } }, select: { id: true } })).map((t) => t.id))
+    : new Set<string>();
+  return sortWork(projects.flatMap((p) => projectWork(p, issues.get(p.latestCompletedScanId ?? "") ?? [], mine)));
 }
 
 /** Each project's open-findings figure, for its newest completed scan, in one batched read. */
@@ -874,7 +901,7 @@ export async function createPulseScanRecord(input: {
         },
         orderBy: { createdAt: "desc" },
         select: { healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true },
-      })).find((s) => targetKey(s) === newTargetKey) ?? null
+      })).find((s) => targetKey(s) === newTargetKey && comparableScans(s, { inputGithubRepo: input.inputGithubRepo ?? null })) ?? null
     : null;
 
   // A name Pulse made up for a store link (the store's host) becomes the readable
@@ -1104,13 +1131,15 @@ export async function reanalysePulseScan(
     }
   }
 
+  // Read again: this took minutes, and an AI code review may have written its own part since.
+  const fresh = await prisma.pulseScan.findUnique({ where: { id: scanId }, select: { agentData: true } });
   const updated = await prisma.pulseScan.update({
     where: { id: scanId },
     data: {
       llmAnalysis: llmAnalysis ? (llmAnalysis as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
       discoveryData: discoveryKit ? (discoveryKit as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
       agentData: {
-        ...((existing.agentData as object) ?? {}),
+        ...(((fresh ?? existing).agentData as object) ?? {}),
         aiError: aiError ?? undefined,
       } as unknown as Prisma.InputJsonValue,
     },
@@ -1238,6 +1267,13 @@ async function runAnalysisAsWorkspace(
     let codeHealth: CodeHealthReport | null = null;
     let deployInsights: DeployAgentInsights | null = null;
     let browserInsights: BrowserAgentInsights | null = null;
+    let speedLab: SpeedLab | null = null;
+    let cookies: CookieInventory | null = null;
+    let fixFacts: FixFacts | null = null;
+    let productMap: ProductMap | null = null;
+    let evidence: ScanEvidence | null = null;
+    let pages: ScanPages | null = null;
+    let images: CapturedImage[] = [];
     let visualInsights: VisualAgentInsights | null = null;
     let collectorExecutions: CollectorExecution[] = [];
     let relevance: ScoreBreakdown["relevance"] | undefined;
@@ -1256,7 +1292,7 @@ async function runAnalysisAsWorkspace(
       // claim verification that cannot have occurred.
       allChecks = [];
     } else {
-      const lite = await runLiteScan({
+      const lite = await runScan({
         inputType: input.inputType,
         url: input.inputUrl,
         githubRepo: input.inputGithubRepo,
@@ -1269,6 +1305,16 @@ async function runAnalysisAsWorkspace(
         onChecks: persistChecks,
       });
       allChecks = lite.checks;
+      // A repository Pulse could not open has nothing to score. It used to finish as a completed
+      // scan of 0/100, which read as a terrible product and dragged the project's trend down.
+      const unread = input.inputType === "GITHUB_REPO" ? unreadableRepo(allChecks) : undefined;
+      if (unread) throw Object.assign(new Error(unreadableRepoMessage(input.inputGithubRepo ?? "the repository", unread.detail)), { code: "REPO_UNREADABLE" });
+      // A scan of the site and its code together can better an answer it has already stored
+      // (the site could not say, the code could). Swap those rows for the final answer.
+      if (lite.replaced.length > 0 && (await isCurrentRun())) {
+        await prisma.pulseScanCheck.deleteMany({ where: { scanId, checkKey: { in: lite.replaced.map((c) => c.checkKey) } } });
+        await persistChecks(lite.replaced);
+      }
       techStack = lite.techStack;
       codeInsights = lite.codeInsights;
       codeHealth = lite.codeHealth;
@@ -1277,6 +1323,11 @@ async function runAnalysisAsWorkspace(
       }
       deployInsights = lite.deployInsights;
       browserInsights = lite.browserInsights;
+      speedLab = lite.speedLab;
+      cookies = lite.cookies;
+      fixFacts = lite.fixFacts;
+      productMap = lite.productMap;
+      ({ evidence, pages, images } = lite);
       detectedMarkets = lite.detectedMarkets;
       collectorExecutions = lite.collectorExecutions;
       relevance = lite.relevance;
@@ -1317,6 +1368,7 @@ async function runAnalysisAsWorkspace(
         inputType: input.inputType,
         platform: executedPlatform ?? platform,
         apiTarget: relevance?.target === "api",
+        withSource: input.inputType === "URL" && Boolean(input.inputGithubRepo),
       }));
     }
 
@@ -1337,6 +1389,12 @@ async function runAnalysisAsWorkspace(
           })()
         : null;
 
+    // The pictures first, so they are there when the findings that point at them appear. A scan
+    // that cannot store them is still a whole scan.
+    if (input.inputType === "URL" && workspaceId && (await isCurrentRun())) {
+      await saveScanImages(scanId, workspaceId, images).catch((e) => console.error("[pulse] the scan's pictures were not saved", e instanceof Error ? e.message : e));
+    }
+
     // Mark the deterministic phase done. status stays RUNNING — the UI now shows
     // the full checks view + a "checks complete, AI analysis running" state,
     // instead of waiting for the LLM. Browser/PSI checks are already persisted.
@@ -1346,7 +1404,7 @@ async function runAnalysisAsWorkspace(
         healthScore: isDescription ? null : healthScore,
         checksCompletedAt: new Date(),
         techStack: techStack as unknown as Prisma.InputJsonValue,
-        agentData: { codeInsights, codeHealth, deployInsights, browserInsights } as unknown as Prisma.InputJsonValue,
+        agentData: { codeInsights, codeHealth, deployInsights, browserInsights, speedLab, cookies, evidence, pages, productMap, ...fixFactsForAgentData(fixFacts) } as unknown as Prisma.InputJsonValue,
         detectedMarkets: detectedMarkets.length > 0 ? (detectedMarkets as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         complianceScorecard: complianceScorecard.length > 0 ? (complianceScorecard as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         scoreBreakdown: isDescription ? Prisma.JsonNull : (scoreBreakdown as unknown as Prisma.InputJsonValue),
@@ -1533,7 +1591,7 @@ async function runAnalysisAsWorkspace(
         pricingBands: pricingBands.length > 0 ? (pricingBands as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         // Authenticated page signals are intentionally ephemeral. They are
         // locally redacted, used for this synthesis call, and never persisted.
-        agentData: { codeInsights, codeHealth, deployInsights, browserInsights, visualInsights, aiError: aiError ?? undefined } as unknown as Prisma.InputJsonValue,
+        agentData: { codeInsights, codeHealth, deployInsights, browserInsights, speedLab, cookies, evidence, pages, productMap, ...fixFactsForAgentData(fixFacts), visualInsights, aiError: aiError ?? undefined } as unknown as Prisma.InputJsonValue,
       },
     });
     if (completed.count === 0) return; // cancelled or retried while the AI was running
@@ -1604,6 +1662,7 @@ async function runAnalysisAsWorkspace(
       errorCode = "AUTH_FAILED";
       message = "AI authentication failed — check your API key in Settings → Integrations.";
     } else {
+      if ((error as { code?: string })?.code === "REPO_UNREADABLE") errorCode = "REPO_UNREADABLE";
       message = error instanceof Error ? error.message : "Unknown error";
     }
 

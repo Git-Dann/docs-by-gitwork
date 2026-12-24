@@ -21,7 +21,10 @@
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
-import { isVendoredPath, sampleCoverage } from "./native-mobile";
+import { findSecrets } from "./secret-formats";
+import { isVendoredPath, sampleCoverage, stripCStyleComments } from "./native-mobile";
+
+const TEST_PATH = /(?:^|\/)(?:__tests__|tests?|spec|e2e|fixtures?|mocks?)\/|\.(?:test|spec)\.[cm]?[jt]s$/i;
 
 export type BackendFramework = "django" | "rails" | "laravel" | "spring" | "express" | "next" | null;
 
@@ -35,7 +38,11 @@ interface Ctx {
   railsProd: string;
   laravelConfig: string;
   springProps: string;
+  /** Ruby, Go, Java, PHP, C# and the like, plus the manifests of every non-Node language. */
+  otherSource: string;
   nodeSource: string;
+  /** The same without tests or comments: for a finding that quotes a setting as in use. */
+  shippedNodeSource: string;
   /** Python source outside settings modules (FastAPI / Flask app setup). */
   pySource: string;
   packageJson: string;
@@ -49,9 +56,11 @@ function buildCtx(snapshot: RepoSnapshot): Ctx {
   const laravel: string[] = [];
   const spring: string[] = [];
   const node: string[] = [];
+  const shippedNode: string[] = [];
   let packageJson = "";
   const envExample: string[] = [];
   const pySrc: string[] = [];
+  const otherSource: string[] = [];
   const pySettingsFiles: [string, string][] = [];
   let djangoMajor: number | null = null;
 
@@ -67,11 +76,17 @@ function buildCtx(snapshot: RepoSnapshot): Ctx {
     else if (/config\/environments\/production\.rb$/i.test(path)) rails.push(text);
     else if (/config\/(application|storage|database)\.rb$/i.test(path)) rails.push(text);
     else if (/composer\.json$/i.test(path) || /(^|\/)config\/app\.php$/i.test(path)) laravel.push(text);
+    // A dev or test profile, or one under src/test, never runs in production.
+    else if (/(?:^|\/)src\/test\/.*\.(?:properties|ya?ml)$|application-(?:dev\w*|local|test\w*|it|h2)\.(?:properties|ya?ml)$/i.test(path)) otherSource.push(text);
     else if (/application(-\w+)?\.(properties|ya?ml)$/i.test(path)) spring.push(text);
     else if (/(^|\/)package\.json$/i.test(path) && !packageJson) packageJson = text;
     else if (/\.env\.example$/i.test(path)) envExample.push(text);
-    if (/\.(ts|js|mjs|cjs)$/i.test(path)) node.push(text);
+    if (/\.(ts|js|mjs|cjs)$/i.test(path)) {
+      node.push(text);
+      if (!TEST_PATH.test(path)) shippedNode.push(stripCStyleComments(text));
+    }
     if (/\.py$/i.test(path) && !isVendoredPath(path)) pySrc.push(text);
+    if (/\.(?:rb|go|java|kt|php|cs|rs|ex|exs)$|(?:^|\/)(?:requirements[\w.-]*\.txt|pyproject\.toml|Pipfile|Gemfile|go\.mod|pom\.xml|build\.gradle(?:\.kts)?|Cargo\.toml|composer\.json)$|\.csproj$/i.test(path) && !isVendoredPath(path)) otherSource.push(text);
   }
 
   const frameworks = new Set<string>();
@@ -94,7 +109,9 @@ function buildCtx(snapshot: RepoSnapshot): Ctx {
     laravelConfig: laravel.join("\n"),
     springProps: spring.join("\n"),
     nodeSource: node.join("\n"),
+    shippedNodeSource: shippedNode.join("\n"),
     pySource: pySrc.join("\n"),
+    otherSource: otherSource.join("\n"),
     packageJson,
     envExample: envExample.join("\n"),
     allConfig: [...py, ...rails, ...laravel, ...spring].join("\n"),
@@ -147,6 +164,12 @@ export function pySetting(source: string, name: string): string | null {
   const value = m[1].trim().replace(/\s*#.*$/, "");
   if (/os\.(environ|getenv)|env\(|config\(|decouple/i.test(value)) return null;
   return value;
+}
+
+/** The setting is read from the environment, so its production value is not in the repository. */
+export function settingFromEnv(source: string, name: string): boolean {
+  const raw = pyAssignment(source, name);
+  return raw !== null && pyEnvFallback(raw).readsEnv;
 }
 
 /** The last top-level `NAME = value` in a Python file, comment stripped, or null if absent. */
@@ -274,6 +297,8 @@ export function corsCredentialFindings(ctx: {
   const literal: string[] = [];
   for (const m of ctx.nodeSource.matchAll(/\{[^{}]{0,400}\}/g)) {
     const obj = m[0];
+    // An options object, not a block of code or a message that mentions one.
+    if (!/^\{\s*(?:\.\.\.|["']?[\w$-]+["']?\s*[:,])/.test(obj)) continue;
     if (!/\bcredentials\s*:\s*true\b/.test(obj) || !/\borigin\s*:/.test(obj)) continue;
     if (/\borigin\s*:\s*true\b/.test(obj)) reflects.push("A CORS config sets `origin: true` with `credentials: true`");
     else if (/\borigin\s*:\s*["'`]\*["'`]/.test(obj)) literal.push("A CORS config sets `origin: \"*\"` with `credentials: true`");
@@ -491,9 +516,10 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
       prodSettings.length === 0
         ? "Only development or test settings modules were read, so the production DEBUG value was not seen."
         : debugOn.length > 0
-          ? `DEBUG = True is committed in ${debugOn.join(", ")}. With debug on, Django returns a full traceback, every ` +
-            "local variable and the settings module on any unhandled error, including the database credentials. It " +
-            "also disables ALLOWED_HOSTS enforcement and keeps every SQL query in memory."
+          ? `DEBUG = True is committed in ${debugOn.join(", ")}. With debug on, any unhandled error shows visitors a full ` +
+            "traceback with source code, local variables and the settings. Django hides settings whose names contain " +
+            "words such as PASSWORD or SECRET, but anything else, including values held in local variables, is shown. " +
+            "It also relaxes ALLOWED_HOSTS and keeps every SQL query in memory."
           : debugFallbackOn.length > 0
             ? `DEBUG is read from the environment in ${debugFallbackOn.join(", ")}, but its committed fallback turns ` +
               "debug ON whenever the variable is unset (a string such as \"False\" is truthy in Python). A deploy that " +
@@ -617,8 +643,10 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
       add(
         key2,
         label,
-        v === null ? "WARN" : on ? "PASS" : "WARN",
-        v === null
+        settingFromEnv(ctx.pySettings, setting) ? "INCONCLUSIVE" : v === null ? "WARN" : on ? "PASS" : "WARN",
+        settingFromEnv(ctx.pySettings, setting)
+          ? `${setting} is read from the environment, so its value in production is not in the code. Check it there.`
+          : v === null
           ? `${setting} is not set in the committed settings. ${why} This is one of the settings ` +
             "`manage.py check --deploy` reports."
           : on
@@ -629,12 +657,16 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
 
     const sessionSecure = pySetting(ctx.pySettings, "SESSION_COOKIE_SECURE");
     const csrfSecure = pySetting(ctx.pySettings, "CSRF_COOKIE_SECURE");
+    const readable = (v: string | null, name: string) => (v !== null && !/false/i.test(v)) || settingFromEnv(ctx.pySettings, name);
+    const cookiesFromEnv = readable(sessionSecure, "SESSION_COOKIE_SECURE") && readable(csrfSecure, "CSRF_COOKIE_SECURE");
     const bothOn = [sessionSecure, csrfSecure].every((v) => v !== null && !/false/i.test(v));
     add(
       "svc_django_secure_cookies",
       "Django session and CSRF cookies are HTTPS-only",
-      bothOn ? "PASS" : "WARN",
-      bothOn
+      bothOn ? "PASS" : cookiesFromEnv ? "INCONCLUSIVE" : "WARN",
+      cookiesFromEnv && !bothOn
+        ? "SESSION_COOKIE_SECURE or CSRF_COOKIE_SECURE is read from the environment, so its value in production is not in the code. Check both are true there."
+        : bothOn
         ? "SESSION_COOKIE_SECURE and CSRF_COOKIE_SECURE are both set, so neither cookie is sent over plain HTTP."
         : "SESSION_COOKIE_SECURE and/or CSRF_COOKIE_SECURE are not enabled. The session cookie is then transmitted " +
           "on any plain-HTTP request to the domain — including one triggered by an image tag on another site — " +
@@ -646,7 +678,7 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
 
   // ── Rails ──────────────────────────────────────────────────────────────────
   if (has("rails")) {
-    const forceSsl = /config\.force_ssl\s*=\s*true/.test(ctx.railsProd);
+    const forceSsl = /^[^#\n]*config\.force_ssl\s*=\s*true/m.test(ctx.railsProd);
     add(
       "svc_rails_force_ssl",
       "Rails forces SSL in production",
@@ -672,7 +704,7 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
         : "No Rails master key or plaintext credentials file is committed.",
     );
 
-    const eagerLoad = /config\.eager_load\s*=\s*true/.test(ctx.railsProd);
+    const eagerLoad = /^[^#\n]*config\.eager_load\s*=\s*true/m.test(ctx.railsProd);
     add(
       "svc_rails_eager_load",
       "Rails eager-loads code in production",
@@ -681,8 +713,9 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
         ? "config/environments/production.rb was not read."
         : eagerLoad
           ? "config.eager_load is true, so classes are loaded at boot rather than per request."
-          : "config.eager_load is not enabled in production. Code is then autoloaded on first use, which is slower " +
-            "for the unlucky first request and is not thread-safe under a threaded server such as Puma.",
+          : "config.eager_load is not enabled in production. Each class is then loaded the first time it is used, so " +
+            "early requests are slower, a class that cannot load fails in front of a customer instead of at boot, and " +
+            "server processes share less memory.",
     );
   } else {
     for (const k of CATALOGUE.filter(([k]) => k.startsWith("svc_rails_"))) skip(k[0], k[1], "Rails");
@@ -690,7 +723,9 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
 
   // ── Laravel ────────────────────────────────────────────────────────────────
   if (has("laravel")) {
-    const debugTrue = /APP_DEBUG\s*=\s*true/i.test(ctx.envExample);
+    // Laravel ships APP_ENV=local and APP_DEBUG=true in .env.example, for the developer's own
+    // machine. Any other APP_ENV beside it is telling people to leave debug on somewhere else.
+    const debugTrue = /APP_DEBUG\s*=\s*["']?true/i.test(ctx.envExample) && !/^\s*APP_ENV\s*=\s*["']?(?:local|dev\w*)\b/im.test(ctx.envExample);
     add(
       "svc_laravel_debug",
       "Laravel APP_DEBUG is not enabled",
@@ -735,7 +770,8 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
             "tokens) and /threaddump. These are routinely found unauthenticated on the public internet."
           : "Actuator endpoints are not wildcard-exposed.",
     );
-    const h2 = /spring\.h2\.console\.enabled\s*[=:]\s*true/i.test(ctx.springProps);
+    // Dotted or nested YAML, comments excluded: most projects write it nested.
+    const h2 = springDotted(ctx.springProps).some((l) => /^spring\.h2\.console\.enabled=["']?true["']?$/i.test(l.replace(/\s+/g, "")));
     add(
       "svc_spring_h2_console",
       "The Spring H2 console is not enabled",
@@ -821,7 +857,10 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
 
   // ── Cross-framework ────────────────────────────────────────────────────────
   const all = ctx.allConfig + ctx.nodeSource;
-  const cors = corsCredentialFindings(ctx);
+  // For "is there one anywhere" questions. Reading Node source alone told every Python,
+  // Ruby, Go and Java service it had no health check, no logger and no error tracker.
+  const anyLanguage = `${all}\n${ctx.pySource}\n${ctx.otherSource}`;
+  const cors = corsCredentialFindings({ ...ctx, nodeSource: ctx.shippedNodeSource });
   const thinSample = coverage < 0.3;
   add(
     "svc_cors_wildcard",
@@ -886,8 +925,8 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
   );
 
   const health = /\/health|\/healthz|\/readyz|\/livez|\/_health|actuator\/health|@Get\(\s*["'`]\/?health/i.test(
-    all + snapshot.paths.join("\n"),
-  );
+    anyLanguage + snapshot.paths.join("\n"),
+  ) || /spring-boot-starter-actuator|django-health-check|health_check|["']rails\/health/i.test(anyLanguage);
   add(
     "svc_health_endpoint",
     "The service exposes a health endpoint",
@@ -900,7 +939,7 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
 
   // tslog defaults to "pretty" (free text); it is structured only when configured with type "json".
   const structuredLogs =
-    /pino|winston|bunyan|structlog|logback|slf4j|semantic_logger|zap\.|logrus/i.test(ctx.packageJson + all) ||
+    /pino|winston|bunyan|structlog|logback|slf4j|semantic_logger|lograge|json-?log(?:ger)?|JsonFormatter|loguru|log\/slog|zerolog|zap\.|logrus|serilog|monolog/i.test(ctx.packageJson + anyLanguage) ||
     (/tslog/i.test(ctx.packageJson + all) && /\btype:\s*[^,\n}]*["']json["']/i.test(all));
   add(
     "svc_structured_logging",
@@ -917,7 +956,7 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
   // (Sinatra/Roda apps have a Gemfile but no such middleware).
   const requestId =
     /Rails::Application/.test(ctx.railsProd) ||
-    /request-?id|correlation-?id|traceparent|x-request-id/i.test(all + ctx.nodeSource);
+    /request-?id|correlation-?id|traceparent|x-request-id/i.test(anyLanguage);
   add(
     "svc_request_id",
     "Requests carry a correlation id",
@@ -938,8 +977,8 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
   // ActiveRecord is keyed on real Rails/AR evidence, not on a bare Gemfile (Sinatra, Jekyll).
   const pool =
     /Rails::Application|ActiveRecord/.test(all) ||
-    /pool|POOL_SIZE|CONN_MAX_AGE|HikariCP|max_connections|connectionLimit|@prisma\/client|PrismaClient|sequelize|typeorm|knex|mongoose/i.test(
-      ctx.packageJson + all,
+    /pool|POOL_SIZE|CONN_MAX_AGE|HikariCP|max_connections|connectionLimit|@prisma\/client|PrismaClient|sequelize|typeorm|knex|mongoose|spring-boot-starter-(?:data-)?(?:jpa|jdbc)|sqlalchemy|SetMaxOpenConns|pgxpool|"database\/sql"/i.test(
+      ctx.packageJson + anyLanguage,
     );
   add(
     "svc_db_connection_pool",
@@ -972,9 +1011,18 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
 
   // [ \t]* not \s*: \s* crosses the newline after an EMPTY value, so `NEXTAUTH_SECRET=`
   // followed by `GITHUB_CLIENT_ID=` read the next variable's NAME as a credential.
-  const envSecrets = /^[A-Z_]*(SECRET|PASSWORD|TOKEN|API_?KEY)[A-Z_]*[ \t]*=[ \t]*(?!$|["']?(your|changeme|xxx|<|\$))[\w./+-]{12,}/m.test(
-    ctx.envExample,
-  );
+  // A placeholder says so in the value: `sk-your-key-here`, `replace-me-with-secret`.
+  // A comment after the value ("# replace in production") excuses a made-up word, not a value
+  // that is plainly a real key.
+  const PLACEHOLDER = /your|change|replace|example|placeholder|insert|dummy|sample|generate|here\b|xxx|\.\.\.|todo/i;
+  const envSecrets = [...ctx.envExample.matchAll(
+    /^[A-Z_]*(?:SECRET|PASSWORD|TOKEN|API_?KEY)[A-Z_]*[ \t]*=[ \t]*(?:"([^"\n]*)"|'([^'\n]*)'|([^\s#"'][^\s#]*))?([^\n]*)$/gim,
+  )].some((m) => {
+    const value = m[1] ?? m[2] ?? m[3] ?? "";
+    if (!/^[\w./+-]{12,}/.test(value) || PLACEHOLDER.test(value)) return false;
+    const looksReal = findSecrets(value).length > 0 || (/\d/.test(value) && /[a-z]/.test(value) && /[A-Z]/.test(value));
+    return looksReal || !PLACEHOLDER.test(m[4] ?? "");
+  });
   add(
     "svc_env_example_no_secrets",
     "The example environment file carries no real secrets",
@@ -992,9 +1040,10 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
       p,
     ),
   );
-  // No dependency manifest means nothing is installed, so there is nothing to lock.
+  // No dependency manifest means nothing is installed, so there is nothing to lock. Maven is
+  // left out: it has no lockfile, and a pom.xml names exact versions.
   const hasManifest = snapshot.paths.some((p) =>
-    /(^|\/)(package\.json|requirements[\w.-]*\.txt|requirements\/[\w.-]+\.txt|Pipfile|pyproject\.toml|setup\.py|setup\.cfg|Gemfile|composer\.json|go\.mod|Cargo\.toml|pom\.xml|build\.gradle(\.kts)?|deno\.jsonc?|[\w.-]+\.csproj)$/i.test(p),
+    /(^|\/)(package\.json|requirements[\w.-]*\.txt|requirements\/[\w.-]+\.txt|Pipfile|pyproject\.toml|setup\.py|setup\.cfg|Gemfile|composer\.json|go\.mod|Cargo\.toml|build\.gradle(\.kts)?|deno\.jsonc?|[\w.-]+\.csproj)$/i.test(p),
   );
   add(
     "svc_dependency_lockfile",
@@ -1009,7 +1058,7 @@ export function evaluateBackendServiceChecks(snapshot: RepoSnapshot): PulseScanC
   );
 
   const errorTracking = /sentry|bugsnag|rollbar|honeybadger|airbrake|datadog|newrelic|opentelemetry|logster|appsignal/i.test(
-    ctx.packageJson + all,
+    ctx.packageJson + anyLanguage,
   );
   add(
     "svc_error_tracking",

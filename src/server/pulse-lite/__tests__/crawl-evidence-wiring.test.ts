@@ -46,11 +46,14 @@ vi.mock("@/server/pulse-agents/site-crawl-agent", () => ({ runSiteCrawlAgent: ()
 vi.mock("@/server/pulse-agents/deploy-agent", () => ({ runDeployAgent: async () => ({ checks: [], insights: null }) }));
 vi.mock("@/server/pulse-agents/browser-agent", () => ({ runBrowserAgent: async () => ({ checks: [], insights: null }) }));
 vi.mock("@/server/pulse-agents/rendered-a11y-agent", () => ({ runRenderedA11yAgent: async () => ({ checks: [] }) }));
+const privacyPages = vi.fn(async (_crawl: unknown) => ({ checks: [{ category: "Legal & Compliance" as const, checkKey: "form_data_shared_before_submit", label: "Form details", status: "PASS" }] as PulseScanCheckInput[], readings: [{ url: HOME, when: "BEFORE_CHOICE" as const, items: [{ kind: "cookie" as const, name: "_ga", domain: "www.example.com", life: 63_072_000, setBy: "server" }] }], policy: null }));
+vi.mock("@/server/pulse-agents/privacy-pages-agent", () => ({ runPrivacyPagesAgent: (o: unknown) => privacyPages(o) }));
 vi.mock("@/server/pulse-agents/consent-tracking-agent", () => ({ runConsentTrackingAgent: async () => ({ checks: [] }) }));
+vi.mock("@/server/pulse-agents/speed-lab", () => ({ runSpeedLab: async () => ({ lab: null }) }));
 
 const { runLiteScan } = await import("../run-lite-scan");
 
-beforeEach(() => crawlAgent.mockClear());
+beforeEach(() => { crawlAgent.mockClear(); privacyPages.mockClear(); });
 
 async function scan(renderJs: boolean) {
   const persisted: PulseScanCheckInput[] = [];
@@ -86,5 +89,21 @@ describe("homepage-only checks answered from the crawl", () => {
     expect(crawlAgent).not.toHaveBeenCalled();
     expect(result.checks.find((c) => c.checkKey === "supplier_due_diligence")?.status).toBe("INCONCLUSIVE");
     expect(persisted.filter((c) => c.checkKey === "supplier_due_diligence")).toHaveLength(1);
+  });
+});
+
+describe("typing into forms, and the cookie table", () => {
+  it("an internal scan does both, from the pages the crawl found", async () => {
+    const { result } = await scan(true);
+    expect(privacyPages).toHaveBeenCalledWith(observation);
+    expect(result.checks.filter((c) => c.checkKey === "form_data_shared_before_submit")).toHaveLength(1);
+    expect(result.checks.filter((c) => c.checkKey === "cookie_lifetime_over_13_months")).toHaveLength(1);
+    expect(result.cookies?.items.map((i) => i.name)).toEqual(["_ga"]);
+  });
+  it("the public scan types nothing anywhere", async () => {
+    const { result } = await scan(false);
+    expect(privacyPages).not.toHaveBeenCalled();
+    expect(result.cookies).toBeNull();
+    expect(result.checks.some((c) => c.checkKey === "form_data_shared_before_submit")).toBe(false);
   });
 });

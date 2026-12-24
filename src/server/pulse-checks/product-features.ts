@@ -24,6 +24,20 @@ function hrefTo(lowerHtml: string, paths: readonly string[]): boolean {
   return paths.some((path) => new RegExp(`href=["'](?:https?://[^"']*)?${path.replace(/\//g, "\\/")}(?:[/?#"']|$)`, "i").test(lowerHtml));
 }
 
+/**
+ * Did the address open on a sign-in page rather than a public one? Either the address it
+ * landed on is a sign-in route, or it is a short page built round a password field. A long
+ * homepage with a sign-in box in its header is neither.
+ */
+export function opensOnSignIn(html: string, finalUrl: string): boolean {
+  let path = "";
+  try { path = new URL(finalUrl).pathname; } catch { /* judged on the page alone */ }
+  if (/(?:^|\/)(?:log-?in|sign-?in|sso|auth\/(?:login|signin|authorize)|users\/sign_in|account\/login)\/?$/i.test(path)) return true;
+  if (!/<input[^>]+type=["']?password/i.test(html)) return false;
+  const text = html.replace(/<(script|style|noscript|template|svg)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<[^>]+>/g, " ");
+  return text.split(/\s+/).filter((w) => /[\p{L}]{2,}/u.test(w)).length < 150;
+}
+
 /** Features of a live website, from its HTML, response headers and detected stack. */
 export function featuresFromPage(html: string, techStack: readonly string[] = []): Set<ProductFeature> {
   const lower = html.toLowerCase();

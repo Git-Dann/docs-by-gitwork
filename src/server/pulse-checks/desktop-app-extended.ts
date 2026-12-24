@@ -193,7 +193,8 @@ export function evaluateDesktopExtendedChecks(
   }
 
   const windowGuard = isElectron
-    ? /setWindowOpenHandler|new-window/.test(ctx.source)
+    // The `new-window` event was removed in Electron 22, so a handler for it no longer runs.
+    ? /setWindowOpenHandler/.test(ctx.source)
     : true;
   add(
     "desk_x_new_window_guard",
@@ -204,8 +205,9 @@ export function evaluateDesktopExtendedChecks(
         "configuration."
       : windowGuard
         ? "window.open is intercepted with setWindowOpenHandler."
-        : "No setWindowOpenHandler was found. Any `window.open` from loaded content then creates a real BrowserWindow " +
-          "the app did not configure — which by default does not inherit the parent's hardening.",
+        : "No setWindowOpenHandler was found. Any `window.open` or `target=_blank` link in loaded content then opens " +
+          "another window of your app, pointed at an address you did not choose. Add a handler that sends web links to " +
+          "the person's browser and denies the rest.",
     true,
   );
 
@@ -234,12 +236,13 @@ export function evaluateDesktopExtendedChecks(
       ? "The webview tag is Electron-specific."
       : webviewTag
         ? "The <webview> tag is enabled. Electron's own guidance is to avoid it — it is not actively maintained, its " +
-          "security properties differ from a BrowserWindow, and it does not inherit the parent's hardening. Use a " +
-          "BrowserView or a child window instead."
+          "security properties differ from a BrowserWindow, and it does not inherit the parent's hardening. Use " +
+          "WebContentsView or a child window instead."
         : "The deprecated webview tag is not enabled.",
   );
 
-  const remoteModule = /enableRemoteModule|@electron\/remote/.test(all);
+  // `enableRemoteModule: false` is someone switching it off.
+  const remoteModule = /enableRemoteModule\s*:\s*true|@electron\/remote/.test(all);
   add(
     "desk_x_remote_module",
     "The removed remote module is not used",

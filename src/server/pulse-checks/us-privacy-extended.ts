@@ -1,3 +1,4 @@
+import { cookieTrackersLoaded } from "./page-signals";
 import { CATEGORIES } from "./categories";
 import { type ExtendedCheckContext, type PulseScanCheckInput, platformIs, skip } from "./_types";
 
@@ -38,9 +39,14 @@ export async function runUsPrivacyExtended(ctx: ExtendedCheckContext): Promise<P
     category: CATEGORY,
     checkKey: "ccpa_do_not_sell",
     label: "“Do Not Sell or Share My Personal Information” link (CCPA/CPRA)",
-    status: hasDoNotSell ? "PASS" : "WARN",
+    // "Sharing" includes advertising tags, so one on the page makes the question real. Without
+    // one, nothing here shows that data is sold or shared, and most businesses are too small
+    // for the law to apply.
+    status: hasDoNotSell ? "PASS" : cookieTrackersLoaded(html).length > 0 ? "WARN" : "INCONCLUSIVE",
     detail: hasDoNotSell
       ? "Do-Not-Sell / “Your Privacy Choices” link detected — CCPA/CPRA opt-out requirement addressed."
+      : cookieTrackersLoaded(html).length === 0
+      ? "Not established. No opt-out link was found, and no advertising or analytics tag was seen that would show data being shared. The rule covers larger businesses that sell or share Californians' personal data."
       : "No “Do Not Sell or Share My Personal Information” / “Your Privacy Choices” link — the CCPA/CPRA requires businesses that sell or share personal data of California residents to provide a clear opt-out link, typically in the footer.",
   });
 

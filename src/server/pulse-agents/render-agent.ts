@@ -23,6 +23,16 @@ const NAV_TIMEOUT_MS = 18_000;
 /** After load, give late client-side fetches a moment to paint their content. */
 const SETTLE_MS = 1_200;
 
+/**
+ * A browser gives the whole page back as one line, while served HTML has line breaks. Many
+ * checks look for two words "on the same line" (`face.*id.*login`), so on one line they match
+ * words from opposite ends of the page ("interFACE … provIDe … login" read as a Face ID login).
+ * Start each element on its own line, as written markup does.
+ */
+export function oneElementPerLine(html: string): string {
+  return html.replace(/>(?=<[a-z])/gi, ">\n");
+}
+
 export interface RenderResult {
   /** Post-hydration HTML, or null when rendering did not produce usable content. */
   html: string | null;
@@ -79,4 +89,94 @@ export async function runRenderAgent(url: string): Promise<RenderResult> {
   } finally {
     await (browser as import("puppeteer-core").Browser | null)?.close().catch(() => {});
   }
+}
+
+// ── Reading several pages of one site ───────────────────────────────────────
+
+/** One page as the browser drew it. status 0 = it did not open, or never drew anything. */
+export interface RenderedPage {
+  finalUrl: string;
+  /** Status of the document request the browser made, after redirects. */
+  status: number;
+  /** Lower-cased response header names. */
+  headers: Record<string, string>;
+  /** The DOM after the page's JavaScript ran, serialised. */
+  html: string;
+}
+
+export interface PageRenderer {
+  /** Never throws: a page that does not open comes back with status 0. */
+  read(url: string, timeoutMs: number): Promise<RenderedPage>;
+  close(): Promise<void>;
+}
+
+/** After the network goes quiet, a moment for the last state update to paint. */
+const CRAWL_SETTLE_MS = 400;
+/** Sites with polling or sockets never go quiet; do not wait for them for ever. */
+const CRAWL_IDLE_MS = 3_500;
+
+/**
+ * One browser, opened once, for reading several pages of a client-rendered site (the site
+ * crawl). Same guards as the single-page render above: every navigation and every
+ * subresource goes through the SSRF check, and service workers are bypassed so that no
+ * request is made outside the interception. Throws when no browser can be started.
+ */
+export async function openPageRenderer(): Promise<PageRenderer> {
+  const browser = await launchHeadlessBrowser({ defaultViewport: { width: 1280, height: 900 } });
+
+  const read = async (url: string, timeoutMs: number): Promise<RenderedPage> => {
+    const nothing: RenderedPage = { finalUrl: url, status: 0, headers: {}, html: "" };
+    let context: import("puppeteer-core").BrowserContext | null = null;
+    // The page as last read, for one that is still changing when its time is up.
+    let latest = nothing;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cut = new Promise<RenderedPage>((resolve) => {
+      timer = setTimeout(() => resolve(latest), timeoutMs);
+    });
+    const work = (async () => {
+      const started = Date.now();
+      const safeUrl = (await assertScannableUrl(url)).url;
+      // A context of its own gives the page its own window. A second tab in a shared window is
+      // a background tab, where requestAnimationFrame never fires, and React Helmet sets the
+      // page's title, description and canonical in one: every page then seems to keep the
+      // homepage's title.
+      context = await browser.createBrowserContext();
+      const page = await context.newPage();
+      await page.setBypassServiceWorker(true);
+      // An alert() would otherwise hold the page open until the timeout.
+      page.on("dialog", (dialog) => void dialog.dismiss().catch(() => undefined));
+      await guardBrowserRequests(page);
+      const response = await page.goto(safeUrl, { waitUntil: "domcontentloaded", timeout: timeoutMs });
+      const left = () => timeoutMs - (Date.now() - started) - CRAWL_SETTLE_MS - 300;
+      await page
+        .waitForNetworkIdle({ idleTime: 500, concurrency: 2, timeout: Math.max(500, Math.min(CRAWL_IDLE_MS, left())) })
+        .catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, CRAWL_SETTLE_MS));
+      // Two painted frames, so nothing queued for the next frame is missed.
+      const painted = await Promise.race([
+        page.evaluate(() => new Promise<boolean>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))),
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 2_000)),
+      ]);
+      if (!painted) return nothing;
+      // Read until two looks agree: a client-side redirect or a late fetch can still be landing.
+      const answer = { status: response?.status() ?? 0, headers: response?.headers() ?? {} };
+      latest = { ...answer, finalUrl: page.url(), html: await page.content() };
+      for (let look = 0; look < 3 && left() > 0; look += 1) {
+        await new Promise((resolve) => setTimeout(resolve, CRAWL_SETTLE_MS));
+        const next: RenderedPage = { ...answer, finalUrl: page.url(), html: await page.content() };
+        const steady = next.finalUrl === latest.finalUrl && Math.abs(next.html.length - latest.html.length) <= latest.html.length * 0.02;
+        latest = next;
+        if (steady) break;
+      }
+      return latest;
+    })().catch(() => latest);
+    try {
+      return await Promise.race([work, cut]);
+    } finally {
+      clearTimeout(timer);
+      await (context as import("puppeteer-core").BrowserContext | null)?.close().catch(() => undefined);
+    }
+  };
+
+  return { read, close: () => browser.close().catch(() => undefined) };
 }

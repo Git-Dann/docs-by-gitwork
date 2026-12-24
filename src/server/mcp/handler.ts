@@ -111,6 +111,8 @@ import { setWikiMetricsConfig } from "@/server/wiki-metrics";
 import { listStarters, getStarterBySlug, recordStarterUsage } from "@/server/starters";
 import { buildSkillMarkdown } from "@/server/starters-package";
 import { runAgentScan, buildAgentVerdict } from "@/server/pulse-agent";
+import { getFindingStates } from "@/server/pulse-findings";
+import { scanFixFacts } from "@/server/pulse-fix-facts";
 import { canViewPulseScan, createPulseScanRecord, getPulseScan, listPulseScans, runAnalysis } from "@/server/pulse";
 import { isDatabaseError } from "@/lib/api-response";
 import { after } from "next/server";
@@ -912,8 +914,9 @@ const pulseScanToolSchema = z.object({
   targetMarkets: z.array(z.string().trim().min(1).max(16)).max(30).optional(),
   saveToClient: z.string().trim().min(1).max(200).optional(),
   projectName: z.string().trim().min(1).max(200).optional(),
-}).refine((value) => Boolean(value.url) !== Boolean(value.githubRepo), { message: "Pass exactly one of url or githubRepo." });
-const pulseResultToolSchema = z.object({ scanId: z.string().min(1) });
+  compareTo: z.string().trim().min(3).max(2_000).optional(),
+}).refine((value) => Boolean(value.url) || Boolean(value.githubRepo), { message: "Pass url, githubRepo, or both." });
+const pulseResultToolSchema = z.object({ scanId: z.string().min(1), handover: z.boolean().optional() });
 const listPulseScansSchema = z.object({
   client: z.string().optional(),
   limit: z.number().int().min(1).max(100).optional(),
@@ -3486,13 +3489,14 @@ const TOOLS: ToolDef[] = [
       "Chrome Web Store listing) or a GitHub repo, and return a compact verdict covering only the checks that apply " +
       "to that product: " +
       "health score, confirmed issues, live Supabase RLS check, security/TLS/accessibility grades, " +
-      "compliance gaps for target markets, and top fixes. Ideal to validate an AI-built app before shipping. " +
+      "compliance gaps for target markets, and `issues`: every open problem worst first, each with why it matters and " +
+      "how to fix it. Ideal to validate an AI-built app before shipping: scan, fix the issues, scan again. " +
       "Synchronous (~15–30s). Requires the 'Manage Pulse' permission.",
     inputSchema: {
       type: "object",
       properties: {
-        url: { type: "string", description: "The https:// URL to scan (website, API, or a store listing link). Pass this OR githubRepo." },
-        githubRepo: { type: "string", description: "owner/repo to scan its source. Pass this OR url." },
+        url: { type: "string", description: "The https:// URL to scan (website, API, or a store listing link). Pass githubRepo as well to scan the live product and its code together, which settles far more checks." },
+        githubRepo: { type: "string", description: "owner/repo to scan its source, on its own or together with url." },
         platform: { type: "string", enum: [...PULSE_PLATFORMS], description: "What the product is. Optional: a store link or a repo's detected shape overrides it." },
         targetMarkets: { type: "array", items: { type: "string" }, description: "Optional jurisdiction codes the product serves (e.g. EU, UK, US, US-CA)." },
         saveToClient: {
@@ -3504,6 +3508,12 @@ const TOOLS: ToolDef[] = [
             "verdict returned now is the quick one. Needs permission to run AI scans.",
         },
         projectName: { type: "string", description: "Name for the saved scan (with saveToClient). Defaults to the repo or host." },
+        compareTo: {
+          type: "string",
+          description:
+            "Optional URL or owner/repo already scanned in Foundry (often the same as url). The verdict then has `comparison`: what is new, " +
+            "fixed and still open since that scan. Use it after fixing issues to see that they went and nothing else broke. Takes a minute or two.",
+        },
       },
       additionalProperties: false,
     },
@@ -3515,8 +3525,8 @@ const TOOLS: ToolDef[] = [
         // checks, so it needs the AI gate as well, and the client must be in the caller's scope.
         assertCan(user, canGenerateAi, "run AI-powered Pulse scans");
         const client = await resolveClient(user, parsed.saveToClient);
-        const inputType = parsed.githubRepo ? ("GITHUB_REPO" as const) : ("URL" as const);
-        const projectName = parsed.projectName ?? parsed.githubRepo ?? new URL(parsed.url!).hostname;
+        const inputType = parsed.url ? ("URL" as const) : ("GITHUB_REPO" as const);
+        const projectName = parsed.projectName ?? (parsed.url ? new URL(parsed.url).hostname : parsed.githubRepo!);
         const { scan, aiConfig } = await createPulseScanRecord({
         workspaceId: user.workspaceId,
           projectName,
@@ -3542,17 +3552,24 @@ const TOOLS: ToolDef[] = [
       const { loadCheckPolicy } = await import("@/server/check-config");
       const checkPolicy = await loadCheckPolicy(user.workspaceId);
       const verdict = await withWorkspaceGithub(user.workspaceId, () =>
-        runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets, checkPolicy }),
+        runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets, checkPolicy,
+          compare: parsed.compareTo ? { workspaceId: user.workspaceId, target: parsed.compareTo, canSee: canSeeAllClients(user) ? undefined : (id) => canViewPulseScan(user, id, () => assignedClientIds(user)) } : undefined,
+        }),
       );
       return textResult(verdict, verdict.summary);
     },
   },
   {
     name: "pulse_scan_result",
-    description: "Fetch the compact verdict for an existing Pulse scan by its scanId (e.g. a full in-app scan).",
+    description: "Fetch the compact verdict for an existing Pulse scan by its scanId (e.g. a full in-app scan): the release decision, " +
+      "score, and `issues`, every open problem worst first with why it matters and how to fix it. Use it to fix what a scan found. " +
+      "With handover: true it returns the product handover instead: what the product is, what to work on, how to run it, and its pages, API, data, services and settings. Use that to learn a codebase you have not seen.",
     inputSchema: {
       type: "object",
-      properties: { scanId: { type: "string", description: "The Pulse scan id." } },
+      properties: {
+        scanId: { type: "string", description: "The Pulse scan id." },
+        handover: { type: "boolean", description: "Return the product handover (Markdown) instead of the verdict." },
+      },
       required: ["scanId"],
       additionalProperties: false,
     },
@@ -3571,6 +3588,12 @@ const TOOLS: ToolDef[] = [
       if (scan.status !== "COMPLETED" && scan.status !== "FAILED") {
         const note = "Still running. Call pulse_scan_result again in a minute or two.";
         return textResult({ scanId: scan.id, status: scan.status, note }, `Scan ${scan.id} is ${scan.status}: ${note}`);
+      }
+      const found = await getFindingStates(scan.id);
+      if (parsed.handover) {
+        const { scanHandover } = await import("@/server/pulse-map/read");
+        const handover = await scanHandover(scan, found, user.workspaceId, user.role);
+        return textResult({ scanId: scan.id, handover }, `The handover for ${scan.projectName}.`);
       }
       const verdict = buildAgentVerdict({
         url: scan.inputUrl ?? scan.inputGithubRepo ?? scan.projectName,
@@ -3603,6 +3626,11 @@ const TOOLS: ToolDef[] = [
         name: scan.projectName,
         relevance: scan.scoreBreakdown?.relevance,
         inputType: scan.inputType,
+        // Without this a site-and-code scan was judged by the site's rules, and could pass here
+        // while the app blocked it.
+        withSource: scan.inputType === "URL" && Boolean(scan.inputGithubRepo),
+        states: found.states,
+        fixFacts: await scanFixFacts(scan.id, user.workspaceId, user.role),
       });
       return textResult(verdict, verdict.summary);
     },

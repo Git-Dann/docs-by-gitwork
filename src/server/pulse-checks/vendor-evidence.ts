@@ -208,7 +208,14 @@ export function statusPageLinks(html: string, scannedHost: string): StatusLink[]
   const seen = new Set<string>();
   for (const { url } of absoluteLinks(html)) {
     const h = url.hostname.toLowerCase();
-    if (h === scannedHost.toLowerCase() || h === host) continue;
+    if (h === scannedHost.toLowerCase() || h === host) {
+      // plausible.io links its own /status, which forwards to status.plausible.io.
+      if (/^\/(?:system-?)?status\/?$/i.test(url.pathname) && !seen.has(h)) {
+        seen.add(h);
+        out.push({ url: url.href, provider: null, monitor: false, own: true });
+      }
+      continue;
+    }
     const linkedOrg = registrableDomain(h) ?? h;
     let match: StatusLink | null = null;
     const monitor = MONITOR_STATUS_HOSTS.find(([d]) => hostIs(h, d));

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * client_facts (§374): the chat's own client's fact sheet only (the permission wall: another
  * client is a switch_client away), prices following canSeeMoney, registered with the Foundry
- * source, refused in a whole-company chat, and last in the tool list.
+ * source, and refused in a whole-company chat.
  */
 
 const listClientFacts = vi.hoisted(() => vi.fn());
@@ -51,8 +51,8 @@ beforeEach(() => {
 });
 
 describe("client_facts", () => {
-  it("is last in the tool list, belongs to Foundry, takes no client and is in the guidance", () => {
-    const t = DISPATCH_TOOLS.at(-1)!;
+  it("comes after search_knowledge in the tool list, belongs to Foundry, takes no client and is in the guidance", () => {
+    const t = DISPATCH_TOOLS.find((x) => x.name === "client_facts")!;
     expect(t.name).toBe("client_facts");
     expect(Object.keys((t.input_schema as { properties: object }).properties)).toEqual(["kind"]);
     expect(sourceOfTool("client_facts")).toBe("foundry");

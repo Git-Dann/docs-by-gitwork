@@ -100,6 +100,7 @@ export const CHECK_JURISDICTIONS: Record<string, JurisdictionCode[]> = {
   consent_no_tracking_before_choice: ["EU", "UK"],
   consent_no_tracking_cookies_before_choice: ["EU", "UK"],
   consent_reject_honoured: ["EU", "UK"],
+  cookie_lifetime_over_13_months: ["EU", "UK"],
   transfer_impact_assessment: ["EU", "UK"],
   vat_number_displayed: ["EU", "UK"],
 

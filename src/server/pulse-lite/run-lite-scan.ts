@@ -26,8 +26,18 @@ import { applyPrivateRepoPolicy, type RepoVisibility } from "@/server/pulse-chec
 import { answeredByCodeHealth, runCodeHealth, SUPERSEDED_BY_CODE_HEALTH, type CodeHealthReport } from "@/server/code-health";
 import { runBrowserAgent } from "@/server/pulse-agents/browser-agent";
 import { runRenderedA11yAgent } from "@/server/pulse-agents/rendered-a11y-agent";
+import { collectRepoFacts, collectSiteFacts, createFactCollector } from "@/server/pulse-agents/fix-facts";
+import type { FixFacts } from "@/lib/pulse-fix-kit/facts";
+import { buildProductMap } from "@/lib/pulse-map/build";
+import type { ProductMap } from "@/types/pulse-map";
 import { runConsentTrackingAgent } from "@/server/pulse-agents/consent-tracking-agent";
+import { runPrivacyPagesAgent } from "@/server/pulse-agents/privacy-pages-agent";
+import { buildCookieInventory, evaluateCookieLifetimes } from "@/server/pulse-privacy/cookies";
+import type { CookieInventory } from "@/types/pulse-privacy";
 import { runSiteCrawlAgent } from "@/server/pulse-agents/site-crawl-agent";
+import { runSpeedLab } from "@/server/pulse-agents/speed-lab";
+import { applySpeedLab, SPEED_LAB_KEYS } from "@/server/pulse-speed/checks";
+import type { SpeedLab } from "@/types/pulse-speed";
 import { CRAWL_EVIDENCE_KEYS, crawlEvidencePages, upgradeFromCrawl } from "@/server/pulse-checks/crawl-evidence";
 import { assertScannableUrl } from "./url-guard";
 import { annotateTrust } from "@/server/pulse-checks/confidence";
@@ -39,11 +49,12 @@ import {
   recordDecision,
   relevanceRuleFor,
   WEB_PLATFORMS,
+  type RelevanceDecision,
   type RelevanceSummary,
   type RepoShape,
   type ScanContext,
 } from "@/server/pulse-checks/check-relevance";
-import { featuresFromPage, featuresFromRepo } from "@/server/pulse-checks/product-features";
+import { featuresFromPage, featuresFromRepo, opensOnSignIn } from "@/server/pulse-checks/product-features";
 import { classifyGenericRepo } from "@/server/pulse-checks/repo-kind";
 import { normalizePulsePlatform } from "@/server/pulse-checks/platform-applicability";
 import { buildPlatformCoverageCheck } from "@/server/pulse-checks/platform-coverage";
@@ -62,6 +73,8 @@ import type {
   DeployAgentInsights,
   CodeAgentInsights,
 } from "@/types/pulse";
+import type { CapturedImage, ScanEvidence, ScanPages } from "@/types/pulse-evidence";
+import { buildPageTable, keepReported } from "@/server/pulse-checks/page-table";
 
 export interface LiteScanInput {
   inputType: "URL" | "GITHUB_REPO";
@@ -80,6 +93,17 @@ export interface LiteScanInput {
    * the public scan already declares what it could not assess.
    */
   renderJs?: boolean;
+  /**
+   * Measure the page's speed in Pulse's own browser (speed-lab.ts, up to 45 seconds, after
+   * everything else). Default: the same as `renderJs`. "Check again" turns it off for a
+   * finding that is not about speed (SPEED_LAB_KEYS).
+   */
+  measureSpeed?: boolean;
+  /**
+   * Take pictures of the page at three widths and open up to three more pages in the browser.
+   * Defaults to `renderJs`. Off, every check still runs on the scanned page.
+   */
+  captureEvidence?: boolean;
   /** Workspace policy loaded by the authenticated orchestration path. */
   checkPolicy?: CheckPolicy;
   /**
@@ -101,6 +125,10 @@ export interface LiteScanResult {
   browserInsights: BrowserAgentInsights | null;
   deployInsights: DeployAgentInsights | null;
   codeInsights: CodeAgentInsights | null;
+  /** Pulse's own speed measurement. Null when it did not run. */
+  speedLab: SpeedLab | null;
+  /** What the site stores on a visitor's device, by name. Null when no browser looked. */
+  cookies: CookieInventory | null;
   /** The full-checkout code measure (repo scans only). Null when it did not run. */
   codeHealth: CodeHealthReport | null;
   homepageUrl: string | null;
@@ -124,11 +152,29 @@ export interface LiteScanResult {
    * "not assessed" note. Hidden checks are not in `checks` at all.
    */
   relevance: RelevanceSummary;
+  /** Each held-back check and why, so a combined scan can tell what neither half used. */
+  heldBack: ReadonlyMap<string, RelevanceDecision>;
+  /** Where on the page each problem is, and the pictures it is drawn on (site scans only). */
+  evidence: ScanEvidence | null;
+  images: CapturedImage[];
+  /** Every page the crawl read or tried to (site scans only). */
+  pages: ScanPages | null;
+  /** What the ready-made fixes are written from (lib/pulse-fix-kit). Null when nothing was read. */
+  fixFacts: FixFacts | null;
+  /** What the repository is made of, for the handover. Null when no code was read. */
+  productMap: ProductMap | null;
 }
 
 export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult> {
   const includePageSpeed = input.includePageSpeed ?? true;
   const renderJs = input.renderJs ?? includePageSpeed;
+  const measureSpeed = input.measureSpeed ?? renderJs;
+  const captureEvidence = renderJs && (input.captureEvidence ?? true);
+  let evidence: ScanEvidence | null = null;
+  let images: CapturedImage[] = [];
+  let pages: ScanPages | null = null;
+  let fixFacts: FixFacts | null = null;
+  let productMap: ProductMap | null = null;
 
   // De-dup + stable ordering across every wave; first writer of a checkKey wins.
   const seen = new Map<string, PulseScanCheckInput>();
@@ -157,7 +203,7 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
     features: new Set(),
   };
   const relevance = emptyRelevanceSummary();
-  const heldBack = new Set<string>();
+  const heldBack = new Map<string, RelevanceDecision>();
   // Set once, before any repo check is ingested. null (a URL scan, or GitHub would not
   // say) changes nothing — see private-repo.ts.
   let repoIsPrivate: RepoVisibility = null;
@@ -168,6 +214,9 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
   // stays append-only.
   const awaitingCrawl = new Map<string, PulseScanCheckInput>();
   let holdForCrawl = false;
+  // The same idea for checks the speed lab can answer by measuring: held until it has run.
+  const awaitingSpeed = new Map<string, PulseScanCheckInput>();
+  let holdForSpeed = false;
   const ingest = (input0: PulseScanCheckInput[]): Promise<void> => {
     let batch = input0;
     if (holdForCrawl) {
@@ -177,13 +226,17 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
         else if (!awaitingCrawl.has(c.checkKey)) awaitingCrawl.set(c.checkKey, c);
       }
     }
+    if (holdForSpeed) {
+      for (const c of batch) if (SPEED_LAB_KEYS.has(c.checkKey) && !awaitingSpeed.has(c.checkKey)) awaitingSpeed.set(c.checkKey, c);
+      batch = batch.filter((c) => !SPEED_LAB_KEYS.has(c.checkKey));
+    }
     const fresh: PulseScanCheckInput[] = [];
     for (const c of applyCheckPolicy(batch, input.checkPolicy).map((c) => applyAbsencePolicy(applyPrivateRepoPolicy(c, repoIsPrivate), relevanceCtx.target.kind))) {
       if (seen.has(c.checkKey) || heldBack.has(c.checkKey)) continue;
       const decision = decideRelevance(c, relevanceRuleFor(c.checkKey), relevanceCtx);
       recordDecision(relevance, decision);
       if (!decision.show) {
-        heldBack.add(c.checkKey);
+        heldBack.set(c.checkKey, decision);
         continue;
       }
       // Trust layer — stamp confidence + bucket centrally (covers every probe).
@@ -207,6 +260,8 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
   let deployInsights: DeployAgentInsights | null = null;
   let codeInsights: CodeAgentInsights | null = null;
   let codeHealth: CodeHealthReport | null = null;
+  let speedLab: SpeedLab | null = null;
+  let cookies: CookieInventory | null = null;
   let homepageUrl: string | null = null;
   let detectedMarkets: JurisdictionCode[] = [];
   let urlTargetBlocked = false;
@@ -236,6 +291,7 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
     const SOURCE_ONLY = new Set(["IOS_APP", "ANDROID_APP", "CROSS_PLATFORM_MOBILE", "DESKTOP_APP", "CHROME_EXTENSION", "CLI_TOOL"]);
     // The crawl rides the same switch as rendering and never reads a store listing.
     holdForCrawl = renderJs && !store;
+    holdForSpeed = measureSpeed && !store;
     const urlEnginePlatform = !store && SOURCE_ONLY.has(normalizePulsePlatform(input.platform)) ? "MARKETING_SITE" : input.platform;
     const urlResult = await runUrlChecks(safeUrl, urlEnginePlatform, onWave, input.targetMarkets, {
       renderJs,
@@ -245,6 +301,7 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
         // The website of an iOS / Android product has that app by definition.
         if (["IOS_APP", "ANDROID_APP", "CROSS_PLATFORM_MOBILE"].includes(relevanceCtx.platform)) features.add("mobile_app");
         relevanceCtx.features = features;
+        relevanceCtx.signInPage = opensOnSignIn(page.html, page.finalUrl);
         // A URL that answers with JSON is an API, whatever the dropdown said — and is
         // judged as one: an API scanned as "iOS app" is not asked for an About page.
         if (answersAsApi(safeUrl, page.contentType)) {
@@ -331,7 +388,13 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
     // on the internal path (it launches Chromium, so it rides the same switch as rendering).
     const runRenderedA11y = collectorPlan.browser && renderJs && !storeTarget && !urlTargetBlocked
       && relevanceCtx.target.kind === "website";
-    const [deployOutcome, browserOutcome, a11yOutcome, consentOutcome, crawlOutcome] = await Promise.all([
+    const factCollector = runRenderedA11y && captureEvidence ? createFactCollector() : null;
+    // Reads up to 15 pages of the site, on the internal path only, so it is never offered to
+    // the anonymous public scan. Shared: the privacy pass works from the pages it finds.
+    const crawlRun = runRenderedA11y
+      ? Promise.allSettled([runSiteCrawlAgent(safeUrl)]).then(([result]) => result)
+      : null;
+    const [deployOutcome, browserOutcome, a11yOutcome, consentOutcome, crawlOutcome, privacyOutcome] = await Promise.all([
       collectorPlan.deploy
         ? Promise.allSettled([runDeployAgent(safeUrl, { useEnvVercelToken: input.useEnvVercelToken === true })]).then(([result]) => result)
         : Promise.resolve(null),
@@ -339,18 +402,21 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
         ? Promise.allSettled([runBrowserAgent(safeUrl)]).then(([result]) => result)
         : Promise.resolve(null),
       runRenderedA11y
-        ? Promise.allSettled([runRenderedA11yAgent(safeUrl)]).then(([result]) => result)
+        ? Promise.allSettled([runRenderedA11yAgent(safeUrl, { capture: captureEvidence, facts: factCollector ?? undefined })]).then(([result]) => result)
         : Promise.resolve(null),
       // Same conditions: a reachable website, internal path. Its own browser, because
       // the test needs an empty profile — a first visit with no stored consent.
       runRenderedA11y
         ? Promise.allSettled([runConsentTrackingAgent(safeUrl, resolveTargetMarkets(input.targetMarkets, detectedMarkets).effective)]).then(([result]) => result)
         : Promise.resolve(null),
-      // Same conditions again: a reachable website, internal path. Reads up to 15 pages
-      // of the site, so it is never offered to the anonymous public scan.
-      runRenderedA11y
-        ? Promise.allSettled([runSiteCrawlAgent(safeUrl)]).then(([result]) => result)
-        : Promise.resolve(null),
+      crawlRun,
+      // Types made-up details into forms (and sends none of them), so never for the public scan.
+      crawlRun
+        ? crawlRun.then(async (crawl) => {
+            const [result] = await Promise.allSettled([runPrivacyPagesAgent(crawl.status === "fulfilled" ? crawl.value.observation : null)]);
+            return result;
+          })
+        : null,
     ]);
 
     // `collectorOutcome` (not the bare settled status) decides COMPLETED vs ERROR —
@@ -382,7 +448,10 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
     // answer to "could a keyboard user reach this?" when no browser ran.
     if (a11yOutcome) {
       collectorExecutions.push(collectorOutcome("rendered-a11y", a11yOutcome));
-      if (a11yOutcome.status === "fulfilled") pending.push(ingest(a11yOutcome.value.checks));
+      if (a11yOutcome.status === "fulfilled") {
+        pending.push(ingest(a11yOutcome.value.checks));
+        ({ evidence, images } = a11yOutcome.value);
+      }
     } else {
       collectorExecutions.push({ name: "rendered-a11y", outcome: "NOT_APPLICABLE" });
     }
@@ -401,13 +470,48 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
       collectorExecutions.push({ name: "site-crawl", outcome: "NOT_APPLICABLE" });
     }
 
+    if (privacyOutcome) {
+      collectorExecutions.push(collectorOutcome("privacy-pages", privacyOutcome));
+      const consent = consentOutcome?.status === "fulfilled" ? consentOutcome.value : null;
+      const more = privacyOutcome.status === "fulfilled" ? privacyOutcome.value : null;
+      if (more) pending.push(ingest(more.checks));
+      cookies = buildCookieInventory([...(consent?.stored ?? []), ...(more?.readings ?? [])], {
+        policy: more?.policy ?? null,
+        acceptSeen: Boolean(consent?.observation?.acceptControl),
+        rejectPressed: Boolean(consent?.observation?.afterReject),
+      });
+      pending.push(ingest([evaluateCookieLifetimes(cookies)]));
+    } else {
+      collectorExecutions.push({ name: "privacy-pages", outcome: "NOT_APPLICABLE" });
+    }
+
     // The held homepage-only checks, improved by the pages the crawl read where they can be.
     // With no crawl, or a failed one, they go in exactly as the homepage left them.
     holdForCrawl = false;
     const held = [...awaitingCrawl.values()];
     awaitingCrawl.clear();
     const crawlObservation = crawlOutcome?.status === "fulfilled" ? crawlOutcome.value.observation : null;
+    // Kept off the public scan with the rest of the browser work. A failure costs the ready-made
+    // fixes some detail and the scan nothing.
+    const factsRun = factCollector ? collectSiteFacts(safeUrl, factCollector, crawlObservation).catch(() => null) : null;
+    if (crawlObservation && captureEvidence) pages = buildPageTable(crawlObservation, evidence);
     if (held.length > 0) pending.push(ingest(crawlObservation ? upgradeFromCrawl(held, crawlEvidencePages(crawlObservation)) : held));
+
+    // Last, and alone: the other browsers have closed, so they cannot slow this one down.
+    if (measureSpeed && collectorPlan.browser && !storeTarget && !urlTargetBlocked && relevanceCtx.target.kind === "website") {
+      const outcome = await Promise.allSettled([runSpeedLab(safeUrl)]).then(([result]) => result);
+      collectorExecutions.push(collectorOutcome("speed-lab", outcome));
+      if (outcome.status === "fulfilled") speedLab = outcome.value.lab;
+    } else {
+      collectorExecutions.push({ name: "speed-lab", outcome: "NOT_APPLICABLE" });
+    }
+    // Without a reading, the held checks go in with the answers they already had.
+    holdForSpeed = false;
+    const heldForSpeed = [...awaitingSpeed.values()];
+    awaitingSpeed.clear();
+    pending.push(ingest(speedLab ? applySpeedLab(heldForSpeed, speedLab, collected.filter((c) => c.checkKey.startsWith("crux_"))) : heldForSpeed));
+
+    fixFacts = await factsRun;
 
     // The source collectors are not merely absent from a URL scan — they are
     // UNAVAILABLE, and for a reason the customer can act on. Recording nothing
@@ -462,11 +566,16 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
       heldSampled.push(...batch.filter((c) => superseded.has(c.checkKey)));
       return ingest(batch.filter((c) => !superseded.has(c.checkKey)));
     };
+    let everyFileAnswered: string[] = [];
+    let everyFileSecrets: { file: string; type: string }[] | null = null;
     const codeHealthRun = (snapshot?.accessible === false ? Promise.resolve(null) : runCodeHealth(repo)).then((r) => {
-      if (!r) return;
+      if (!r) return null;
       if (r.report) { codeHealth = r.report; collectorCompleted("code-health"); }
       else collectorFailed("code-health", new Error(r.unavailable ?? "did not run"));
+      everyFileAnswered = r.answered ?? [];
+      everyFileSecrets = r.exposedSecrets ?? null;
       pending.push(ingest(r.checks));
+      return r.productMap;
     });
     const [ghResult, codeResult] = await Promise.all([
       runGithubChecks(repo, executionPlatform, repoShape).then((r) => { collectorCompleted("github-checks"); pending.push(repoIngest(r.checks)); return r; }).catch((error) => { collectorFailed("github-checks", error); return { checks: [], techStack: [] as string[], nativePlatform: null }; }),
@@ -475,9 +584,14 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
     ]);
     // Release every held sampled check the full measure did not actually answer: all of
     // them when it failed, and Dependabot's library answer when the lockfile audit could not run.
-    const answered = answeredByCodeHealth(codeHealth);
+    const answered = answeredByCodeHealth(codeHealth, { answered: everyFileAnswered });
+    // The facts panel counts credentials from the insights, so they must agree with the check.
+    if (everyFileSecrets && codeInsights) codeInsights = { ...(codeInsights as CodeAgentInsights), exposedSecrets: everyFileSecrets };
     const released = heldSampled.filter((c) => !answered.has(c.checkKey));
     if (released.length > 0) pending.push(ingest(released));
+    // The full checkout when there was one, otherwise the files the checks read through the API.
+    productMap = (await codeHealthRun) ?? (snapshot?.accessible ? buildProductMap(snapshot) : null);
+    if (captureEvidence) fixFacts = await collectRepoFacts(snapshot, repoIsPrivate).catch(() => null);
     techStack = ghResult.techStack;
     homepageUrl = codeResult?.insights.homepageUrl ?? null;
 
@@ -528,11 +642,18 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
     deployInsights,
     codeInsights,
     codeHealth,
+    speedLab,
+    cookies,
     homepageUrl,
     detectedMarkets,
     collectorExecutions,
     executionPlatform,
     appName,
     relevance: { ...relevance, target: relevanceCtx.target.kind },
+    heldBack,
+    ...keepReported(collected, evidence, pages),
+    images,
+    fixFacts,
+    productMap,
   };
 }

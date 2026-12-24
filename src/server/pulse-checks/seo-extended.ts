@@ -30,6 +30,9 @@ export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseSc
   // Sitemaps live at the root, whatever page was scanned.
   const origin = siteOrigin(httpsUrl);
   const html = ctx.pageResult.html;
+  // Google runs a page's JavaScript before it reads structured data and links, so those are
+  // judged on the rendered page. The canonical and the ownership tags stay on the served HTML.
+  const rendered = ctx.contentHtml ?? html;
   const checks: PulseScanCheckInput[] = [];
 
   if (platformIs(ctx.platform, "API_BACKEND", "CLI_TOOL", "IOS_APP", "ANDROID_APP", "CROSS_PLATFORM_MOBILE")) {
@@ -54,7 +57,7 @@ export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseSc
 
   // Schema markup checks
   const hasJsonLd = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
-  const schemaMatches = html.match(hasJsonLd) ?? [];
+  const schemaMatches = rendered.match(hasJsonLd) ?? [];
   const schemaContent = schemaMatches.join(" ").toLowerCase();
 
   const hasFaqSchema = schemaContent.includes('"faqpage"') || schemaContent.includes('"@type":"faqpage"');
@@ -123,7 +126,7 @@ export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseSc
   checks.push({ category: CATEGORIES.SEO, checkKey: "canonical_self_referencing", label: "Self-referencing canonical on key pages", status: hasSelfCanonical ? "PASS" : "WARN", detail: hasSelfCanonical ? `Self-referencing canonical present: ${canonicalUrl}` : canonicalUrl ? `Canonical points to a different URL (${canonicalUrl}) rather than this page — confirm this is intentional (e.g. a deliberate cross-domain canonical).` : "No self-referencing canonical — add a canonical tag on every page pointing to itself to prevent duplicate content from URL parameters and sorting." });
 
   // Google Business Profile
-  const hasGBP = /google\.com\/maps|maps\.google\.com|g\.page\/|google.*business.*profile|google.*my.*business/i.test(html);
+  const hasGBP = /google\.com\/maps|maps\.google\.com|g\.page\/|google.*business.*profile|google.*my.*business/i.test(rendered);
   checks.push({ category: CATEGORIES.SEO, checkKey: "google_business_profile", label: "Google Business Profile signals", status: hasGBP ? "PASS" : "WARN", detail: hasGBP ? "Google Business Profile signals detected." : "No Google Business Profile signals — a verified GBP is essential for local SEO and appears in Knowledge Panel searches." });
 
   // Bing Webmaster
@@ -134,7 +137,7 @@ export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseSc
   // Any internal page linked from a homepage <nav> is one click deep. Absolute same-host URLs
   // count too — WordPress, Anthropic and MercadoLivre write nav links as https://host/path.
   // Only <a href> anchors count: an SVG <use href="/icons/sprite.svg#menu"> is not a link.
-  const navLinks = html.match(/<nav[^>]*>[\s\S]*?<\/nav>/gi) ?? [];
+  const navLinks = rendered.match(/<nav[^>]*>[\s\S]*?<\/nav>/gi) ?? [];
   const siteHost = ctx.hostname.toLowerCase().replace(/^www\./, "");
   const deepLinks = Array.from(navLinks.join("").matchAll(/<a\b[^>]*?\shref\s*=\s*["']([^"'#][^"']*)["']/gi)).filter((m) => {
     try {
@@ -144,7 +147,7 @@ export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseSc
       return false;
     }
   });
-  checks.push({ category: CATEGORIES.SEO, checkKey: "internal_link_depth", label: "Key pages within 3 clicks of homepage", status: deepLinks.length > 0 ? "PASS" : "WARN", detail: deepLinks.length > 0 ? "Homepage navigation links to internal pages — those pages are one click from the homepage." : "No internal page links found in a <nav> element of the static homepage HTML — ensure important pages are reachable within 3 clicks from the homepage (navigation rendered only by JavaScript may be invisible to some crawlers)." });
+  checks.push({ category: CATEGORIES.SEO, checkKey: "internal_link_depth", label: "Key pages within 3 clicks of homepage", status: deepLinks.length > 0 ? "PASS" : "WARN", detail: deepLinks.length > 0 ? "Homepage navigation links to internal pages — those pages are one click from the homepage." : `No internal page links found in a <nav> element of the homepage${rendered === html ? " HTML" : ", read after it was rendered"}. Make sure important pages can be reached within 3 clicks of the homepage.` });
 
   return checks;
 }

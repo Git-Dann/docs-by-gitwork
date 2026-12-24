@@ -27,6 +27,7 @@ import {
   queryOsv,
   type LockedPackage,
 } from "../dependencies";
+import { dependencyChecks } from "../checks";
 
 /**
  * Fixtures are stored with a `.fixture` suffix so this repo's own dependency scanners
@@ -255,6 +256,7 @@ function fakeFetch(osv: FakeOsv) {
         }),
       });
     }
+    if (u.startsWith("https://api.first.org/")) return Response.json({ data: [{ cve: "CVE-2020-8203", epss: "0.02" }] });
     const id = decodeURIComponent(u.split("/vulns/")[1] ?? "");
     const v = osv.vulns[id];
     return v ? Response.json(v) : new Response("not found", { status: 404 });
@@ -542,5 +544,47 @@ describe("Gradle, NuGet and Swift Package Manager lockfiles", () => {
     const audit = await auditDependencies({ ...co, fetchImpl: impl, now: NOW });
     expect(audit.status).toBe("checked");
     expect(audit.vulnerable.map((v) => `${v.name}@${v.version}`)).toEqual(["github.com/apple/swift-nio@2.29.0"]);
+  });
+});
+
+// ── Malicious packages ──────────────────────────────────────────────────────
+// Real entries: chalk 5.6.1 (September 2025) has MAL-2025-46969 with no severity at all, and
+// ua-parser-js 0.7.29 is a GitHub advisory marked CWE-506.
+describe("a planted package is its own finding", () => {
+  const lock = (deps: Record<string, string>) => ({
+    text: JSON.stringify({ lockfileVersion: 3, packages: Object.fromEntries([["", { dependencies: deps }], ...Object.entries(deps).map(([n, version]) => [`node_modules/${n}`, { version }])]) }),
+  });
+  const run = async (deps: Record<string, string>, osv: FakeOsv) => {
+    const co = await checkout({ "package-lock.json": lock(deps) });
+    return auditDependencies({ ...co, fetchImpl: fakeFetch(osv).impl, now: NOW });
+  };
+
+  it("marks a MAL- entry critical and malicious, though it carries no severity", async () => {
+    const audit = await run({ chalk: "5.6.1" }, { matches: { "npm:chalk@5.6.1": ["MAL-2025-46969"] }, vulns: { "MAL-2025-46969": { id: "MAL-2025-46969", summary: "Malicious code in chalk (npm)" } } });
+    expect(audit.vulnerable[0]).toMatchObject({ severity: "critical", advisories: [{ id: "MAL-2025-46969", malicious: true }] });
+    const planted = dependencyChecks({ dependencies: audit } as never).find((c) => c.checkKey === "dependency_malicious_packages")!;
+    expect(planted).toMatchObject({ status: "FAIL", severity: "CRITICAL", detail: expect.stringContaining("chalk 5.6.1") });
+  });
+
+  it("keeps the mark when the GitHub twin is the one that survives the merge, and reads CWE-506", async () => {
+    const GHSA = { id: "GHSA-2v46-p5h4-248w", summary: "chalk@5.6.1 contains malware", database_specific: { severity: "HIGH" } };
+    const twin = await run({ chalk: "5.6.1" }, { matches: { "npm:chalk@5.6.1": ["MAL-1", GHSA.id] }, vulns: { "MAL-1": { id: "MAL-1", aliases: [GHSA.id] }, [GHSA.id]: GHSA } });
+    expect(twin.vulnerable[0].advisories).toMatchObject([{ id: GHSA.id, malicious: true }]);
+    const cwe = await run({ "ua-parser-js": "0.7.29" }, { matches: { "npm:ua-parser-js@0.7.29": ["GHSA-pjwm-rvh2-c87w"] }, vulns: { "GHSA-pjwm-rvh2-c87w": { id: "GHSA-pjwm-rvh2-c87w", database_specific: { severity: "CRITICAL", cwe_ids: ["CWE-506"] } } } });
+    expect(cwe.vulnerable[0].advisories[0].malicious).toBe(true);
+  });
+
+  it("an ordinary critical bug, a withdrawn entry and npm's placeholder are not malicious", async () => {
+    const audit = await run({ lodash: "4.17.15", left: "1.0.0", evil: "0.0.1-security" }, {
+      matches: { "npm:lodash@4.17.15": [LODASH_CRIT.id], "npm:left@1.0.0": ["MAL-2"], "npm:evil@0.0.1-security": ["MAL-3"] },
+      vulns: { [LODASH_CRIT.id]: LODASH_CRIT, "MAL-2": { id: "MAL-2", withdrawn: "2026-01-01T00:00:00Z" }, "MAL-3": { id: "MAL-3" } },
+    });
+    expect(audit.vulnerable.flatMap((v) => v.advisories).some((a) => a.malicious)).toBe(false);
+    const checks = dependencyChecks({ dependencies: audit } as never);
+    expect(checks.map((c) => [c.checkKey, c.status])).toEqual([["dependency_osv_vulnerabilities", "FAIL"], ["dependency_malicious_packages", "PASS"]]);
+  });
+
+  it("an audit that did not run says nothing about malicious packages", () => {
+    expect(dependencyChecks({ dependencies: null } as never)[1]).toMatchObject({ checkKey: "dependency_malicious_packages", status: "INCONCLUSIVE" });
   });
 });

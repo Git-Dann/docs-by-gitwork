@@ -126,9 +126,28 @@ const MAIL = CATEGORIES.EMAIL;
 /** Does this project do authentication at all? */
 const doesAuth = has(/passport|next-auth|@auth\/|lucia|clerk|auth0|supabase.*auth|devise|django\.contrib\.auth|spring-security|jsonwebtoken|jose\b|bcrypt|argon2/i);
 /** Does it take payments? */
-const doesPayments = has(/stripe|paddle|braintree|adyen|square|paypal|lemonsqueezy|chargebee|recurly/i);
+// "square" alone is an ordinary word (`aspect-square`, `Math.square`), so Square's own names are asked for.
+const doesPayments = has(/stripe|paddle|braintree|adyen|squareup|squarecdn|SQUARE_ACCESS_TOKEN|["'/]square["']|square[-_.](?:connect|payments?-sdk|web-sdk|client)|paypal|lemonsqueezy|chargebee|recurly/i);
+/** A subscription someone pays for. RxJS, GraphQL and Pub/Sub have subscriptions too. */
+export const BILLING_SUBSCRIPTION =
+  /customer\.subscription|\bsubscriptions\.(?:create|update|cancel|retrieve|list)\(|mode\s*[:=]\s*["']subscription["']|["']?subscription_data\b|invoice\.(?:paid|payment_failed|payment_succeeded)|\bbilling_?(?:cycle|period|interval)\b|\brecurring\s*[:=]|past_due|\b(?:stripe|paddle|billing)_?subscription|subscription_(?:payment|created|cancelled|canceled)/i;
+/** Amazon SES by its own names. A bare `ses` ends responses, courses and uses. */
+const SES = "client-sesv?2?\\b|service\\/sesv?2?\\b|\\bSESv?2?Client\\b|client\\(\\s*[\"']sesv?2?[\"']|AWS::SES|AWS\\.SES\\b|email-smtp\\.[\\w-]+\\.amazonaws|SendEmailCommand|django[-_]ses|aws-sdk-ses";
+/** Resend the product. "resend" on its own is a button that sends a code again. */
+const RESEND = "[\"'@/]resend[\"'/]|new Resend\\(|RESEND_API_KEY|resend\\.emails|^resend\\b";
+const PROVIDER = `${RESEND}|sendgrid|postmark|mailgun|${SES}`;
 /** Does it send email? */
-const doesEmail = has(/resend|sendgrid|postmark|mailgun|ses\b|nodemailer|actionmailer|django\.core\.mail|javamail/i);
+const doesEmail = has(new RegExp(`${PROVIDER}|nodemailer|actionmailer|django\\.core\\.mail|javamail`, "im"));
+/** The code around each `html:` body of a message being sent, or "" where there is none. */
+const htmlMessages = (c: Ctx) =>
+  [...c.source.matchAll(/\bhtml\s*[:=]|\bhtmlBody\b|content_type.{0,20}html/gi)]
+    .map((m) => {
+      // The message object: from a little before the body to where the call or object closes.
+      const after = c.source.slice(m.index, m.index + 1500);
+      const end = after.search(/\}\s*\)|\}\s*;|\n\s*\)/);
+      return c.source.slice(Math.max(0, m.index - 400), m.index) + (end === -1 ? after : after.slice(0, end + 1));
+    })
+    .filter((around) => /\bsubject\b|\bsend(?:_?e?mail)?\s*\(/i.test(around));
 /** Is it a service with HTTP endpoints? */
 const isService = has(/express|fastify|@nestjs|next|django|flask|fastapi|rails|spring|gin-gonic|echo\.New|actix/i);
 
@@ -154,6 +173,8 @@ const UNSAFE_SECRET_COMPARE = new RegExp(
   `(?<!typeof\\s+)${NAMED}\\s*(?:===?|!==?)\\s*${PLAIN}|(?<![\\w$.])${PLAIN}\\s*(?:===?|!==?)\\s*${NAMED}`,
   "i",
 );
+
+const CARD_FIELD = "(?:card_?number|cc_?number|credit_?card_?number|cvv2?|cvc|card_?cvc)";
 
 const RULES: Rule[] = [
   // ── Authentication ───────────────────────────────────────────────────────
@@ -539,7 +560,9 @@ const RULES: Rule[] = [
   {
     key: "pay_x_amount_server_side", label: "Charge amounts are set server-side",
     category: PAY, applies: doesPayments,
-    present: (c) => !/amount\s*[:=]\s*(req\.(body|query)|request\.(body|args)|params)\./i.test(c.source),
+    // Not a bare `params.`: that is also what a server function calls its own argument.
+    // Rails is the exception, where params[...] is the request.
+    present: (c) => !/\bamount\s*[:=]\s*(?:(?:Number|parseInt|parseFloat|int)\(\s*)?(?:req\.(?:body|query|params)|request\.(?:body|args|form|json|query_params))\b|\bamount\s*[:=]\s*params\[\s*:/i.test(c.source),
     onMissing: "FAIL",
     pass: "No charge amount was found being read directly from client input.",
     fail: "A charge amount appears to come straight from the request body. A client that controls the price pays what it likes — and because the payment succeeds, nothing in the provider's dashboard looks wrong.",
@@ -548,7 +571,20 @@ const RULES: Rule[] = [
   {
     key: "pay_x_no_card_data", label: "Card numbers never reach the server",
     category: PAY, applies: doesPayments,
-    present: (c) => !/\b(card_?number|cardNumber|cvv|cvc|pan)\b\s*[:=]/i.test(c.source),
+    // Only a card field the application itself reads or stores: from a request, as a database
+    // or schema column, or in its own text box. `const cardNumber = elements.create("cardNumber")`
+    // is Stripe's hosted field, the correct way to do it, and used to FAIL.
+    present: (c) => !new RegExp(
+      `(?:(?:req|request)\\.(?:body|form|json|POST|params)|\\bform(?:Data)?|\\bvalues|\\bbody)(?:\\(\\))?(?:\\.|\\[\\s*["'])${CARD_FIELD}\\b` +
+      // `data.cardNumber` can be a loyalty card. A security code is only ever a payment card's.
+      `|\\b(?:data|payload|input)\\.(?:cvv2?|cvc|card_?cvc)\\b` +
+      `|\\bform(?:Data)?\\.get\\(\\s*["']${CARD_FIELD}["']` +
+      `|params\\[\\s*:${CARD_FIELD}\\b` +
+      `|(?:\\{|,)\\s*${CARD_FIELD}\\b[^{}\\n]{0,200}\\}\\s*=\\s*(?:await\\s+)?(?:req|request)\\.` +
+      `|\\b${CARD_FIELD}\\s*[:=]\\s*(?:z\\.|yup\\.|Joi\\.|String\\b|\\{\\s*type|models\\.|(?:db\\.)?Column\\(|varchar|text\\()` +
+      `|<input\\b[^>]{0,300}\\bname=["']${CARD_FIELD}["']`, "i").test(c.source) &&
+      // A Prisma column (`cardNumber String`), which is read as configuration, not source.
+      !new RegExp(`^[ \\t]+${CARD_FIELD}[ \\t]+String\\b`, "im").test(c.config),
     onMissing: "FAIL",
     pass: "No raw card fields were found in the application's own code.",
     fail: "Raw card fields appear in application code. Handling card numbers directly moves the project from PCI SAQ-A — which a hosted payment form satisfies almost trivially — into a scope most small teams cannot meet, and it puts the most valuable data you could hold into your own logs and database.",
@@ -579,7 +615,7 @@ const RULES: Rule[] = [
   },
   {
     key: "pay_x_subscription_lifecycle", label: "Subscription lifecycle events are handled",
-    category: PAY, applies: has(/subscription|recurring|billing_cycle/i),
+    category: PAY, applies: (c) => doesPayments(c) && BILLING_SUBSCRIPTION.test(c.source),
     present: has(/canceled|cancelled|past_due|payment_failed|invoice\.|subscription\.updated|customer\.subscription/i),
     onMissing: "WARN",
     pass: "Subscription lifecycle events are handled.",
@@ -590,7 +626,7 @@ const RULES: Rule[] = [
   // ── Email deliverability ─────────────────────────────────────────────────
   {
     key: "mail_x_transactional_provider", label: "Email is sent through a reputable provider",
-    category: MAIL, applies: doesEmail, present: has(/resend|sendgrid|postmark|mailgun|ses\b|sparkpost/i),
+    category: MAIL, applies: doesEmail, present: has(new RegExp(`${PROVIDER}|sparkpost`, "im")),
     onMissing: "WARN",
     pass: "Email is sent through an established transactional provider.",
     fail: "Email appears to be sent through a raw SMTP connection rather than a transactional provider. Self-hosted sending from an application server means the sending IP has no reputation, which is the single largest determinant of whether password-reset mail reaches the inbox.",
@@ -606,8 +642,13 @@ const RULES: Rule[] = [
   },
   {
     key: "mail_x_plaintext_alternative", label: "HTML email carries a plain-text alternative",
-    category: MAIL, applies: has(/html:\s*|htmlBody|content_type.*html/i),
-    present: has(/text:\s*|textBody|plainText|alt_?text/i),
+    // Judged at the message: an `html:` body beside a subject, with its text beside it. Any
+    // `text:` in the repository used to answer for it. Resend writes the text part itself
+    // when none is given (resend.com/docs, "text": generated from the HTML).
+    category: MAIL, subject: doesEmail, applies: (c) => doesEmail(c) && htmlMessages(c).length > 0,
+    present: (c) =>
+      new RegExp(RESEND, "im").test(c.source + c.packageJson) ||
+      htmlMessages(c).some((around) => /\btext\s*[:,=]|text_?body|plain_?text|alt_?text|html-?to-?text|text\/plain|attach_alternative/i.test(around)),
     onMissing: "WARN",
     pass: "HTML email includes a plain-text part.",
     fail: "HTML email is sent with no plain-text alternative. Spam filters treat HTML-only mail as a negative signal, and it renders as an empty message in clients with images and HTML disabled.",
@@ -615,7 +656,9 @@ const RULES: Rule[] = [
   },
   {
     key: "mail_x_unsubscribe_header", label: "Bulk mail carries a one-click unsubscribe",
-    category: MAIL, applies: has(/newsletter|campaign|broadcast|marketing.*email|bulk/i),
+    // BroadcastChannel, bulkCreate and an ad campaign are not email.
+    category: MAIL,
+    applies: (c) => doesEmail(c) && /newsletter|(?:email|mail)[\s_-]?(?:campaign|blast|broadcast)|(?:campaign|broadcast|bulk|marketing)[\s_-]?(?:e-?mails?|mail)|\bbroadcasts\.(?:create|send)\(/i.test(c.source),
     present: has(/List-Unsubscribe|unsubscribe/i),
     onMissing: "WARN",
     pass: "An unsubscribe path is present for bulk mail.",

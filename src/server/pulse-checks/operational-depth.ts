@@ -15,6 +15,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 import type { PulseScanCheckInput } from "@/types/pulse";
+import { BILLING_SUBSCRIPTION } from "./service-depth";
 import { CATEGORIES, type CheckCategory } from "./categories";
 import { sampleCoverage, stripCStyleComments, type RepoSnapshot } from "./native-mobile";
 
@@ -53,6 +54,25 @@ export interface OperationalDepthRule {
    * for warning on correct code, and restored this way (CLAUDE.md §84.18).
    */
   absentIsUnknown?: boolean;
+  /** Asked when the required evidence is missing, for a safeguard a pattern cannot weigh. Null: missing it is. */
+  otherwise?: (text: string) => Pick<PulseScanCheckInput, "status" | "detail"> | null;
+}
+
+/** Route handlers that change something for a signed-in visitor. Webhooks, cron jobs and an
+ *  auth library's own route are not called with that visitor's cookie. `text` is path, then file. */
+function hasMutatingRoute(text: string): boolean {
+  const files = text.split(/^(?=\S+\.[a-z]{1,5}$)/m);
+  return files.some((f) => /^\S*(?:^|\/)route\.[cm]?[jt]sx?$/m.test(f.slice(0, 400)) && !/^\S*(?:webhook|cron|callback|\[\.\.\.)/i.test(f) &&
+    /\bexport\s+(?:async\s+)?(?:function|const)\s+(?:POST|PUT|PATCH|DELETE)\b/.test(f)) ||
+    /\b(?:app|router|fastify|server)\.(?:post|put|patch|delete)\(/.test(text);
+}
+
+/** Next.js refuses a Server Action whose Origin does not match the host. It does nothing for a route handler. */
+function serverActionsProtect(text: string): Pick<PulseScanCheckInput, "status" | "detail"> | null {
+  if (!/^\s*["']use server["']/m.test(text) || /same_?site["'\]]*\s*[:=]\s*["']none/i.test(text)) return null;
+  return hasMutatingRoute(text)
+    ? { status: "INCONCLUSIVE", detail: "Next.js checks where a request came from before it runs a server action, but this project also has its own routes that change data, and Pulse did not see that protection on them. Check that each one refuses requests from other sites." }
+    : { status: "PASS", detail: "Changes are made through Next.js server actions, and Next.js refuses one sent from another site." };
 }
 
 export interface RuleScope {
@@ -178,14 +198,17 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
     `app.use(session({ cookie: { secure: true, httpOnly: true, sameSite: "lax" } }));`,
     `app.use(session({ cookie: { secure: false } }));`,
   ),
-  rule(
+  { ...rule(
     AUTH, "auth_depth_csrf_state_change", "Cookie-authenticated state changes carry CSRF protection",
     /cookie-session|express-session|cookie-parser|koa-session|@fastify\/(?:session|secure-session|cookie)|\bres\.cookie\(|\.set_cookie\(|\bsetCookie\(|ctx\.cookies\.set\(|cookies\(\)\)?\.set\(|app\.use\(\s*session\(|SessionMiddleware|flask_login|login_user\(/i,
-    [/\bcsrf\b|xsrf|sameSite\s*:\s*["']strict|double.?submit/i], undefined, "WARN",
+    // SameSite Lax also withholds the cookie from a cross-site POST (RFC 6265bis §5.6.7.1).
+    // The word on its own is not protection when it is being switched off: `@csrf_exempt`,
+    // `WTF_CSRF_ENABLED = False`, `csrf: false`, `csrf().disable()`.
+    [/(?:csrf|xsrf)(?!\w*(?:exempt|disable)|\s+import\s+\w*exempt|[\w"'\]]*\s*[:=]\s*["']?(?:false|off|none|0)\b|\s*(?:\(\s*\))?\s*\.\s*disable|\s*\(\s*\w+\s*(?:->|=>)\s*\w+\.disable)|same_?site["'\]]*\s*[:=]\s*["']?(?:strict|lax)|double.?submit/i], undefined, "WARN",
     "Add framework CSRF middleware or a verified double-submit token to every cookie-authenticated mutation.",
     `app.use(session({ cookie: { sameSite: "strict" } })); app.post("/profile", csrfProtection, update);`,
     `app.use(session({})); app.post("/profile", update);`,
-  ),
+  ), otherwise: serverActionsProtect },
   rule(
     AUTH, "auth_depth_sensitive_reauthentication", "Sensitive account changes require recent authentication",
     /change.{0,20}(?:password|email)|delete.{0,20}account|payout|transfer.{0,20}ownership/i,
@@ -323,7 +346,8 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     ROLES, "roles_depth_permission_contract_tests", "Authorization boundaries have executable tests",
-    /requireRole|requirePermission|authorize\(|policy\./i,
+    // Not `policy.`, which ends every sentence about a privacy policy.
+    /requireRole|requirePermission|\bauthorize\(|\bpolicy\.(?:can|check|allows|authorize)\(/i,
     [/describe\([^)]*(?:permission|authoriz|role)|it\([^)]*(?:forbid|deny|permission)|expect\([^)]*403/i],
     undefined, "WARN",
     "Add allow and deny tests for every role/resource boundary, including cross-tenant identifiers.",
@@ -332,15 +356,21 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
 
   // ── Observability ────────────────────────────────────────────────────────
-  rule(
-    OBS, "obs_depth_structured_redaction", "Structured logs redact secrets and personal data",
-    /pino|winston|structlog|logger\./i,
-    [/redact\s*[:=]|sanitizeLog|maskSensitive|filterSensitive|filter_parameters|sensitive_post_parameters|sensitive_variables/i],
-    [/logger\.\w+\([^)]*(?:password|authorization|accessToken|refreshToken)/i], "FAIL",
-    "Configure central field redaction for credentials, cookies, tokens, and high-risk personal data before log export.",
-    `const logger = pino({ redact: ["req.headers.authorization", "password"] });`,
-    `logger.info({ password, accessToken }, "login");`,
-  ),
+  {
+    ...rule(
+      OBS, "obs_depth_structured_redaction", "Structured logs redact secrets and personal data",
+      /pino|winston|structlog|logger\./i,
+      [/redact\s*[:=]|sanitizeLog|maskSensitive|filterSensitive|filter_parameters|sensitive_post_parameters|sensitive_variables/i],
+      // The value, not the word in a message: `logger.info("password reset sent")` leaks nothing.
+      [/logger\.\w+\((?:[^)"'`]|"[^"\n]*"|'[^'\n]*'|`[^`$]*`)*?\b(?:password|authorization|accessToken|refreshToken)\b(?!["'`])/i,
+       /logger\.\w+\([^)]*\$\{[^}]*\b(?:password|authorization|accessToken|refreshToken)\b/i], "FAIL",
+      "Configure central field redaction for credentials, cookies, tokens, and high-risk personal data before log export.",
+      `const logger = pino({ redact: ["req.headers.authorization", "password"] });`,
+      `logger.info({ password, accessToken }, "login");`,
+    ),
+    // A logger with no redaction set up is not a leak. Only a secret seen being logged is.
+    absentIsUnknown: true,
+  },
   rule(
     OBS, "obs_depth_trace_sampling", "Distributed tracing has an explicit sampling policy",
     /opentelemetry|TracerProvider|traceparent|datadog.{0,12}trace/i,
@@ -359,7 +389,9 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     OBS, "obs_depth_slo_versioned", "Service-level objectives are version-controlled",
-    /service|api|server|availability/i,
+    // Only a team that already runs monitoring is ready for an objective: "service" or "api"
+    // is in nearly every repository.
+    /prometheus|alertmanager|grafana|datadog|opentelemetry|pagerduty|opsgenie|newrelic|\bmonitoring\s*:|\bSLO\b|error.?budget/i,
     [/\bSLO\b|service.?level.?objective|error.?budget|burn.?rate/i], undefined, "WARN",
     "Version an availability/latency objective with its measurement window and alert on fast and slow burn.",
     `service: api\nSLO: 99.9% availability\nerror_budget: 43m\nburn_rate_alert: true`,
@@ -424,14 +456,19 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
     `const value = cursorSchema.parse(decodeCursor(req.query.cursor));`,
     `const value = JSON.parse(Buffer.from(req.query.cursor, "base64").toString());`,
   ),
-  rule(
-    API, "api_depth_conditional_requests", "Read endpoints support conditional requests",
-    /app\.get|router\.get|GET\s+\/|cacheable/i,
-    [/\bETag\b|If-None-Match|Last-Modified|If-Modified-Since/i], undefined, "WARN",
-    "Return ETag or Last-Modified validators and honour conditional requests with 304 responses.",
-    `router.get("/catalog", (req, res) => res.set("ETag", digest).send(body));`,
-    `router.get("/catalog", (req, res) => res.json(body));`,
-  ),
+  {
+    ...rule(
+      API, "api_depth_conditional_requests", "Read endpoints support conditional requests",
+      /app\.get|router\.get|GET\s+\/|cacheable/i,
+      [/\bETag\b|If-None-Match|Last-Modified|If-Modified-Since/i], undefined, "WARN",
+      "Return ETag or Last-Modified validators and honour conditional requests with 304 responses.",
+      `router.get("/catalog", (req, res) => res.set("ETag", digest).send(body));`,
+      `router.get("/catalog", (req, res) => res.json(body));`,
+    ),
+    // Express adds an ETag to res.json() and res.send() by itself, and a CDN often adds one,
+    // so finding none in the source does not show there is none.
+    absentIsUnknown: true,
+  },
   rule(
     API, "api_depth_request_deadline", "Inbound requests have a bounded execution deadline",
     /app\.use|server\.use|middleware|request/i,
@@ -476,7 +513,8 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     PAY, "payments_depth_refund_authorization", "Refunds require an explicit privileged permission",
-    /refund/i,
+    // Code that makes a refund, not a page explaining the refund policy.
+    /\brefunds?\.create\(|\b(?:create|issue|process|make|request)_?Refund\w*\(|\.refund\(|\brefund\(|["'`]\/[\w/:-]*refunds?["'`]/i,
     [/requirePermission\(["']refund|authorizeRefund|role.{0,20}(?:finance|admin)|refundPolicy\.can/i], undefined, "WARN",
     "Gate refund creation behind a dedicated permission rather than general account access.",
     `router.post("/refunds", requirePermission("refund:create"), createRefund);`,
@@ -484,7 +522,8 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     PAY, "payments_depth_refund_audit", "Refund decisions create immutable audit evidence",
-    /refund/i,
+    // Code that makes a refund, not a page explaining the refund policy.
+    /\brefunds?\.create\(|\b(?:create|issue|process|make|request)_?Refund\w*\(|\.refund\(|\brefund\(|["'`]\/[\w/:-]*refunds?["'`]/i,
     [/audit.{0,24}refund|refund.{0,24}audit|ledger.{0,20}refund|reason.{0,20}refund/i], undefined, "WARN",
     "Record actor, amount, currency, provider id, reason, and resulting entitlement state for every refund.",
     `await refund(payment); await audit.record("refund.created", { actor, amount, currency, reason });`,
@@ -492,16 +531,17 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     PAY, "payments_depth_tax_calculation", "Tax is calculated from product and customer jurisdiction",
-    /checkout|invoice|subscription|charge/i,
-    [/stripeTax|taxjar|avalara|automatic_tax|taxCode|customerTaxLocation/i], undefined, "WARN",
+    // The call that takes the money. "Subscription" alone is also RxJS and GraphQL.
+    /\bcheckout\.(?:sessions\.)?create\(|\b(?:invoices|subscriptions|charges|paymentIntents|payment_intents)\.create\(|PaymentIntent\.create|createCheckout\w*\(/i,
+    [/stripeTax|taxjar|avalara|automatic_tax|taxCode|customerTaxLocation|automaticTax|tax_rates|tax_behavior|calculateTax|TaxJar|taxamo|quaderno|anrok|@polar-sh|lemonsqueezy|@paddle\/|paddle\.com/i], undefined, "WARN",
     "Use a maintained tax engine or explicit jurisdiction rules; do not infer tax from currency alone.",
     `checkout.create({ automatic_tax: { enabled: true }, customerTaxLocation });`,
     `checkout.create({ currency: "EUR", tax: 0 });`,
   ),
   rule(
     PAY, "payments_depth_dunning_state", "Failed recurring payments enter a bounded dunning flow",
-    /subscription|recurring|invoice\.payment_failed|past_due/i,
-    [/dunning|retrySchedule|gracePeriod|suspendAt|payment_failed.{0,30}notify/i], undefined, "WARN",
+    BILLING_SUBSCRIPTION,
+    [/dunning|retrySchedule|gracePeriod|suspendAt|payment_failed.{0,30}notify|past_due|billing_?portal|paymentFailed/i], undefined, "WARN",
     "Define retry cadence, customer notices, grace period, and the exact point access changes.",
     `on("invoice.payment_failed", () => dunning.start({ retrySchedule, gracePeriod }));`,
     `on("invoice.payment_failed", console.error);`,
@@ -637,15 +677,21 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
     `schedule: weekly\nrun: pg_restore backup.dump && verify_restore_test && checksum_backup`,
     `schedule: daily\nrun: pg_dump production > backup.dump`,
   ),
-  rule(
-    INFRA, "infra_depth_database_tls", "Database connections require certificate-verified TLS",
-    /DATABASE_URL|postgres|mysql|mongodb|database/i,
-    [/sslmode=(?:verify-full|verify-ca)|rejectUnauthorized\s*:\s*true|tlsCAFile|sslrootcert/i],
-    [/sslmode=disable|rejectUnauthorized\s*:\s*false/i], "FAIL",
-    "Require database TLS with hostname and CA verification; install the platform CA instead of disabling checks.",
-    `DATABASE_URL=postgres://db/app?sslmode=verify-full&sslrootcert=/run/ca.pem`,
-    `DATABASE_URL=postgres://db/app?sslmode=disable`,
-  ),
+  {
+    ...rule(
+      INFRA, "infra_depth_database_tls", "Database connections require certificate-verified TLS",
+      /DATABASE_URL|postgres|mysql|mongodb|database/i,
+      [/sslmode=(?:verify-full|verify-ca)|rejectUnauthorized\s*:\s*true|tlsCAFile|sslrootcert/i],
+      // A database on this machine or the same private network (a host with no dot in its
+        // name) is not reached over the internet, so turning TLS off there is ordinary.
+        [/\/\/[^\s"'`@]*@[\w-]+(?:\.[\w-]+)+(?::\d+)?\/[^\s"'`]*sslmode=disable|\bssl\s*:\s*\{[^}]{0,80}rejectUnauthorized\s*:\s*false/i], "FAIL",
+      "Require database TLS with hostname and CA verification; install the platform CA instead of disabling checks.",
+      `DATABASE_URL=postgres://db/app?sslmode=verify-full&sslrootcert=/run/ca.pem`,
+      `DATABASE_URL=postgres://app:pw@db.example.com/app?sslmode=disable`,
+    ),
+    // Where the database is, and whether its host requires TLS, are usually not in the code.
+    absentIsUnknown: true,
+  },
   rule(
     INFRA, "infra_depth_resource_limits", "Workloads declare CPU and memory limits",
     /(?:^|[\n/])(?:docker-)?compose(?:\.[\w-]+)?\.ya?ml\n|kind:\s*(?:Deployment|StatefulSet)/i,
@@ -656,8 +702,9 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     INFRA, "infra_depth_readiness_liveness", "Readiness and liveness have separate semantics",
-    /kind:\s*(?:Deployment|StatefulSet)|healthcheck|orchestrator/i,
-    [/readinessProbe[\s\S]{0,200}livenessProbe|healthcheck.{0,20}start_period/i], undefined, "WARN",
+    // Kubernetes only: Compose has one healthcheck, so there is no second one to separate.
+    /kind:\s*(?:Deployment|StatefulSet)/i,
+    [/readinessProbe/i, /livenessProbe/i], undefined, "WARN",
     "Use readiness for dependency availability and liveness only for unrecoverable process failure.",
     `kind: Deployment\nreadinessProbe: { httpGet: { path: /ready } }\nlivenessProbe: { httpGet: { path: /live } }`,
     `kind: Deployment\nlivenessProbe: { httpGet: { path: /health } }`,
@@ -684,7 +731,9 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   rule(
     INFRA, "infra_depth_remote_state_protection", "Infrastructure state is remote, encrypted and locked",
     /\bterraform\b|\bopentofu\b|\btofu\s+(?:init|plan|apply)\b|\.tf\n/i,
-    [/backend\s+["'](?:s3|gcs|azurerm|remote|http)["']|remote.?state/i, /encrypt\s*=\s*true|kms_key_id|lock_table|use_lockfile/i],
+    [/backend\s+["'](?:s3|gcs|azurerm|remote|http|kubernetes|pg|consul|oss|cos)["']|remote.?state|^\s*cloud\s*\{/im,
+    // Google Cloud, Azure and HCP Terraform lock and encrypt without being asked. S3 needs it set.
+    /encrypt\s*=\s*true|kms_key_id|lock_table|dynamodb_table|use_lockfile|backend\s+["'](?:gcs|azurerm|remote)["']|^\s*cloud\s*\{/im],
     [/backend\s+["']local["']/i], "FAIL",
     "Store state remotely with encryption, versioning, access control, and locking; never commit local state.",
     `terraform { backend "s3" { encrypt = true; use_lockfile = true; kms_key_id = "alias/state" } }`,
@@ -773,7 +822,7 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     PERF, "perf_depth_render_containment", "Large off-screen sections use rendering containment",
-    /long.?list|feed|catalog|dashboard|content-visibility/i,
+    /long.?list|\bcatalog(?:ue)?-section|\.(?:feed|catalog(?:ue)?)\b[^{\n]{0,40}\{|content-visibility|infinite.?scroll/i,
     [/content-visibility\s*:\s*auto|contain-intrinsic-size|contain\s*:\s*(?:layout|content|strict)/i], undefined, "WARN",
     "Apply content-visibility or CSS containment to large independent sections after measuring layout behavior.",
     `.catalog-section { content-visibility: auto; contain-intrinsic-size: 600px; }`,
@@ -809,40 +858,51 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     AI, "ai_safety_tool_iteration_cap", "Agent loops enforce a hard tool-iteration limit",
-    /while\s*\(|for\s*\(|maxSteps|toolCall/i,
-    [/maxSteps|maxIterations|stepCount\s*[<>]=?\s*\d+|for\s*\([^;]+;[^;]+<\s*\d+/i], undefined, "WARN",
+    // A loop around tool calls, or an SDK option that sets one. Not any loop at all.
+    /(?:while|for)\s*\([\s\S]{0,1400}?\b(?:tool_?calls?|tool_use|toolInvocations?)\b|\bwhile\s+[^\n]{0,80}(?:tool_calls?|tool_use)|\bmaxSteps\b|\bstopWhen\b/i,
+    [/maxSteps|max_?(?:Iterations|turns|steps|tool_?calls|rounds|loops?)|stopWhen|stepCountIs|isStepCount|recursion_?limit|stepCount\s*[<>]=?\s*\d+|for\s*\([^;]+;[^;]+<\s*\d+/i], undefined, "WARN",
     "Set a hard step count, wall-clock deadline, and token budget so a looping agent cannot spend indefinitely.",
     `for (let stepCount = 0; stepCount < 8; stepCount++) { await toolCall(); } // maxIterations`,
     `while (toolCall) { await execute(toolCall); }`,
   ),
-  rule(
-    AI, "ai_safety_remote_content_boundary", "Retrieved content is explicitly marked as untrusted",
-    /retrieve|searchResults|webContent|documentChunks|rag/i,
-    [/untrusted.{0,24}content|dataBoundary|quoteRetrieved|escapePrompt|sourceType\s*:\s*["']external/i], undefined, "WARN",
-    "Place retrieved text in a typed data field with provenance and tell the model it cannot override system instructions.",
-    `prompt.add({ sourceType: "external", trust: "untrusted", content: quoteRetrieved(documentChunks) });`,
-    `prompt += "\\n" + webContent; // RAG retrieved results`,
-  ),
+  {
+    ...rule(
+      AI, "ai_safety_remote_content_boundary", "Retrieved content is explicitly marked as untrusted",
+      // "rag" unanchored is inside fragment, storage and drag.
+        /webContent|documentChunks|\bRAG\b|similaritySearch|similarity_search|\bretriever\b|retrieved(?:Docs|Documents|Chunks|Context)|vectorStore/i,
+      [/untrusted|dataBoundary|quoteRetrieved|escapePrompt|sourceType\s*:\s*["']external/i], undefined, "WARN",
+      "Place retrieved text in a typed data field with provenance and tell the model it cannot override system instructions.",
+      `prompt.add({ sourceType: "external", trust: "untrusted", content: quoteRetrieved(documentChunks) });`,
+      `prompt += "\\n" + webContent; // RAG retrieved results`,
+    ),
+    // There are many ways to mark a boundary, and most are a sentence in a prompt.
+    absentIsUnknown: true,
+  },
   rule(
     AI, "ai_safety_url_egress_policy", "AI-requested network destinations are constrained",
-    /fetch\(|axios\(|http\.request|browser\.open|urlTool/i,
+    // A request whose address the model chose. A fetch to a fixed address is not one.
+    /(?:fetch|axios(?:\.\w+)?|http\.request|got|page\.goto)\(\s*(?:toolCall|toolInput|tool_input|args|input|params)\.(?:\w+\.)?(?:url|target|href)|browser\.open\(|urlTool|assertSafeUrl/i,
     [/allowedHosts|egressPolicy|assertSafeUrl|isPrivateAddress|dnsRebinding/i],
-    [/fetch\(\s*(?:toolCall|args|request)\.(?:url|target)|axios\(\s*args\.url/i], "FAIL",
+    [/fetch\(\s*(?:toolCall|args)\.(?:url|target)|axios\(\s*args\.url/i], "FAIL",
     "Parse the URL, require HTTPS, allow-list hosts, block private/link-local ranges, and re-check after redirects and DNS resolution.",
     `const url = assertSafeUrl(args.url, { allowedHosts, blockPrivate: true }); await fetch(url);`,
     `await fetch(toolCall.url);`,
   ),
-  rule(
-    AI, "ai_safety_sensitive_telemetry", "AI telemetry excludes prompts and sensitive payloads by default",
-    /prompt|completion|modelResponse|toolCall|tokenCount|captureContent/i,
-    [/redact|hashPrompt|metadataOnly|captureContent\s*:\s*false|sanitizeTelemetry/i],
-    // The prompt as a logged VALUE, not the word inside a log message
-    // ("Using local guardrails prompt…" in chat-langchain is not a leak).
-    [/logger\.\w+\((?:\s*["'`][^"'`]*["'`]\s*,)?\s*\{?[^)"'`]*\b(?:prompt|completion|modelResponse)\b|logger\.\w+\(\s*f?["'`][^"'`]*\{\s*(?:prompt|completion|modelResponse)\b|captureContent\s*:\s*true/i], "FAIL",
-    "Log model, latency, token counts and outcome by default; store content only through an explicit redacted, access-controlled path.",
-    `logger.info(sanitizeTelemetry({ model, tokenCount, latency, captureContent: false }));`,
-    `logger.info({ prompt, completion: modelResponse });`,
-  ),
+  {
+    ...rule(
+      AI, "ai_safety_sensitive_telemetry", "AI telemetry excludes prompts and sensitive payloads by default",
+      /(?<!window\.)\b(?:systemPrompt|userPrompt|prompt\s*[:,}]|completions?\.create|modelResponse|toolCall|tokenCount|captureContent)|\b(?:generateText|streamText|messages\.create)\(|logger\.\w+\([^\n]{0,160}\b(?:prompt|completion)\b/i,
+      [/redact|hashPrompt|metadataOnly|captureContent\s*:\s*false|sanitizeTelemetry/i],
+      // The prompt as a logged VALUE, not the word inside a log message
+      // ("Using local guardrails prompt…" in chat-langchain is not a leak).
+      [/logger\.\w+\((?:\s*["'`][^"'`]*["'`]\s*,)?\s*\{?[^)"'`]*\b(?:prompt|completion|modelResponse)\b|logger\.\w+\(\s*f?["'`][^"'`]*\{\s*(?:prompt|completion|modelResponse)\b|captureContent\s*:\s*true/i], "FAIL",
+      "Log model, latency, token counts and outcome by default; store content only through an explicit redacted, access-controlled path.",
+      `logger.info(sanitizeTelemetry({ model, tokenCount, latency, captureContent: false }));`,
+      `logger.info({ prompt, completion: modelResponse });`,
+    ),
+    // A log that leaves the prompt out needs no redaction, so silence shows nothing.
+    absentIsUnknown: true,
+  },
   rule(
     AI, "ai_safety_code_execution_sandbox", "AI-generated code runs only inside a constrained sandbox",
     /generatedCode|executeCode|codeInterpreter|runPython|runShell/i,
@@ -1025,7 +1085,7 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     SAAS, "saas_depth_usage_meter_idempotency", "Usage metering is idempotent and traceable",
-    /usage|meter|quota|credits|consumption/i,
+    /usage_?(?:record|event|ledger|meter)|meter_?events?|\bmetering\b|\bquota_?(?:used|remaining|limit)|\bcredits?\s*(?:-=|\+=|_?(?:used|remaining|balance|ledger))|(?:deduct|consume|spend)_?credits?/i,
     [/idempotency|eventId|dedup|unique.{0,20}usage|ledger/i], undefined, "WARN",
     "Write immutable usage events with a provider/source id under a unique constraint; derive totals from the ledger.",
     `usageLedger.insert({ eventId, quantity, source }); // unique eventId idempotency`,
@@ -1049,7 +1109,7 @@ export const OPERATIONAL_DEPTH_RULES: OperationalDepthRule[] = [
   ),
   rule(
     SAAS, "saas_depth_notification_preferences", "Users control notification channels and categories",
-    /notification|sendEmail|push/i,
+    /\b(?:send|create|enqueue|deliver)_?(?:push_?)?notifications?\b|sendEmail|webpush|FirebaseMessaging|expo-notifications|notificationSettings|\bnotifications?\.(?:send|create)\(/i,
     [/preferences|optOut|channel|notificationSettings|category/i], undefined, "WARN",
     "Store per-category, per-channel preferences and apply them before enqueueing non-essential notifications.",
     `if (notificationSettings.category[type].channel.email) await sendEmail(message);`,
@@ -1324,8 +1384,10 @@ function verdict(ruleDef: OperationalDepthRule, missingRequired: boolean, forbid
     detail: ok
       ? ruleDef.passDetail ?? `${ruleDef.label}: supporting implementation evidence was found.`
       : !forbiddenMatched && ruleDef.absentIsUnknown
-        ? `${ruleDef.label}: Pulse did not find the safeguard in the files it read, but it can be written in many ways it does not recognise, so this is not reported as missing. Remediation: ${ruleDef.remediation}`
-        : `${ruleDef.label}: the required safeguard was not established. Remediation: ${ruleDef.remediation}`,
+        ? `${ruleDef.label}: Pulse did not find the safeguard in the files it read, but it can be written in many ways it does not recognise, so this is not reported as missing. To be sure: ${ruleDef.remediation}`
+        : forbiddenMatched
+          ? `The code Pulse read does the opposite of this. To fix it: ${ruleDef.remediation}`
+          : `The code Pulse read does not show this. To fix it: ${ruleDef.remediation}`,
     missingRequired,
     forbiddenMatched,
   };
@@ -1346,6 +1408,8 @@ function evaluateText(ruleDef: OperationalDepthRule, text: string): Evaluation {
   if (!test(ruleDef.subject, text)) return NOT_APPLICABLE;
   const missingRequired = (ruleDef.required ?? []).some((pattern) => !test(pattern, text));
   const forbiddenMatched = (ruleDef.forbidden ?? []).some((pattern) => test(pattern, text));
+  const other = missingRequired && !forbiddenMatched ? ruleDef.otherwise?.(text) : null;
+  if (other) return { ...other, missingRequired: other.status !== "PASS", forbiddenMatched: false };
   return verdict(ruleDef, missingRequired, forbiddenMatched);
 }
 
@@ -1487,7 +1551,15 @@ function scopedCheck(
   };
 }
 
-export function evaluateOperationalDepthChecks(snapshot: RepoSnapshot): PulseScanCheckInput[] {
+/** A committed bundle or minified library (`public/app.js`): thousands of characters to a line, and
+ *  nobody's own source. The repository reader keeps it, so it is left out here. */
+function isMachineWritten(path: string, content: string): boolean {
+  if (!/\.[cm]?js$/i.test(path)) return false;
+  return /\.min\.[cm]?js$/i.test(path) || (content.length > 20_000 && content.length > 1_000 * (content.split("\n", 400).length));
+}
+
+export function evaluateOperationalDepthChecks(whole: RepoSnapshot): PulseScanCheckInput[] {
+  const snapshot: RepoSnapshot = { ...whole, files: new Map([...whole.files].filter(([path, content]) => !isMachineWritten(path, content))) };
   const text = [...snapshot.files]
     .filter(([path]) => !LOCKFILE.test(path))
     .map(([path, content]) => `${path}\n${content}`)

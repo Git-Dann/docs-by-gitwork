@@ -1,3 +1,5 @@
+import { opensOnSignIn } from "../product-features";
+import { relevanceRuleFor as ruleFor } from "../check-relevance";
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import {
@@ -37,6 +39,32 @@ const PRIVACY: RelevanceRule = { surface: "WEB_PAGE", platforms: [...WEB], prese
 const IOS_KEYCHAIN: RelevanceRule = { surface: "REPO_IOS", platforms: ["IOS_APP", "CROSS_PLATFORM_MOBILE"], presence: false, feature: null };
 const README: RelevanceRule = { surface: "REPO_ANY", platforms: [...ALL], presence: false, feature: null };
 const CSP: RelevanceRule = { surface: "WEB_HTTP", platforms: [...WEB, "API_BACKEND"], presence: true, feature: null };
+
+describe("an address that opens on a sign-in page", () => {
+  const signIn = { platform: "SAAS" as const, target: { kind: "website" as const }, features: new Set(["marketing_content", "payments"] as const), signInPage: true };
+  const decide = (checkKey: string, status: "WARN" | "PASS" | "FAIL", signInPage = true) =>
+    decideRelevance({ checkKey, status, confidence: "HIGH" }, ruleFor(checkKey), { ...signIn, signInPage });
+
+  it("is not asked for testimonials, an About page or search ranking", () => {
+    for (const key of ["about_page", "social_proof", "free_trial_cta", "meta_robots", "has_word_count"]) {
+      expect(decide(key, "WARN"), key).toEqual({ show: false, reason: "sign_in_page" });
+      expect(decide(key, "WARN", false).show, key).toBe(true);
+    }
+  });
+  it("is still judged on safety and access, and keeps a good answer", () => {
+    expect(decide("csp_header", "WARN").show).toBe(true);
+    expect(decide("rendered_text_contrast", "FAIL").show).toBe(true);
+    expect(decide("privacy_policy", "FAIL").show).toBe(true);
+    expect(decide("about_page", "PASS").show).toBe(true);
+  });
+  it("is told apart from a homepage with a sign-in box", () => {
+    const box = `<form><input type="email"><input type="password"></form>`;
+    expect(opensOnSignIn("<h1>Client portal</h1>", "https://app.example.com/portal/login")).toBe(true);
+    expect(opensOnSignIn(`<h1>Welcome back</h1>${box}`, "https://app.example.com/")).toBe(true);
+    expect(opensOnSignIn(`${box}<p>${"Our product helps teams plan work. ".repeat(60)}</p>`, "https://example.com/")).toBe(false);
+    expect(opensOnSignIn("<h1>How sign-in works</h1>", "https://example.com/blog/login-security")).toBe(false);
+  });
+});
 
 describe("the gate shows a check only when it is about this product", () => {
   it("hides a feature check when the product does not have the feature", () => {

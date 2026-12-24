@@ -157,7 +157,7 @@ jobs:
       { ".github/workflows/e2e.yml": E2E_WORKFLOW, "src/app.ts": "export {};\n" },
       ["src/pages/login.tsx", "src/checkout.test.ts"],
     ));
-    expect(find(checks, "pulse_browser_release_coverage")?.status).toBe("WARN");
+    expect(find(checks, "pulse_browser_release_coverage")?.status).toBe("SKIPPED");
   });
 });
 

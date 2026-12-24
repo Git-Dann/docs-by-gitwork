@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { serializePulseScan, pulseInclude } from "@/server/pulse";
-import { poweredByLabel } from "@/lib/workspace-identity";
+import { getReportDecisions } from "@/server/pulse-findings";
+import { reportBrand } from "@/lib/workspace-identity";
 import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
 import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import type { PulseScanRecord } from "@/types/pulse";
@@ -72,18 +73,10 @@ export default async function PublicReportPage({
   // the database returned first, so every business's report wore the same logo (§271).
   const { identity, documentBranding } = await loadWorkspaceBrand(await scanWorkspaceId(token));
   const brandLogoUrl = (documentBranding.brandLogoUrl ?? "").trim() || undefined;
-  const brand = identity.isGitwork
-    ? undefined
-    : {
-        companyName: identity.companyName,
-        href: identity.legal.url || (identity.legal.email ? `mailto:${identity.legal.email}` : ""),
-        poweredBy: poweredByLabel(identity),
-      };
-
   return (
     <>
       <BrandAccentStyle css={accentCssFor(identity)} />
-      <PulseReportView scan={scan} brandLogoUrl={brandLogoUrl} brand={brand} />
+      <PulseReportView scan={scan} brandLogoUrl={brandLogoUrl} brand={reportBrand(identity)} decided={await getReportDecisions(scan.id)} imageBase={`/api/report/${token}/images`} />
     </>
   );
 }

@@ -54,11 +54,14 @@ const SOUND_ABSENCE_COVERAGE = 0.3;
  * the latest THREE majors and ships a new one every 8 weeks, so this moves roughly
  * every two months — Electron 40 went end-of-life on 30 June 2026.
  *
+ * 45, 44 and 43 as of 23 Dec 2026 (https://releases.electronjs.org/schedule); 43 goes end-of-life
+ * when 46 ships, planned for 5 January 2027.
+ *
  * Bump this line when the support window moves. An app on an EOL major inherits
  * every unpatched Chromium CVE disclosed since, which is the single highest-volume
  * source of desktop vulnerabilities.
  */
-const ELECTRON_OLDEST_SUPPORTED_MAJOR = 41;
+const ELECTRON_OLDEST_SUPPORTED_MAJOR = 43;
 
 interface DesktopContext {
   shape: Extract<ProjectShape, "electron" | "tauri">;
@@ -807,7 +810,7 @@ function electronPackaging(ctx: DesktopContext): PulseScanCheckInput[] {
       ? `\`asar: false\` in the packager config ships the application's JavaScript as loose files inside the install ` +
         `directory. Anyone with the machine can read them — and, more importantly, EDIT them: modified app code then ` +
         `runs with whatever privileges the app has, and on a code-signed build that tampering is not detected unless ` +
-        `ASAR integrity is also enabled. Leave ASAR on, and enable \`asarIntegrity\` for signed builds.`
+        `ASAR integrity is also enabled. Leave ASAR on, and turn on the \`EnableEmbeddedAsarIntegrityValidation\` fuse for signed builds.`
       : `ASAR packaging is not disabled, so application source is archived rather than shipped as loose files.`,
   });
 

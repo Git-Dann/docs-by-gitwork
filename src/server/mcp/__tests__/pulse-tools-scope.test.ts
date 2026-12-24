@@ -18,7 +18,12 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/prisma", () => ({ prisma: { pulseScan: { findFirst: async () => null } } }));
+vi.mock("@/server/pulse-signoff", () => ({ getSignOffs: vi.fn(async () => []) }));
+vi.mock("@/server/pulse-findings", async (orig) => ({
+  ...(await orig<typeof import("@/server/pulse-findings")>()),
+  getFindingStates: vi.fn(async () => ({ targetKey: "k", clientId: null, states: [], tasks: [] })),
+}));
 
 vi.mock("@/server/tasks", async (orig) => ({
   ...(await orig<typeof import("@/server/tasks")>()),
@@ -103,6 +108,14 @@ describe("pulse_scan_result", () => {
     store.visible = false;
     const out = await call("pulse_scan_result", { scanId: "s1" }, developer);
     expect(text(out)).toContain("Scan not found.");
+  });
+
+  it("gives the handover only to someone who may see the scan", async () => {
+    store.scan = scan("COMPLETED");
+    store.visible = false;
+    expect(text(await call("pulse_scan_result", { scanId: "s1", handover: true }, developer))).toContain("Scan not found.");
+    store.visible = true;
+    expect(text(await call("pulse_scan_result", { scanId: "s1", handover: true }, developer))).toContain("# Example: handover");
   });
 
   it("reports a running scan as running, not FAILED", async () => {

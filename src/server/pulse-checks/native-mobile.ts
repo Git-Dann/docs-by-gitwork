@@ -34,6 +34,11 @@ export interface RepoSnapshot {
   /** path → UTF-8 text, only for the capped set of files we chose to read. */
   files: Map<string, string>;
   /**
+   * Every SQL file of a Supabase project, read on its own budget and kept out of `files`: one
+   * migration left out changes which tables are protected, and other checks do not expect SQL.
+   */
+  sql?: { files: Map<string, string>; unread: number };
+  /**
    * GitHub truncates very large trees. When true, `paths` is INCOMPLETE — feed
    * it to `sampleCoverage` so absence findings stop claiming soundness they do
    * not have. (This comment used to say findings "stay best-effort when true";
