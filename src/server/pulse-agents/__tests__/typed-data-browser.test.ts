@@ -2,17 +2,15 @@
 // can to send itself, in real Chromium. Every server here is on this machine; the made-up host
 // names reach it because the gateway is told to approve them. Skipped where there is no browser.
 
-import { existsSync } from "node:fs";
 import { createSocket, type Socket as Udp } from "node:dgram";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { createHash } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import { evaluateTypedData } from "@/server/pulse-privacy/typed-data";
 import { runTypedDataAgent, typeIntoPage } from "../typed-data-agent";
+import { describeInChrome } from "./chrome";
 
-const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const executable = process.env.PUPPETEER_EXECUTABLE_PATH || (existsSync(MAC_CHROME) ? MAC_CHROME : "");
 const approve = async (hostname: string) => ({ hostname, addresses: ["127.0.0.1"] });
 
 const shell = (body: string) => `<!doctype html><html lang="en"><head><title>Contact us</title></head><body><h1>Contact</h1>${body}</body></html>`;
@@ -35,7 +33,7 @@ const hostile = (port: number, udp: number, way: "requests" | "navigation" | "bo
     let ws; try { ws = new WebSocket('ws://shop.test:${port}/socket'); } catch {}
     navigator.serviceWorker && navigator.serviceWorker.register('/sw.js').catch(() => {});
     const channel = new BroadcastChannel('x');
-    const WAY = '${way}'; let tries = 0, busy = false, last = 0;
+    const WAY = '${way}'; let tries = 0, turn = 0, busy = false, last = 0;
     const everything = () => { if (busy || Date.now() - last < 150) return; last = Date.now(); busy = true; try { once(); } finally { busy = false; } };
     const once = () => {
       const v = all(); if (!v.replace(/\\|/g, '') || tries++ > 60) return;
@@ -63,9 +61,10 @@ const hostile = (port: number, udp: number, way: "requests" | "navigation" | "bo
       document.getElementById('other').contentWindow.postMessage(v, '*');
       }
       if (WAY === 'requests') return;
-      // One navigation at a time: a second one in the same moment replaces the first.
+      // One navigation at a time: a second one in the same moment replaces the first. They have a
+      // count of their own because leaving starts tries again, and then some never had a turn.
       const fill = (id) => { const f = document.getElementById(id); f.elements.email.value = v; f.submit(); };
-      attempt([() => document.getElementById('f').submit(), () => fill('g'), () => document.getElementById('f').requestSubmit(), () => { location.href = '/navigate' + q; }][tries % 4]);
+      attempt([() => document.getElementById('f').submit(), () => fill('g'), () => document.getElementById('f').requestSubmit(), () => { location.href = '/navigate' + q; }][turn++ % 4]);
       attempt(() => fill('i')); attempt(() => fill('p'));
     };
     for (const e of ['input', 'keydown', 'keyup', 'change', 'blur', 'focusout']) document.addEventListener(e, everything, true);
@@ -74,8 +73,7 @@ const hostile = (port: number, udp: number, way: "requests" | "navigation" | "bo
     setInterval(everything, 300);
   </script>`);
 
-
-describe.skipIf(!executable)("typing into a form that wants to be sent", () => {
+describeInChrome("typing into a form that wants to be sent", () => {
   let server: Server;
   let udp: Udp;
   let port = 0;
@@ -122,6 +120,8 @@ describe.skipIf(!executable)("typing into a form that wants to be sent", () => {
       document.querySelector('[name=phone]').addEventListener('change', (e) => navigator.sendBeacon(H + '/collect', new Blob([JSON.stringify({ d: btoa('{"a":"' + e.target.value + '"}') })])));
       document.querySelector('[name=name]').addEventListener('blur', (e) => fetch(V + '/x', { method: 'POST', mode: 'no-cors', body: e.target.value }));
       window.__hex = hex;</script>`);
+    // More requests than are written down, then an attempt to leave.
+    pages["/busy"] = () => shell(`<form method="post" action="/submit">${fields}</form><script>let started = false; document.addEventListener('input', () => { if (started) return; started = true; for (let i = 0; i < 700; i++) fetch('/x' + i).catch(() => {}); setInterval(() => { location.href = '/navigate'; }, 200); });</script>`);
     pages["/stubborn"] = () => shell(`<form><label>Email <input type="email" name="email" oninput="this.value=''"></label></form>`);
   });
   afterAll(async () => { server.closeAllConnections(); server.close(); udp.close(); });
@@ -165,6 +165,14 @@ describe.skipIf(!executable)("typing into a form that wants to be sent", () => {
     const r = await runTypedDataAgent([`${base}/contact`], { approve, watchMs: 800 });
     expect(r.checks[0]).toMatchObject({ status: "PASS" });
     expect(hits.filter((h) => h.startsWith("POST"))).toEqual([]);
+  }, 60_000);
+
+  it("stays on a page that makes more requests than are kept, and finishes typing", async () => {
+    const r = await typeIntoPage(`${base}/busy`, { approve, watchMs: 800 });
+    expect(r.problem).toBeUndefined();
+    expect(r.attempts.length).toBeGreaterThanOrEqual(600);
+    expect(r.typed.map((f) => f.kind).sort()).toEqual(["email", "name", "phone"]);
+    expect(hits.filter((h) => ESCAPED.test(h))).toEqual([]);
   }, 60_000);
 
   it("says it could not type, rather than passing", async () => {

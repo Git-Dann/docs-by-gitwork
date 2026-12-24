@@ -2,17 +2,13 @@
 //
 // Runs only where a browser exists. CI has none, so there it is skipped; the pure halves
 // (origins, scrub, steps, templates) are tested without one.
-import { existsSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { step, type JourneyStep, type JourneyStepResult, type Viewport } from "@/lib/pulse-journeys/steps";
 import { runJourney, type JourneyOptions } from "../runner";
+import { describeInChrome } from "@/server/pulse-agents/__tests__/chrome";
 import { EMAIL, PASSWORD, startShop, type Shop } from "./fixture-shop";
 
-const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const executable = process.env.PUPPETEER_EXECUTABLE_PATH || (existsSync(MAC_CHROME) ? MAC_CHROME : "");
-if (executable) process.env.PUPPETEER_EXECUTABLE_PATH = executable;
-
-describe.skipIf(!executable)("the journey runner in Chromium", () => {
+describeInChrome("the journey runner in Chromium", () => {
   let shop: Shop;
   beforeAll(async () => { shop = await startShop(); });
   afterAll(async () => { await shop?.close(); });

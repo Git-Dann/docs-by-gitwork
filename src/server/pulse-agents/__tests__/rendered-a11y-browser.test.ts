@@ -1,17 +1,14 @@
 // Integration: the in-page collectors against real markup in real Chromium.
 //
-// Runs only where a browser exists (PUPPETEER_EXECUTABLE_PATH, or Chrome at its macOS
-// path). CI has none, so there it is skipped — the verdict logic is covered by the pure
-// tests in pulse-checks/__tests__/rendered-a11y.test.ts either way.
+// Runs only where a browser exists (chrome.ts). CI has none, so there it is skipped: the verdict
+// logic is covered by the pure tests in pulse-checks/__tests__/rendered-a11y.test.ts either way.
 
-import { existsSync } from "node:fs";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { Browser } from "puppeteer-core";
+import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { collectRenderedA11y } from "../rendered-a11y-agent";
 import { evaluateRenderedA11y } from "@/server/pulse-checks/rendered-a11y";
-
-const MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const executable = process.env.PUPPETEER_EXECUTABLE_PATH || (existsSync(MAC_CHROME) ? MAC_CHROME : "");
+import { describeInChrome } from "./chrome";
 
 const GOOD = `<!doctype html><html lang="en"><head><style>
   body { font: 16px/1.5 sans-serif; color: #111; background: #fff; margin: 0 }
@@ -49,11 +46,10 @@ const TRAP = `<!doctype html><html><body><p>Some text so the page is not empty, 
     if (e.key === 'Tab') { e.preventDefault(); document.getElementById('a').focus(); } });</script>
 </body></html>`;
 
-describe.skipIf(!executable)("rendered accessibility collector in Chromium", () => {
+describeInChrome("rendered accessibility collector in Chromium", () => {
   let browser: Browser;
   beforeAll(async () => {
-    const puppeteer = (await import("puppeteer-core")).default;
-    browser = await puppeteer.launch({ executablePath: executable, headless: true, args: ["--no-sandbox"], defaultViewport: { width: 1280, height: 900 } });
+    browser = await launchHeadlessBrowser({ defaultViewport: { width: 1280, height: 900 } });
   });
   afterAll(async () => { await browser?.close(); });
 

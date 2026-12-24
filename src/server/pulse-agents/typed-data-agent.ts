@@ -44,13 +44,16 @@ export interface TypedDataResult {
   collectorError?: string;
 }
 
+/** Refuse a page that tries to leave with this, never the default: any other reason puts Chromium's error page in its place, and the form goes with it. */
+const STAY = "aborted";
+
 const EMPTY_REPLY = { status: 200, contentType: "text/plain", body: "" };
 
 /** Answers a request from here. It never goes anywhere. */
 async function answerFromHere(request: HTTPRequest, ownSite: boolean): Promise<void> {
   // Another company's script is told all is well, so it goes on to send what it would have sent.
   // The site's own request fails, so a page that saves drafts does not go on to its next step.
-  if (ownSite || request.isNavigationRequest()) return request.abort("aborted").catch(() => undefined); // "aborted" leaves the page where it is
+  if (ownSite || request.isNavigationRequest()) return request.abort(STAY).catch(() => undefined);
   const origin = request.headers().origin;
   await request.respond({ ...EMPTY_REPLY, headers: { "access-control-allow-origin": origin ?? "*", "access-control-allow-credentials": "true", "access-control-allow-headers": "*" } }).catch(() => undefined);
 }
@@ -108,7 +111,7 @@ async function fill(page: Page, userAgent: string, out: TypedPage & { stored: St
     if (/^(?:data|blob|about):/i.test(request.url())) return void request.continue().catch(() => undefined);
     if (!sealed) {
       // A page that posts itself somewhere while loading is not something to take part in.
-      if (request.isNavigationRequest() && request.method() !== "GET") return void request.abort().catch(() => undefined);
+      if (request.isNavigationRequest() && request.method() !== "GET") return void request.abort(STAY).catch(() => undefined);
       return void request.continue().catch(() => undefined);
     }
     const own = companyFor(request.url(), page.url()) === null;
@@ -117,7 +120,7 @@ async function fill(page: Page, userAgent: string, out: TypedPage & { stored: St
       out.attempts.push(attempt);
       if (request.hasPostData()) reading.push(Promise.race([request.content().then((b) => { attempt.body = b ? Buffer.from(b) : null; }, () => undefined), wait(800)]).then(() => answerFromHere(request, own)));
       else void answerFromHere(request, own);
-    } else void request.abort().catch(() => undefined);
+    } else void request.abort(STAY).catch(() => undefined);
   });
 
   const response = await page.goto(out.url, { waitUntil: "domcontentloaded", timeout: NAV_TIMEOUT_MS });

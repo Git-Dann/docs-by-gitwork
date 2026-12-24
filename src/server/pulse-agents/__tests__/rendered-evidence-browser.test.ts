@@ -3,15 +3,14 @@
 // Known faults at known places, drawn by a real browser: the box on the picture has to be where
 // the fault is. And the same page put right: nothing outlined.
 
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import sharp from "sharp";
 import type { Browser } from "puppeteer-core";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { evaluateLayout, evidenceItems } from "@/server/pulse-checks/rendered-layout";
 import { contrastFailures } from "@/server/pulse-checks/rendered-a11y";
 import { collectPage } from "../rendered-a11y-agent";
-
-const suite = process.env.PUPPETEER_EXECUTABLE_PATH ? describe : describe.skip;
+import { describeInChrome } from "./chrome";
 
 const page = (body: string, css = "") => `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fixture</title><style>
 *{box-sizing:border-box}body{margin:0;font:16px/24px Arial,sans-serif;color:#111;background:#fff}.at{position:absolute}${css}</style></head><body><main style="height:1400px;position:relative">${body}</main></body></html>`;
@@ -36,7 +35,7 @@ const CLEAN = page(`
   <div class="at" style="left:0;top:500px;width:100%;height:30px;background:#def">Band</div>
   <div class="at" style="left:-9999px;top:0">For screen readers</div>`);
 
-suite("where a problem is on the picture", () => {
+describeInChrome("where a problem is on the picture", () => {
   let browser: Browser;
   beforeAll(async () => { browser = await launchHeadlessBrowser({}); }, 30_000);
   afterAll(async () => { await browser?.close(); });

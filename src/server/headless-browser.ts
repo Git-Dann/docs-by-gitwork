@@ -44,6 +44,14 @@ const NATIVE_CONTAINER_ARGS = [
 ];
 
 /**
+ * Chrome on a Mac runs from a temporary copy of itself, made at start and removed at exit. When
+ * several start and stop at once, one can lose its copy half way and never start (§493). Added to
+ * puppeteer's own list and the caller's, not instead of them. Only a Mac has the copy.
+ */
+export const platformArgs = (platform: NodeJS.Platform = process.platform): string[] =>
+  platform === "darwin" ? ["--disable-features=MacAppCodeSignClone"] : [];
+
+/**
  * Launch Chromium, preferring a native binary via PUPPETEER_EXECUTABLE_PATH and
  * falling back to the bundled @sparticuz build. Caller owns `browser.close()`.
  */
@@ -53,7 +61,7 @@ export async function launchHeadlessBrowser(options: LaunchOptions = {}): Promis
 
   if (nativePath) {
     return puppeteer.launch({
-      args: [...NATIVE_CONTAINER_ARGS, ...(options.extraArgs ?? [])],
+      args: [...NATIVE_CONTAINER_ARGS, ...platformArgs(), ...(options.extraArgs ?? [])],
       executablePath: nativePath,
       headless: true,
       ...(options.defaultViewport !== undefined
