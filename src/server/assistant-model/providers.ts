@@ -10,7 +10,7 @@
  */
 
 import { aiKeyFor, type WorkspaceAiKeys } from "@/server/ai-keys";
-import { ASSISTANT_OTHER_MODELS, DISPATCH_MODELS } from "@/server/ai-provider";
+import { ASSISTANT_OTHER_MODELS, DISPATCH_MODELS, isShutDown, isSmallModel } from "@/server/ai-provider";
 
 export type AssistantProvider = "ANTHROPIC" | "OPENAI" | "GEMINI";
 
@@ -36,6 +36,16 @@ export function providerOfModel(model: string | null | undefined): AssistantProv
   if (m.startsWith("gemini-")) return "GEMINI";
   if (/^(gpt-|chatgpt-|o\d)/.test(m)) return "OPENAI";
   return null;
+}
+
+/**
+ * The model a stored chat carries on with. It keeps its own (§157) until the provider shuts that
+ * model down; then it moves to today's equivalent, rather than failing on every question.
+ */
+export function chatModel(stored: string, now: Date = new Date()): string {
+  const provider = providerOfModel(stored);
+  if (!provider || !isShutDown(stored, now)) return stored;
+  return ASSISTANT_MODELS[provider][isSmallModel(stored) ? "everyday" : "deep"];
 }
 
 export interface AssistantWorkspace extends WorkspaceAiKeys {

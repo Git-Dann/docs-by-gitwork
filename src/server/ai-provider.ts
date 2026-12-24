@@ -10,6 +10,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { askClaude, chatCap, claudeText } from "@/server/ai-call";
 import {
   recordAiUsage,
   usageFromAnthropic,
@@ -47,14 +48,15 @@ export interface ResolvedAiConfig {
  * fallback models when a workspace hasn't pinned its own.
  */
 export const DEFAULT_MODELS: Record<AiProvider, string> = {
-  // Previous-generation but STILL SERVED, so this is stale rather than broken — left as
-  // it is deliberately: moving every workspace without a pinned model onto a new model
-  // changes behaviour and cost across the platform, which is a decision, not a bug fix.
-  // Reviewed 18 Sept 2026. See the LIGHT_MODELS warning below for why this gets a date.
-  ANTHROPIC: "claude-sonnet-4-6",
-  OPENAI: "gpt-4o",
+  // Reviewed 24 Dec 2026 (§494). See the LIGHT_MODELS warning below for why this gets a date.
+  // A newer model can refuse a request an older one took: src/server/ai-call.ts holds what each
+  // accepts, so check there as well as here when this moves.
+  ANTHROPIC: "claude-sonnet-5-6",
+  // gpt-4o, the default before, is shut down on 14 January 2027.
+  OPENAI: "gpt-6.1-terra",
   GROQ: "openai/gpt-oss-120b",
-  GEMINI: "gemini-2.0-flash",
+  // 2.0 Flash was the default until it was shut down on 1 June 2026, and nothing said so.
+  GEMINI: "gemini-3.8-flash",
   LOCAL: "llama3.1",
 };
 
@@ -64,7 +66,8 @@ export const DEFAULT_MODELS: Record<AiProvider, string> = {
  *
  * ⚠️ Version-pinned, like LIGHT_MODELS below: a retired id makes every answer from that
  * assistant fail. It fails loudly (the page shows the assistant as "couldn't ask" with the
- * provider's error), but it still needs a review. Reviewed 2 Nov 2026.
+ * provider's error), but it still needs a review. Reviewed 24 Dec 2026: Gemini 2.5 Flash went on
+ * 1 December and GPT-5 on the 11th.
  */
 /**
  * Dispatch, the team assistant (Nov 2026). Haiku 5.5 answers most chats; Sonnet 5.5 only the
@@ -80,20 +83,22 @@ export const DISPATCH_MODELS = {
 /**
  * Dispatch and the phone assistant on a business with no Anthropic key (§397,
  * src/server/assistant-model/providers.ts): the cheap model and the stronger one, per provider.
- * Version-pinned like DISPATCH_MODELS. OpenAI's are its current aliases; Gemini's are Google's
+ * Version-pinned like DISPATCH_MODELS. ⚠️ OpenAI's must take tools on Chat Completions: luna and
+ * gpt-6-sol do (with reasoning off, see openai-compat.ts); gpt-6.1-terra and gpt-6.2-sol don't.
+ * The pair before these, gpt-5 and gpt-5-mini, was shut down on 11 December 2026. Gemini's are Google's
  * "-latest" aliases, which move to the newest Flash and Pro, so they don't retire but can change
- * price (ai-pricing.ts errs high for them). Reviewed 17 Dec 2026.
+ * price (ai-pricing.ts errs high for them). Reviewed 24 Dec 2026.
  */
 export const ASSISTANT_OTHER_MODELS = {
-  OPENAI: { everyday: "gpt-5-mini", deep: "gpt-5" },
+  OPENAI: { everyday: "gpt-6-luna", deep: "gpt-6-sol" },
   GEMINI: { everyday: "gemini-flash-latest", deep: "gemini-pro-latest" },
 } as const;
 
 export const AI_ANSWER_MODELS = {
-  chatgpt: "gpt-5",
+  chatgpt: "gpt-6.2-sol",
   claude: "claude-opus-5-5",
   perplexity: "sonar",
-  gemini: "gemini-2.5-flash",
+  gemini: "gemini-3.8-flash",
 } as const;
 
 /** Resolve the active provider, API key, model and (OpenAI-compatible) base URL. */
@@ -104,7 +109,7 @@ export function resolveAiConfig(ws: WorkspaceAiFields): ResolvedAiConfig {
     return {
       provider: "GROQ",
       apiKey: aiKeyFor("GROQ", ws, "workspace"),
-      model: ws.openaiModel ?? DEFAULT_MODELS.GROQ,
+      model: modelFor("GROQ", ws.openaiModel),
       baseUrl: "https://api.groq.com/openai/v1",
     };
   }
@@ -112,7 +117,7 @@ export function resolveAiConfig(ws: WorkspaceAiFields): ResolvedAiConfig {
     return {
       provider,
       apiKey: aiKeyFor("OPENAI", ws, "env"),
-      model: ws.openaiModel ?? DEFAULT_MODELS.OPENAI,
+      model: modelFor("OPENAI", ws.openaiModel),
       baseUrl: null,
     };
   }
@@ -120,7 +125,7 @@ export function resolveAiConfig(ws: WorkspaceAiFields): ResolvedAiConfig {
     return {
       provider,
       apiKey: aiKeyFor("GEMINI", ws, "env"),
-      model: ws.geminiModel ?? DEFAULT_MODELS.GEMINI,
+      model: modelFor("GEMINI", ws.geminiModel),
       baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
     };
   }
@@ -128,16 +133,16 @@ export function resolveAiConfig(ws: WorkspaceAiFields): ResolvedAiConfig {
     return {
       provider,
       apiKey: readSecret(ws.openaiApiKey) ?? "local",
-      model: ws.localLlmModel ?? DEFAULT_MODELS.LOCAL,
+      model: modelFor("LOCAL", ws.localLlmModel),
       baseUrl: ws.localLlmUrl ?? "http://localhost:11434/v1",
     };
   }
 
-  // Default: ANTHROPIC (Claude 3.5 Sonnet / Claude Sonnet) using workspace.anthropicApiKey
+  // Default: ANTHROPIC (Claude 3.5 Sonnet / Claude Sonnet)
   return {
     provider: "ANTHROPIC",
     apiKey: aiKeyFor("ANTHROPIC", ws, "workspace"),
-    model: ws.anthropicModel || DEFAULT_MODELS.ANTHROPIC,
+    model: modelFor("ANTHROPIC", ws.anthropicModel),
     baseUrl: null,
   };
 }
@@ -163,14 +168,44 @@ export function resolveAiConfig(ws: WorkspaceAiFields): ResolvedAiConfig {
  */
 const LIGHT_MODELS: Partial<Record<AiProvider, string>> = {
   // Current Haiku. Anthropic's ids are complete as-is — never append a date suffix.
-  ANTHROPIC: "claude-haiku-4-5",
-  OPENAI: "gpt-4o-mini",
-  GROQ: "llama-3.1-8b-instant",
+  ANTHROPIC: "claude-haiku-5-5",
+  OPENAI: "gpt-6-luna",
+  GROQ: "openai/gpt-oss-20b",
+  GEMINI: "gemini-3.5-flash-lite",
 };
 
 /**
+ * Models that have stopped answering, and from when. A business that saved one in Settings gets
+ * Foundry's choice instead, so a provider's shutdown date can't quietly turn its AI off: moving
+ * DEFAULT_MODELS only helps a business that never chose (§494). Dates are the providers' own.
+ */
+const SHUT_DOWN: { ids: RegExp; from: string }[] = [
+  { ids: /^claude-(instant|2|3-|opus-4(-0|-1)?(-\d{8})?$|sonnet-4(-0|-5)?(-\d{8})?$)/, from: "2026-11-30" },
+  { ids: /^claude-opus-4-5(-\d{8})?$/, from: "2027-01-22" },
+  { ids: /^gpt-5(-mini|-nano|-pro)?(-\d{4}-\d\d-\d\d)?$/, from: "2026-12-11" },
+  { ids: /^gpt-4(o|\.1)(-mini)?(-\d{4}-\d\d-\d\d)?$/, from: "2027-01-14" },
+  { ids: /^gemini-(1\.|2\.0-flash)/, from: "2026-06-01" },
+  { ids: /^llama-3\.1-8b-instant$/, from: "2026-08-16" },
+];
+
+export function isShutDown(model: string, now: Date = new Date()): boolean {
+  const m = model.toLowerCase();
+  return SHUT_DOWN.some((s) => s.ids.test(m) && now >= new Date(`${s.from}T00:00:00Z`));
+}
+
+/** Whether an id is one of its maker's small, cheap models. */
+export const isSmallModel = (model: string) => /haiku|-(mini|nano|lite|luna|instant)\b/i.test(model);
+
+/** The model a business's AI features use: its own choice while that still answers, else ours. */
+export function modelFor(provider: AiProvider, saved: string | null | undefined, now: Date = new Date()): string {
+  const chosen = saved?.trim();
+  if (chosen && !isShutDown(chosen, now)) return chosen;
+  return (chosen && isSmallModel(chosen) && LIGHT_MODELS[provider]) || DEFAULT_MODELS[provider];
+}
+
+/**
  * The cheaper model for a provider, or `standardModel` when the provider has no light tier
- * (Gemini/Local). For routes that build their own provider client instead of using
+ * (Local). For routes that build their own provider client instead of using
  * `completeText` but still want light-tier pricing on short/simple output.
  */
 export function lightModelFor(provider: AiProvider, standardModel: string): string {
@@ -183,7 +218,7 @@ export interface CompleteArgs {
   user: string;
   maxTokens?: number;
   /**
-   * "light" routes to a cheaper model (Haiku / gpt-4o-mini) for tasks where
+   * "light" routes to a cheaper model (Haiku and its equivalents) for tasks where
    * classification quality or short-form output doesn't need full Sonnet.
    * Defaults to "standard" (workspace-configured model).
    */
@@ -202,8 +237,8 @@ export interface CompleteArgs {
  * so callers can surface a clear "configure AI in Settings" error.
  *
  * Anthropic calls always mark the system prompt with cache_control so repeated calls with the
- * same system (triage bursts, agentic loops, cached-response misses) benefit from prompt caching
- * at $0.30/MTok reads vs $3.00/MTok regular input.
+ * same system (triage bursts, agentic loops, cached-response misses) benefit from prompt caching,
+ * where a read costs a fraction of ordinary input.
  */
 export async function completeText({ config, system, user, maxTokens = 1024, tier = "standard", usageContext }: CompleteArgs): Promise<string> {
   if (!config.apiKey) {
@@ -243,9 +278,9 @@ export async function completeText({ config, system, user, maxTokens = 1024, tie
   try {
     if (config.provider === "ANTHROPIC") {
       const client = new Anthropic({ apiKey: config.apiKey });
-      const res = await client.messages.create({
+      const res = await askClaude(client, {
         model,
-        max_tokens: maxTokens,
+        maxTokens,
         system: [{ type: "text" as const, text: system, cache_control: { type: "ephemeral" as const } }],
         messages: [{ role: "user", content: user }],
       });
@@ -259,19 +294,18 @@ export async function completeText({ config, system, user, maxTokens = 1024, tie
         recordAiUsage({
           ...usageContext,
           provider: "ANTHROPIC",
-          model,
+          model: res.model || model,
           usage: usageFromAnthropic(res.usage),
           latencyMs: Date.now() - t0,
         });
       }
-      const block = res.content.find((b) => b.type === "text");
-      return block && block.type === "text" ? block.text.trim() : "";
+      return claudeText(res);
     }
 
     const openai = new OpenAI({ apiKey: config.apiKey, ...(config.baseUrl ? { baseURL: config.baseUrl } : {}) });
     const res = await openai.chat.completions.create({
       model,
-      max_tokens: maxTokens,
+      ...chatCap(config.provider, model, maxTokens),
       messages: [
         { role: "system", content: system },
         { role: "user", content: user },

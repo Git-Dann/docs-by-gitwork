@@ -431,6 +431,10 @@ jobs:
               exit 1
             fi
 
+            # Which Postgres, on which Debian, with which pgvector. An image tag must match all three:
+            # a different Debian sorts text differently, which corrupts text indexes (§494).
+            pgtool psql -U foundry -d foundry -Atc "SELECT 'Database: ' || version() || ', pgvector ' || (SELECT extversion FROM pg_extension WHERE extname = 'vector')" || true
+
             # The migration must GATE the restart. ssh-action runs this script
             # without `set -e` and without script_stop, and the step's success is
             # decided by the last command — so a failed `db push` used to fall

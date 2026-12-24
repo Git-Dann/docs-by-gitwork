@@ -37,7 +37,8 @@ import { prisma } from "@/lib/prisma";
 import { AiNotConfiguredError } from "@/server/document-ai";
 import { assertCan, canGenerateAi, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { askClaude } from "@/server/ai-call";
+import { modelFor } from "@/server/ai-provider";
 import { readSecret } from "@/server/stored-secret";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
@@ -46,8 +47,6 @@ import { assertAiBudget } from "@/server/ai-budget-gate";
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
-
-const DEFAULT_MODEL = DEFAULT_MODELS.ANTHROPIC;
 
 const chatSchema = z.object({
   messages: z
@@ -112,7 +111,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
     const client = new Anthropic({
       apiKey: readSecret(ws.anthropicApiKey) ?? "",
-      timeout: 60_000,
+      timeout: 90_000,
       maxRetries: 1,
     });
 
@@ -184,11 +183,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
       content: m.content,
     }));
 
-    const chatModel = ws.anthropicModel || DEFAULT_MODEL;
+    const chatModel = modelFor("ANTHROPIC", ws.anthropicModel);
     const t0 = Date.now();
-    const response = await client.messages.create({
+    const response = await askClaude(client, {
       model: chatModel,
-      max_tokens: 4096,
+      maxTokens: 4096,
       system: [
         {
           type: "text",

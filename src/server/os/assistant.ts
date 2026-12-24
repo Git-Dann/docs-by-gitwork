@@ -14,7 +14,7 @@
 
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { modelFor } from "@/server/ai-provider";
 import { ASSISTANT_MODELS, NO_ASSISTANT_KEY, assistantModel, chooseAssistantProvider, type ModelTool } from "@/server/assistant-model";
 import { recordAiUsage } from "@/server/ai-usage";
 import { mcpToolByName } from "@/server/mcp/handler";
@@ -129,7 +129,7 @@ async function clientFor(actor: OsActor) {
   if (!chosen) return null;
   // On Anthropic the business's own model choice stands, as before. On OpenAI or Gemini it's the
   // stronger assistant model: a model picked for summaries may not handle tools well.
-  const model = chosen.provider === "ANTHROPIC" ? ws?.anthropicModel || DEFAULT_MODELS.ANTHROPIC : ASSISTANT_MODELS[chosen.provider].deep;
+  const model = chosen.provider === "ANTHROPIC" ? modelFor("ANTHROPIC", ws?.anthropicModel) : ASSISTANT_MODELS[chosen.provider].deep;
   return { ai: assistantModel(chosen), model };
 }
 

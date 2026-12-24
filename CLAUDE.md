@@ -551,6 +551,10 @@ Core domains:
 
 **AI providers**
 - Never hardcode a model name — always resolve via workspace settings
+- **A business's model is `modelFor(provider, saved)`** (§494), never `saved ?? DEFAULT_MODELS.X`: it swaps
+  a model the provider has shut down. When a provider announces a date, add it to `SHUT_DOWN` there
+- **Call Claude through `askClaude`** (`src/server/ai-call.ts`), and spread `chatCap(...)` into an OpenAI-style
+  call: each model takes different fields, and a wrong one is a 400. Never read `content[0]`
 - Follow the pattern in existing Pulse/Study route handlers: resolve `aiConfig` from
   `workspace.aiProvider` + `workspace.*ApiKey` + `workspace.*Model`
 - `getModelForTask()` in `src/server/pulse-ai.ts` is the canonical resolver
@@ -1280,3 +1284,4 @@ be resolved by reading. Do not renumber either one.
 - **§491** — The Foundry apps can record: uploads on the ordinary sign-in, and questions about a recording
 - **§492** — Recordings: a silent one says so, and bookmarks reach Foundry
 - **§493** — Pulse's browser tests pass every time on a Mac, and a very busy page no longer stops the typing check
+- **§494** — AI models that still answer, and a saved one that has gone is swapped

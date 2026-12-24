@@ -6,6 +6,7 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { aiKeyFor } from "@/server/ai-keys";
+import { isShutDown } from "@/server/ai-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -36,9 +37,10 @@ async function fetchOpenAIModels(apiKey: string): Promise<ModelOption[]> {
   });
   if (!res.ok) throw new Error(`OpenAI API error ${res.status}`);
   const data = (await res.json()) as { data: { id: string }[] };
-  const CHAT_PREFIXES = ["gpt-4", "gpt-3.5", "o1", "o3", "o4"];
+  // By shape, not a list of names: a list needs a new line for every generation.
+  const chat = (id: string) => /^(gpt-\d|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct/.test(id) && !isShutDown(id);
   return (data.data ?? [])
-    .filter((m) => CHAT_PREFIXES.some((prefix) => m.id.startsWith(prefix)))
+    .filter((m) => chat(m.id))
     .sort((a, b) => b.id.localeCompare(a.id))
     .map((m) => ({ id: m.id, name: m.id }));
 }

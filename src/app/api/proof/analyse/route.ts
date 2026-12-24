@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cachedOrCompute, hashInputs } from "@/server/ai-cache";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { askClaude, claudeText } from "@/server/ai-call";
+import { modelFor } from "@/server/ai-provider";
 import { getEffectiveUserOrNull, canComputeAiFor } from "@/server/auth/effective-user";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { aiKeyFor } from "@/server/ai-keys";
@@ -86,7 +87,7 @@ export async function POST(request: Request) {
   const { brief } = parsed.data;
   // Resolve from workspace settings (tunable, honors the no-hardcoded-model rule); a brief is a
   // structured-extraction task, so the Sonnet-tier default is the right fit — no Opus needed.
-  const MODEL = workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC;
+  const MODEL = modelFor("ANTHROPIC", workspace.anthropicModel);
 
   // Workspace-cached: if any teammate already analysed this exact brief text, return the
   // cached structured analysis instead of paying for another Opus call. The brief content
@@ -103,9 +104,9 @@ export async function POST(request: Request) {
         await assertAiBudget(workspace.id); // §376: inside compute, so a cached analysis still shows
         const client = new Anthropic({ apiKey });
         const t0 = Date.now();
-        const message = await client.messages.create({
+        const message = await askClaude(client, {
           model: MODEL,
-          max_tokens: 2048,
+          maxTokens: 2048,
           system: SYSTEM_PROMPT,
           messages: [{ role: "user", content: brief }],
         });
@@ -121,11 +122,8 @@ export async function POST(request: Request) {
         if (message.stop_reason === "refusal") {
           throw new Error("AI declined to analyse this brief (safety refusal).");
         }
-        const block = message.content.find((b) => b.type === "text");
-        if (!block || block.type !== "text") {
-          throw new Error("Unexpected response format from AI.");
-        }
-        const rawContent = block.text.trim();
+        const rawContent = claudeText(message);
+        if (!rawContent) throw new Error("Unexpected response format from AI.");
 
         let parsed2: unknown;
         try {

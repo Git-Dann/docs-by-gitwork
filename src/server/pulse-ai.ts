@@ -6,6 +6,7 @@ import { resolveAgentPrompt } from "@/server/agent-config";
 import { dedupeGapsAgainstBlockers } from "@/server/pulse-checks/dedupe-findings";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
 import { assertAiBudget } from "@/server/ai-budget-gate";
+import { askClaude, chatCap, claudeText } from "@/server/ai-call";
 import { detectStoreTarget, resolveScanPlatform, STORE_NAME, STORE_PLATFORM_LABEL, withArticle } from "@/lib/pulse-store-url";
 
 export type AiConfig = { provider: "ANTHROPIC" | "OPENAI" | "GROQ" | "GEMINI" | "LOCAL"; apiKey: string | null; model: string; baseUrl: string | null };
@@ -865,28 +866,28 @@ For targetArchitecture: recommend the ideal 2026 stack for THIS product type, on
     const t0 = Date.now();
     const [summaryMessage, detailMessage] = await Promise.all([
       withRetry(() =>
-        client.messages.create({
+        askClaude(client, {
           model: getModelForTask(aiConfig),
-          max_tokens: 2048,
+          maxTokens: 2048,
           system: [
             { type: "text", text: resolvedSystemPrompt, cache_control: { type: "ephemeral" } },
           ],
           messages: [{ role: "user", content: summaryUserMessage }],
           tools: [PULSE_SUMMARY_TOOL],
-          tool_choice: { type: "tool", name: "submit_pulse_summary" },
+          answerWith: "submit_pulse_summary",
         })
       ),
       withRetry(() =>
-        client.messages.create({
+        askClaude(client, {
           model: getModelForTask(aiConfig),
-          max_tokens: 6144,
+          maxTokens: 6144,
           system: [
             { type: "text", text: resolvedSystemPrompt, cache_control: { type: "ephemeral" } },
             { type: "text", text: GITWORK_VENDOR_CONTEXT, cache_control: { type: "ephemeral" } },
           ],
           messages: [{ role: "user", content: detailUserMessage }],
           tools: [PULSE_DETAIL_TOOL],
-          tool_choice: { type: "tool", name: "submit_pulse_detail" },
+          answerWith: "submit_pulse_detail",
         })
       ),
     ]);
@@ -948,7 +949,7 @@ For targetArchitecture: recommend the ideal 2026 stack for THIS product type, on
     withRetry(() =>
       openaiClient.chat.completions.create({
         model: aiConfig.model,
-        max_tokens: 2048,
+        ...chatCap(aiConfig.provider, aiConfig.model, 2048),
         messages: [
           { role: "system", content: resolvedSystemPrompt },
           { role: "user", content: summaryUserMessage },
@@ -958,7 +959,7 @@ For targetArchitecture: recommend the ideal 2026 stack for THIS product type, on
     withRetry(() =>
       openaiClient.chat.completions.create({
         model: aiConfig.model,
-        max_tokens: 6144,
+        ...chatCap(aiConfig.provider, aiConfig.model, 6144),
         messages: [
           { role: "system", content: `${resolvedSystemPrompt}\n\n${GITWORK_VENDOR_CONTEXT}` },
           { role: "user", content: detailUserMessage },
@@ -1116,18 +1117,16 @@ Generate a discovery call briefing. Return JSON with this shape:
     let rawContent: string;
 
     if (aiConfig.provider === "ANTHROPIC") {
-      const client = new Anthropic({ apiKey: aiConfig.apiKey, timeout: 45_000, maxRetries: 0 });
+      const client = new Anthropic({ apiKey: aiConfig.apiKey, timeout: 75_000, maxRetries: 0 });
       const t0 = Date.now();
-      const message = await client.messages.stream({
+      const message = await askClaude(client, {
         model: getModelForTask(aiConfig),
-        max_tokens: 2048,
+        maxTokens: 2048,
         system: [{ type: "text", text: DISCOVERY_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
         messages: [{ role: "user", content: userMessage }],
-      }).finalMessage();
+      });
       if (workspaceId) recordAiUsage({ module: "PULSE", workspaceId, operation: "discoveryKit", provider: "ANTHROPIC", model: getModelForTask(aiConfig), usage: usageFromAnthropic(message.usage), latencyMs: Date.now() - t0 });
-      const dBlock = message.content[0];
-      if (!dBlock || dBlock.type !== "text") throw new Error("Unexpected response format from AI.");
-      rawContent = dBlock.text ?? "";
+      rawContent = claudeText(message);
     } else {
       const { default: OpenAI } = await import("openai");
       const client = new OpenAI({
@@ -1137,7 +1136,7 @@ Generate a discovery call briefing. Return JSON with this shape:
       const t0 = Date.now();
       const completion = await client.chat.completions.create({
         model: aiConfig.model,
-        max_tokens: 2048,
+        ...chatCap(aiConfig.provider, aiConfig.model, 2048),
         messages: [
           { role: "system", content: DISCOVERY_SYSTEM_PROMPT },
           { role: "user", content: userMessage },
@@ -1209,25 +1208,23 @@ Return JSON with exactly this shape:
     const comparisonSystemPrompt = `You compare software products from scan results and return only JSON.\n\n${UNTRUSTED_DATA_POLICY}`;
 
     if (aiConfig.provider === "ANTHROPIC") {
-      const client = new Anthropic({ apiKey: aiConfig.apiKey, timeout: 30_000, maxRetries: 0 });
+      const client = new Anthropic({ apiKey: aiConfig.apiKey, timeout: 60_000, maxRetries: 0 });
       const t0 = Date.now();
-      const message = await client.messages.stream({
+      const message = await askClaude(client, {
         model: getModelForTask(aiConfig),
-        max_tokens: 1024,
+        maxTokens: 1024,
         system: comparisonSystemPrompt,
         messages: [{ role: "user", content: userMessage }],
-      }).finalMessage();
+      });
       if (workspaceId) recordAiUsage({ module: "PULSE", workspaceId, operation: "competitorComparison", provider: "ANTHROPIC", model: getModelForTask(aiConfig), usage: usageFromAnthropic(message.usage), latencyMs: Date.now() - t0 });
-      const cBlock = message.content[0];
-      if (!cBlock || cBlock.type !== "text") throw new Error("Unexpected response format from AI.");
-      rawContent = cBlock.text ?? "";
+      rawContent = claudeText(message);
     } else {
       const { default: OpenAI } = await import("openai");
       const client = new OpenAI({ apiKey: aiConfig.apiKey, baseURL: aiConfig.baseUrl ?? undefined });
       const t0 = Date.now();
       const completion = await client.chat.completions.create({
         model: getModelForTask(aiConfig),
-        max_tokens: 1024,
+        ...chatCap(aiConfig.provider, aiConfig.model, 1024),
         messages: [
           { role: "system", content: comparisonSystemPrompt },
           { role: "user", content: userMessage },

@@ -3,6 +3,7 @@ import type { TurnSynthesis, SessionSynthesis, StudyReportPayload, StudyTurn } f
 import type { StudyPersonaDef } from "@/config/study-personas";
 import type { AiConfig } from "@/server/pulse-ai";
 import { assertAiBudget } from "@/server/ai-budget-gate";
+import { askClaude, chatCap, claudeText } from "@/server/ai-call";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
 
 async function callAI(config: AiConfig, system: string, user: string, maxTokens = 2048, workspaceId?: string, operation?: string): Promise<string> {
@@ -10,18 +11,18 @@ async function callAI(config: AiConfig, system: string, user: string, maxTokens 
   if (config.provider === "ANTHROPIC") {
     const client = new Anthropic({ apiKey: config.apiKey ?? undefined });
     const t0 = Date.now();
-    const msg = await client.messages.create({
+    const msg = await askClaude(client, {
       model: config.model,
-      max_tokens: maxTokens,
+      maxTokens,
       // Synthesis instructions are a stable prefix reused across every turn/session in a run.
       system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
       messages: [{ role: "user", content: user }],
     });
     if (workspaceId) recordAiUsage({ module: "STUDY", workspaceId, operation, provider: "ANTHROPIC", model: config.model, usage: usageFromAnthropic(msg.usage), latencyMs: Date.now() - t0 });
     if (msg.stop_reason === "refusal") throw new Error("AI request declined (stop_reason: refusal).");
-    const block = msg.content.find((b) => b.type === "text");
-    if (!block || block.type !== "text") throw new Error("No text in Anthropic response");
-    return block.text;
+    const text = claudeText(msg);
+    if (!text) throw new Error("No text in Anthropic response");
+    return text;
   }
 
   const { default: OpenAI } = await import("openai");
@@ -32,7 +33,7 @@ async function callAI(config: AiConfig, system: string, user: string, maxTokens 
   const t0 = Date.now();
   const completion = await client.chat.completions.create({
     model: config.model,
-    max_tokens: maxTokens,
+    ...chatCap(config.provider, config.model, maxTokens),
     messages: [
       { role: "system", content: system },
       { role: "user", content: user },

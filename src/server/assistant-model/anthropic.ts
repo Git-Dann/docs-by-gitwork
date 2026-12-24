@@ -1,10 +1,15 @@
 /**
- * The assistants on Anthropic (§397): the calls Dispatch and the phone made before there was a
- * choice, unchanged. Haiku answers without thinking; a thinking model thinks adaptively and a
- * declined request is retried on Anthropic's fallback model in the same call.
+ * The assistants on Anthropic (§397). Haiku answers without thinking; a thinking model thinks
+ * adaptively and a declined request is retried on Anthropic's fallback model in the same call.
+ *
+ * ⚠️ The newest models tie their thinking to everything sent before it, and refuse the whole
+ * request (a 400, on every account) if any of that has changed since. The phone's instructions
+ * carry the time of day, so approving an action a minute later is such a change (§494).
+ * `drop_block` has the API leave the outdated thinking out and answer, instead of refusing.
  */
 
 import Anthropic from "@anthropic-ai/sdk";
+import { claudeTraits } from "@/server/ai-call";
 import { usageFromAnthropic } from "@/server/ai-usage";
 import type { StepArgs, StepResult } from "./types";
 
@@ -17,14 +22,15 @@ function stopOf(reason: string | null | undefined): StepResult["stop"] {
 
 export async function anthropicStep(apiKey: string, args: StepArgs): Promise<StepResult> {
   const client = new Anthropic({ apiKey, maxRetries: 2, ...(args.timeoutMs ? { timeout: args.timeoutMs } : {}) });
+  const { alwaysThinks, bindsThinking } = claudeTraits(args.model);
   const modelParams = args.thinking
     ? {
-        thinking: { type: "adaptive" as const },
+        thinking: { type: "adaptive" as const, ...(bindsThinking ? { block_binding: { prefix_mismatch_behavior: "drop_block" as const } } : {}) },
         output_config: { effort: args.effort },
-        betas: ["server-side-fallback-2026-07-01"],
+        betas: ["server-side-fallback-2026-07-01", ...(bindsThinking ? ["thinking-binding-controls-2026-08-01"] : [])],
         fallbacks: "default" as const,
       }
-    : { thinking: { type: "disabled" as const }, output_config: { effort: args.effort } };
+    : { ...(alwaysThinks ? {} : { thinking: { type: "disabled" as const } }), output_config: { effort: args.effort } };
   const params = {
     model: args.model,
     max_tokens: args.maxTokens,

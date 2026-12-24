@@ -4,7 +4,7 @@ import { dispatchNotification } from "@/server/notifications";
 import { createPulseScanRecord, runAnalysis } from "@/server/pulse";
 import { sendWorkspaceEmail, listAdminEmails, escapeHtml } from "@/server/email";
 import { getSlackBotToken } from "@/server/slack/client";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { modelFor } from "@/server/ai-provider";
 import { MAX_DIGEST_RECIPIENTS, maybeSendWeeklyDigest, parseDigestEmails } from "@/server/pulse-agents/monitor-digest";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
@@ -217,10 +217,10 @@ async function runMonitorScan(
       if (p === "LOCAL") return readSecret(workspace.openaiApiKey) ?? "local";
       return aiKeyFor("ANTHROPIC", workspace, "env");
     })(),
-    model: p === "OPENAI" ? (workspace.openaiModel ?? DEFAULT_MODELS.OPENAI) :
-           p === "GEMINI" ? (workspace.geminiModel ?? DEFAULT_MODELS.GEMINI) :
-           p === "LOCAL" ? (workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL) :
-           (workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC),
+    model: p === "OPENAI" ? modelFor("OPENAI", workspace.openaiModel) :
+           p === "GEMINI" ? modelFor("GEMINI", workspace.geminiModel) :
+           p === "LOCAL" ? modelFor("LOCAL", workspace.localLlmModel) :
+           modelFor("ANTHROPIC", workspace.anthropicModel),
     baseUrl: p === "GEMINI" ? "https://generativelanguage.googleapis.com/v1beta/openai/" :
              p === "LOCAL" ? (workspace.localLlmUrl ?? "http://localhost:11434/v1") :
              null,

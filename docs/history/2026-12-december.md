@@ -10348,3 +10348,41 @@ takes the apps' own sign-in. Sending one didn't: `/api/os/v1` only accepts a Fou
   Mac's Chrome but didn't say so, and three were skipped unless a variable was set.
 - The page that tries to send itself now takes each way of leaving in turn. Its count restarted whenever
   it tried to leave, so some ways were only reached by luck.
+
+## §494 — AI models that still answer, and a saved one that has gone is swapped
+
+Checking what Foundry runs on turned up models that had already been switched off: `gpt-5` and
+`gpt-5-mini` (11 Dec 2026, Dispatch and the phone on an OpenAI key), `gemini-2.0-flash` (1 June, the
+default for a Gemini business), `llama-3.1-8b-instant` (16 Aug, short work on Groq) and
+`gemini-2.5-flash` (1 Dec, AI search). `gpt-4o`, the OpenAI default, goes on 14 January 2027.
+A dead model fails every call, and most callers read that as "the AI returned nothing" (§53).
+
+| | Before | Now |
+|---|---|---|
+| Claude | `claude-sonnet-4-6`, light `claude-haiku-4-5` | `claude-sonnet-5-6` ($2/$10, was $3/$15), light `claude-haiku-5-5` ($0.10/$0.50, was $1/$5) |
+| OpenAI | `gpt-4o`, light `gpt-4o-mini` | `gpt-6.1-terra` ($1/$5), light `gpt-6-luna` ($0.10/$0.50) |
+| Gemini | `gemini-2.0-flash`, no light | `gemini-3.8-flash`, light `gemini-3.5-flash-lite` |
+| Groq light | `llama-3.1-8b-instant` | `openai/gpt-oss-20b` |
+| Dispatch on OpenAI | `gpt-5-mini` / `gpt-5` | `gpt-6-luna` / `gpt-6-sol` |
+
+- **`modelFor(provider, saved)`** (`ai-provider.ts`) is how a business's model is read everywhere now.
+  A saved model that has been shut down is swapped for Foundry's choice, from its published date
+  (`SHUT_DOWN`), because moving a default never helped a business that had saved one. `chatModel` does
+  the same for a stored Dispatch chat. A test fails a month before any model of ours is due to go,
+  provided its date is in that list.
+- **`src/server/ai-call.ts`** turns "this much answer, this tool" into a request the model takes. The
+  new models refuse things the old ones took: Sonnet 5.6 always thinks, spends `max_tokens` on it,
+  won't be made to call a tool, and replies with a `thinking` block first. Four callers read
+  `content[0]` and would have come back empty. A test fails if a file calls Claude round it.
+- ⚠️ **The phone's instructions carry the time**, and Sonnet 5.6 refuses a chat whose instructions
+  changed since it last thought. Approving an action a minute later would have failed, so the
+  assistants ask for the outdated thinking to be dropped (`drop_block`).
+- ⚠️ **OpenAI's current models take tools on Chat Completions only with reasoning off**, and
+  `gpt-6.1-terra` and `gpt-6.2-sol` don't take them there at all. Don't put either in
+  `ASSISTANT_OTHER_MODELS` without moving that file to the Responses API.
+- Prices for all of these, including the dearer rate for very long prompts. AI timeouts in Pulse and
+  Docs are longer, because the models think first.
+- The deploy prints which Postgres, Debian and pgvector production runs, so the database image can be
+  pinned to its exact match. `pg17` now means pgvector 1.0 on Debian 13; `0.8.7-pg17` is Debian 12.
+- ⚠️ Not tried against the real services: no key was to hand. OpenAI's pages also don't say whether
+  `gpt-6-luna` reads a PDF, which the library asks of it.
