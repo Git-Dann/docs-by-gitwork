@@ -90,6 +90,7 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       if (parent === "public/heartbeat") return attacker.heartbeatToken;
       if (parent === "integration-connect") return attacker.integrationToken;
       if (parent === "integration-push") return attacker.pushKey;
+      if (parent === "integration-hook") return attacker.hookKey;
       // A deletion export link (§420): signed, so any token we can make up must be refused.
       if (parent === "workspace-export") return "iso-not-a-real-export-token";
       return null;

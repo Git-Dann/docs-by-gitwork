@@ -108,7 +108,7 @@ export class JiraApi {
         const text = await res.text().catch(() => "");
         throw new JiraApiError(`Jira answered ${res.status} for ${path.split("?")[0]}${text ? `: ${text.slice(0, 300)}` : ""}`, res.status, jiraReason(text));
       }
-      if (res.status === 204) return undefined as T;
+      if (res.status === 202 || res.status === 204) return undefined as T;
       return ((await res.json()) ?? {}) as T;
     }
     throw new JiraApiError(`Jira kept asking us to slow down (${path.split("?")[0]}).`, 429);
@@ -211,6 +211,20 @@ export class JiraApi {
     const r = await this.request<{ id?: unknown }>("/issue", { method: "POST", body: { fields }, once: true });
     if (typeof r.id !== "string") throw new JiraApiError("Jira didn't say what it made.", 502);
     return r.id;
+  }
+
+  /** Ask to be told when an issue or version in the project changes. Its id (§480). */
+  async addHook(url: string, jqlFilter: string): Promise<string> {
+    const events = ["jira:issue_created", "jira:issue_updated", "jira:version_created", "jira:version_updated", "jira:version_released", "jira:version_unreleased"];
+    const r = await this.request<{ webhookRegistrationResult?: unknown[] }>("/webhook", { method: "POST", body: { url, webhooks: [{ events, jqlFilter }] }, once: true });
+    const made = asArray(r.webhookRegistrationResult)[0] as { createdWebhookId?: unknown; errors?: unknown } | undefined;
+    if (typeof made?.createdWebhookId === "number") return String(made.createdWebhookId);
+    const why = asArray(made?.errors)[0];
+    throw new JiraApiError(`Jira won't send changes as they happen${typeof why === "string" ? `: ${why.slice(0, 200)}` : "."}`, 400);
+  }
+
+  async dropHook(id: string): Promise<void> {
+    await this.request("/webhook", { method: "DELETE", body: { webhookIds: [Number(id)] } });
   }
 
   async myself(): Promise<{ displayName: string | null }> {

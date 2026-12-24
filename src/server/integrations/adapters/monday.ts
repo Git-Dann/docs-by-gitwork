@@ -7,7 +7,8 @@
 import { asArray, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { columnFor, named, otherDate, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
 import { apiJson } from "@/server/integrations/adapters/http";
-import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { hookId } from "@/server/integrations/adapters/hook-parts";
+import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
 import { merged, shiftDays, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
@@ -182,9 +183,39 @@ const mondayWriter = makeWriter<MondayRow>({
   },
 });
 
+/** Each is a subscription of its own there. */
+const MONDAY_EVENTS = ["create_item", "change_column_value", "change_name", "item_moved_to_any_group", "item_restored"];
+const dropMonday = (key: string, id: string) => query(key, "mutation Drop($id: ID!) { delete_webhook(id: $id) { id } }", { id }, true);
+
+const mondayHooks: ProviderHooks = {
+  // Only an app's own notifications are signed, and this is a person's token: the address is what's checked.
+  async subscribe({ secrets, scopeKey }, url) {
+    const ids: string[] = [];
+    try {
+      for (const event of MONDAY_EVENTS) {
+        const made = await query(secrets.apiKey, "mutation CreateHook($board: ID!, $url: String!, $event: WebhookEventType!) { create_webhook(board_id: $board, url: $url, event: $event) { id } }", { board: scopeKey, url, event }, true);
+        ids.push(hookId("monday.com", prop(prop(made, "create_webhook"), "id")));
+      }
+    } catch (err) {
+      for (const id of ids) await dropMonday(secrets.apiKey, id).catch(() => undefined);
+      throw err;
+    }
+    return { id: ids.join(",") };
+  },
+  async unsubscribe({ secrets }, id) {
+    // The client may have deleted one of them: that's no reason to leave the rest.
+    for (const one of id.split(",")) await dropMonday(secrets.apiKey, one).catch(() => undefined);
+  },
+  about(payload) {
+    const id = text(prop(prop(payload, "event"), "pulseId"), 100);
+    return id ? [{ id, key: null }] : [];
+  },
+};
+
 export const mondayAdapter: ProviderAdapter = {
   provider: "MONDAY",
   writer: mondayWriter,
+  hooks: mondayHooks,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await query(secrets.apiKey, "query { me { id name } }"), "me"), "name"), 200);

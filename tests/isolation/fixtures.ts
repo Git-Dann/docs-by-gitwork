@@ -107,6 +107,7 @@ export type SideIds = {
   integrationReview: string;
   /** A live connect link (§193): base64url so it passes the token shape check. */
   integrationToken: string;
+  hookKey: string;
   /** An automation's address (§448), and the connection it belongs to. */
   pushConnection: string;
   pushKey: string;
@@ -199,6 +200,7 @@ export function idsFor(side: Side): SideIds {
     integrationConnection: id(side, "integration"),
     integrationReview: id(side, "integration-review"),
     integrationToken: `iso-${side}-integration-connect-token-${"0".repeat(13)}`,
+    hookKey: `iso-${side}-integration-hook-key-${"0".repeat(18)}`,
     pushConnection: id(side, "integration-push"),
     pushKey: `iso-${side}-integration-push-key-${"0".repeat(18)}`,
     codeModule: id(side, "code-module"),
@@ -425,6 +427,7 @@ export async function seedSide(db: PrismaClient, side: Side) {
       status: "PENDING",
       scopeName: m(side, "integration"),
       connectTokenHash: createHash("sha256").update(i.integrationToken).digest("hex"),
+      hookKeyHash: createHash("sha256").update(i.hookKey).digest("hex"),
       connectExpiresAt: new Date(now.getTime() + 86_400_000),
     },
   });

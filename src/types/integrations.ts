@@ -49,6 +49,8 @@ export interface IntegrationConnectionDTO {
   lastSyncError: string | null;
   lastSyncStats: IntegrationSyncStats | null;
   syncing: boolean;
+  /** The tool tells us of changes as they happen, and has been heard doing it (§480). */
+  instant: boolean;
   linkedCount: number;
   /** Items waiting for a person to say what they are. */
   reviewCount: number;
