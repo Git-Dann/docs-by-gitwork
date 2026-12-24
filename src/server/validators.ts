@@ -1,3 +1,4 @@
+import { COLUMN_FIELDS, COLUMN_NAME_MAX, type ColumnField } from "@/lib/integrations/columns";
 import { MAX_HEAD, MAX_ITEMS, MAX_SLIDES, PACK_IDS, SCENE_KINDS, type PackId, type SceneKind } from "@/lib/social/scenes";
 import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
 import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
@@ -2998,6 +2999,18 @@ export const integrationSettingsSchema = z.union([
       statusNames: z
         .array(z.object({ name: z.string().trim().min(1).max(200), status: z.enum(["BACKLOG", "TODO", "DOING", "IN_REVIEW", "UI_DONE", "DONE"]) }).strict())
         .max(60, "That's more statuses than a board can have."),
+    })
+    .strict(),
+  // Which of the client's columns each field comes from (§481). Null: don't read it.
+  z
+    .object({
+      columns: z
+        .object(Object.fromEntries(COLUMN_FIELDS.map(({ field }) => [field, z.string().min(1).max(COLUMN_NAME_MAX).nullable().optional()])) as Record<ColumnField, z.ZodOptional<z.ZodNullable<z.ZodString>>>)
+        .strict()
+        .refine((c) => {
+          const used = Object.values(c).filter((n) => typeof n === "string");
+          return new Set(used).size === used.length;
+        }, "Each column can only be used once."),
     })
     .strict(),
 ]);

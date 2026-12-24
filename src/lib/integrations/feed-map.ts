@@ -5,6 +5,7 @@
  * real exports use. A row with no title is skipped; no id means the title stands in for one.
  */
 
+import { settled, unclaimed, type Choices, type ColumnField, type ColumnsResponse } from "@/lib/integrations/columns";
 import { asArray, asObject, day, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { releaseIdFromName } from "@/lib/integrations/release";
 import { parseDelimited } from "@/lib/delimited";
@@ -78,21 +79,30 @@ export function findRows(doc: unknown): Record<string, unknown>[] {
   return best;
 }
 
-export type ColumnField = "description" | "status" | "done" | "priority" | "due" | "release";
-
 /**
  * The column a field was read from, so a change goes back to the same one: a name we know that has
  * something in it, then what the tool itself said (`fallback`), then a blank one we could fill in.
- * Null when the table has no column for it.
+ * Null when the table has no column for it. What the team chose (§481) comes before all of that.
  */
-export function columnFor<C extends { name: string; value: unknown; kind: string }>(field: ColumnField, columns: readonly C[], fallback: readonly C[] = []): C | null {
-  const named = (NAMES[field] as readonly string[]).flatMap((n) => columns.find((c) => squash(c.name) === n) ?? []);
-  const all = [...named, ...fallback];
+export function columnFor<C extends { name: string; value: unknown; kind: string }>(field: ColumnField, columns: readonly C[], fallback: readonly C[] = [], said: Choices = {}): C | null {
+  const choices = settled(said, columns.map((c) => c.name));
+  const chosen = choices[field];
+  if (chosen !== undefined) return columns.find((c) => c.name === chosen) ?? null;
+  const free = columns.filter((c) => unclaimed(choices, c.name));
+  const named = (NAMES[field] as readonly string[]).flatMap((n) => free.find((c) => squash(c.name) === n) ?? []);
+  const all = [...named, ...fallback.filter((c) => unclaimed(choices, c.name))];
   const filled = all.find((c) => {
     const v = plain(c.value);
     return v !== undefined && v !== null && v !== "";
   });
   return filled ?? all.find((c) => c.kind !== "fixed") ?? all[0] ?? null;
+}
+
+/** The column a field is read from when nobody says, given what's been said about the others. */
+export function columnByName(field: ColumnField, { columns, status, due }: Pick<ColumnsResponse, "columns" | "status" | "due">, choices: Choices): string | null {
+  const { [field]: _own, ...others } = choices;
+  const own = field === "status" ? status : field === "due" ? due : undefined;
+  return columnFor(field, columns.map((c) => ({ ...c, value: null })), own ? [{ name: own, kind: "other", value: null }] : [], others)?.name ?? null;
 }
 
 /** A column's or option's name exactly as it's kept: tools match " High" and "High" as two. */
@@ -132,34 +142,46 @@ export interface RowFacts {
 
 /**
  * An item from a row: a feed's, or a table's in Notion, Airtable or monday.com. Each field is the
- * first column with a name real exports use, then whatever the tool itself could say.
+ * the column the team chose for it (§481), or the first with a name real exports use, then whatever
+ * the tool itself could say. `choices` are settled: a chosen column this row hasn't got is blank.
  */
-export function rowItem(row: Record<string, unknown>, facts?: RowFacts): ExternalItem | null {
-  const get = reader(row);
+export function rowItem(all: Record<string, unknown>, facts?: RowFacts, choices: Choices = {}): ExternalItem | null {
+  const row = Object.fromEntries(Object.entries(all).filter(([name]) => unclaimed(choices, name)));
+  const byName = reader(row);
+  const get = (f: keyof typeof NAMES): unknown => {
+    const chosen = f in choices ? choices[f as ColumnField] : undefined;
+    if (chosen === undefined) return byName(f);
+    const v = chosen === null ? null : plain(all[chosen]);
+    return v === "" ? null : (v ?? null);
+  };
+  const has = (f: ColumnField) => (choices[f] === undefined ? hasColumn(row, f) : choices[f] !== null);
   const title = text(facts?.title, 500) ?? text(get("title"), 500);
   const id = facts?.id ?? text(get("id"), 200) ?? (title ? idFromTitle(title) : null);
   if (!title || !id) return null;
   const key = text(facts ? prop(row, "key") : get("key"), 100);
-  const status = text(get("status"), 200) ?? text(facts?.status, 200);
+  const status = text(get("status"), 200) ?? (choices.status === undefined ? text(facts?.status, 200) : null);
   const done = get("done");
   const finished = done === true || YES.test(text(done, 20) ?? "");
   const release = text(get("release"), 300);
+  // Told not to read it: it says nothing, which isn't the same as saying it's blank.
+  const silent = { description: choices.description === null, status: choices.status === null && !has("done"), priority: choices.priority === null, dueDate: choices.due === null };
+  const fields = itemFields({
+    title,
+    fallbackTitle: id,
+    description: get("description"),
+    status: finished ? "DONE" : statusFromName(status),
+    priority: priorityFromName(get("priority")),
+    dueDate: day(get("due")) ?? (choices.due === undefined ? facts?.due : null),
+  });
   return {
     id,
     key: key ?? id,
     url: httpUrl(facts?.url) ?? httpUrl(get("url")),
     updatedAt: moment(facts?.updatedAt ?? get("updated")),
-    fields: itemFields({
-      title,
-      fallbackTitle: id,
-      description: get("description"),
-      status: finished ? "DONE" : statusFromName(status),
-      priority: priorityFromName(get("priority")),
-      dueDate: day(get("due")) ?? facts?.due,
-    }),
+    fields: Object.fromEntries(Object.entries(fields).filter(([f]) => !silent[f as keyof typeof silent])),
     parentId: facts ? null : text(get("parent"), 200),
     // A release column left blank says "in none"; no such column says nothing (withBlankReleases).
-    ...(release ? { releaseId: releaseIdFromName(release), releaseName: release } : hasColumn(row, "release") ? { releaseId: null } : {}),
+    ...(release ? { releaseId: releaseIdFromName(release), releaseName: release } : has("release") ? { releaseId: null } : {}),
     archived: facts?.archived ?? false,
     finished,
     meta: { key, status, assignee: null },
@@ -196,7 +218,8 @@ export function pushedItem(row: Record<string, unknown>): ExternalItem | null {
 
 export type FeedResult = { items: ExternalItem[]; skipped: number; truncated: boolean } | { error: string };
 
-export function parseFeed(body: string, read: (row: Record<string, unknown>) => ExternalItem | null = rowItem): FeedResult {
+/** The list at an address, whatever it's kept in. */
+export function feedRows(body: string): Record<string, unknown>[] | { error: string } {
   const raw = body.replace(/^\uFEFF/, "").trim();
   if (!raw) return { error: "That address came back empty." };
   let rows: Record<string, unknown>[];
@@ -212,12 +235,21 @@ export function parseFeed(body: string, read: (row: Record<string, unknown>) => 
     const table = parseDelimited(raw);
     rows = asArray(table.rows).map((cells) => Object.fromEntries(table.headers.map((h, i) => [h, (cells as string[])[i] ?? ""])));
   }
-  if (!rows.length) return { error: "There's no list of items at that address." };
+  return rows.length ? rows : { error: "There's no list of items at that address." };
+}
+
+/** Every column any row has: JSON leaves a blank out of the ones that haven't got it. */
+export const columnNames = (rows: readonly Record<string, unknown>[]): string[] => [...new Set(rows.slice(0, FEED_MAX_ITEMS).flatMap((r) => Object.keys(r)))];
+
+export function parseFeed(body: string, said: Choices = {}): FeedResult {
+  const rows = feedRows(body);
+  if (!Array.isArray(rows)) return rows;
+  const choices = settled(said, columnNames(rows));
   const seen = new Set<string>();
   const items: ExternalItem[] = [];
   let skipped = 0;
   for (const row of rows.slice(0, FEED_MAX_ITEMS)) {
-    const item = read(row);
+    const item = rowItem(row, undefined, choices);
     if (!item || seen.has(item.id)) {
       skipped++;
       continue;
@@ -226,7 +258,7 @@ export function parseFeed(body: string, read: (row: Record<string, unknown>) => 
     items.push(item);
   }
   if (!items.length) return { error: "None of the items there have a title. Each one needs a title, name or summary." };
-  return { items: read === rowItem ? withBlankReleases(items) : items, skipped, truncated: rows.length > FEED_MAX_ITEMS };
+  return { items: withBlankReleases(items), skipped, truncated: rows.length > FEED_MAX_ITEMS };
 }
 
 /** The most one push may carry. An automation usually sends one. */

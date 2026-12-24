@@ -33,9 +33,9 @@ interface Parts<Raw> {
   fetch(ctx: WriteContext, ref: ItemRef): Promise<Raw | null>;
   item(raw: Raw, ctx: WriteContext): ExternalItem | null;
   /** Its description as the tool has it, before we cut it to size. */
-  description(raw: Raw): unknown;
+  description(raw: Raw, ctx: WriteContext): unknown;
   /** Something in that description ours would lose ("formatting"), or in ours that isn't safe to send. */
-  unsafe?(raw: Raw, ours: string): string | null;
+  unsafe?(raw: Raw, ours: string, ctx: WriteContext): string | null;
   /** Fields the tool has no place for, or this item hasn't. */
   lacks?: readonly string[] | ((raw: Raw, ctx: WriteContext) => readonly string[]);
   titleMax?: number;
@@ -80,10 +80,10 @@ export function makeWriter<Raw>(parts: Parts<Raw>): ProviderWriter {
         else if (parts.titleMax && changes.title.length > parts.titleMax) refuse("title", `${label}'s titles stop at ${parts.titleMax} characters.`);
       }
       if (wants("description")) {
-        const theirs = parts.description(raw);
+        const theirs = parts.description(raw, ctx);
         const ours = String(changes.description ?? "").trim();
         changes.description = ours || null;
-        const unsafe = parts.unsafe?.(raw, ours);
+        const unsafe = parts.unsafe?.(raw, ours, ctx);
         if (unsafe) refuse("description", unsafe);
         // We only ever read the start of a very long one, so ours is missing its end.
         else if (typeof theirs === "string" && theirs.trim().length > ITEM_DESCRIPTION_MAX) refuse("description", `${label}'s version is too long for us to hold, so ours would cut it short. Change it in ${label}.`);

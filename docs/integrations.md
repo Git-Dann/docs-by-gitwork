@@ -115,7 +115,13 @@ JSON or a form:
 
 Read by name (Status, Stage, Priority, Due date, Deadline, Description, Notes and so on). In the
 three tools, a single status or date column counts whatever it's called; with several, one needs a
-name we know. Renaming the column there is the fix. There's no screen for choosing columns.
+name we know.
+
+When that picks the wrong one, press **Match columns** on the row (§481). Each field can be left on
+Automatic (it says which column that is), given a column, or not read at all: then what's on our
+card is left alone. A column given to one field isn't used for another. Changes go back to the same
+column. If the client renames it, that field goes back to Automatic. An automation ("Anything
+else") names its own fields, so it has nothing to match.
 
 A change goes back to the column it was read from (§453):
 
@@ -156,6 +162,8 @@ tracker, `airtable.ts` for a table whose columns are the client's own.
      back and the refusing; a tool says how to fetch, change and create one item. Set `writes: true`
      and add a stand-in to `two-way-tools.ts`: the same tests then run against it. For a tool with
      the client's own columns, `table.ts` decides which column gets what.
+   - `columns` (only if they're the client's own) lists them for Match columns. Set
+     `ownColumns: true`, and pass `parseChoices(config)` to `rowItem` and `columnFor`.
    - `hooks` (optional) to be told of changes: how to ask, how to cancel, how to tell a real call,
      and which items it names. It needs a `writer`, whose `read` fetches the item. Add it to
      `hooks.test.ts`.

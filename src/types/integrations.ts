@@ -59,6 +59,8 @@ export interface IntegrationConnectionDTO {
   /** Cards with a change the tool wouldn't take: how many, and the first few. */
   /** Where each of the tool's statuses goes; null when the tool says that itself, or none has been seen. */
   statuses: StatusPlace[] | null;
+  /** Its columns are the client's own, so the team can say which is which (§481). */
+  ownColumns: boolean;
   stuckCount: number;
   stuck: { taskId: string; key: string | null; title: string; reasons: string[] }[];
   createdAt: string;

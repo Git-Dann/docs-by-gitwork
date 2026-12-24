@@ -20,12 +20,13 @@ import { prisma } from "@/lib/prisma";
 import { isPush, PROVIDERS, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
 import { statusPlaces, type SeenStatus } from "@/lib/integrations/status-map";
 import { splitLinks } from "@/lib/integrations/collect";
-import { recordAuditEntry } from "@/server/audit-log";
+import { recordAuditEntry, type AuditAction } from "@/server/audit-log";
 import { assertWithinRateLimit } from "@/server/rate-limit";
 import { hashToken, looksLikeToken, newToken } from "@/server/integrations/tokens";
 import { openSecrets, sealSecrets, sealTokens } from "@/server/integrations/credentials";
 import { ADAPTERS } from "@/server/integrations/adapters";
-import { stopBeingTold } from "@/server/integrations/hooks";
+import { parseChoices, settled, type Choices, type ColumnsResponse } from "@/lib/integrations/columns";
+import { contextFor, stopBeingTold } from "@/server/integrations/hooks";
 import { whyStuck } from "@/server/integrations/engine";
 import type { ProviderScope, ProviderSource } from "@/server/integrations/adapters/types";
 import { appBase, pushUrl } from "@/server/integrations/urls";
@@ -87,6 +88,7 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCou
     sendChanges: providerInfo(c.provider).writes ? c.sendChanges : null,
     ...stuck,
     statuses: namedStatuses(c),
+    ownColumns: providerInfo(c.provider).ownColumns === true,
     createdAt: c.createdAt.toISOString(),
   };
 }
@@ -301,24 +303,56 @@ export async function setSendChanges(input: { workspaceId: string; clientId: str
   return toDTO(row);
 }
 
-/**
- * Where the tool's statuses go on the board (§448). Everything is read again with the new answers,
- * so cards already here move too, unless somebody has moved them since.
- */
-export async function setStatusNames(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string; statusNames: SeenStatus[] }): Promise<IntegrationConnectionDTO> {
-  const where = { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId };
-  const c = await prisma.integrationConnection.findFirst({ where });
+type Where = { workspaceId: string; clientId: string; connectionId: string };
+
+async function ownConnection(input: Where): Promise<ConnectionRow> {
+  const c = await prisma.integrationConnection.findFirst({ where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId } });
   if (!c) throw new IntegrationError("Connection not found.", 404);
-  if (!providerInfo(c.provider).namedStatuses) throw new IntegrationError(`${providerInfo(c.provider).label} says what its statuses mean, so there's nothing to choose.`, 409);
+  return c;
+}
+
+/** Save an answer about how the tool is read, and have everything read again with it. */
+async function saveConfig(c: ConnectionRow, input: Where & { actorId: string }, answer: Prisma.InputJsonObject, action: AuditAction): Promise<IntegrationConnectionDTO> {
+  const where = { id: c.id, workspaceId: input.workspaceId, clientId: input.clientId };
   const config = c.config && typeof c.config === "object" && !Array.isArray(c.config) ? c.config : {};
   // Not during a run: it has the old answers, and would then say it was up to date.
   const saved = await prisma.integrationConnection.updateMany({
     where: { ...where, OR: [{ syncLockedUntil: null }, { syncLockedUntil: { lt: new Date() } }] },
-    data: { config: { ...config, statusNames: input.statusNames.map(({ name, status }) => ({ name, status })) }, ...(isPush(c.provider) ? {} : { lastSyncedAt: null }) },
+    data: { config: { ...config, ...answer }, ...(isPush(c.provider) ? {} : { lastSyncedAt: null }) },
   });
   if (!saved.count) throw new IntegrationError("It's syncing right now. Try again in a minute.", 409);
-  await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.statuses.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider } });
+  await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action, target: input.clientId, metadata: { connectionId: c.id, provider: c.provider } });
   return toDTO(await prisma.integrationConnection.findFirstOrThrow({ where }));
+}
+
+/**
+ * Where the tool's statuses go on the board (§448). Everything is read again with the new answers,
+ * so cards already here move too, unless somebody has moved them since.
+ */
+export async function setStatusNames(input: Where & { actorId: string; statusNames: SeenStatus[] }): Promise<IntegrationConnectionDTO> {
+  const c = await ownConnection(input);
+  const { namedStatuses, label } = providerInfo(c.provider);
+  if (!namedStatuses) throw new IntegrationError(`${label} says what its statuses mean, so there's nothing to choose.`, 409);
+  return saveConfig(c, input, { statusNames: input.statusNames.map(({ name, status }) => ({ name, status })) }, "integrations.statuses.changed");
+}
+
+const NO_COLUMNS = (label: string) => new IntegrationError(`${label} has set fields, so there are no columns to match.`, 409);
+
+/** The table's columns as they are now, and what's been said about them (§481). */
+export async function listColumns(input: Where): Promise<ColumnsResponse> {
+  const c = await ownConnection(input);
+  const { columns } = ADAPTERS[c.provider];
+  if (!columns) throw NO_COLUMNS(providerInfo(c.provider).label);
+  if (c.status !== "CONNECTED" || !c.scopeKey) throw new IntegrationError("Connect it first, then match its columns.", 409);
+  const found = await columns(contextFor(c));
+  return { ...found, choices: settled(parseChoices(c.config), found.columns.map((x) => x.name)) };
+}
+
+/** Which column each field comes from, and goes back to. One not mentioned is found by its name. */
+export async function setColumns(input: Where & { actorId: string; columns: Choices }): Promise<IntegrationConnectionDTO> {
+  const c = await ownConnection(input);
+  if (!providerInfo(c.provider).ownColumns) throw NO_COLUMNS(providerInfo(c.provider).label);
+  return saveConfig(c, input, { columns: input.columns }, "integrations.columns.changed");
 }
 
 // ── The client's side: the connect link ─────────────────────────────────────────────────────────
@@ -465,7 +499,7 @@ export async function chooseScopeForLink(token: string, input: { groupId: string
   await prisma.$transaction(async (tx) => {
     // The same thing, connected here before and switched off: take over its links, or every card
     // it made would come in a second time.
-    const old = comparable ? await tx.integrationConnection.findMany({ where: { id: { not: c.id }, ...same, clientId: c.clientId, status: "DISCONNECTED" }, select: { id: true, sendChanges: true } }) : [];
+    const old = comparable ? await tx.integrationConnection.findMany({ where: { id: { not: c.id }, ...same, clientId: c.clientId, status: "DISCONNECTED" }, select: { id: true, sendChanges: true, config: true } }) : [];
     const oldIds = old.map((o) => o.id);
     if (oldIds.length) {
       // Cards that only ever followed the tool: two-way starts from today for them (§447).
@@ -484,6 +518,8 @@ export async function chooseScopeForLink(token: string, input: { groupId: string
         connectedAt: new Date(),
         pendingSites: [],
         lastSyncError: null,
+        // The same table as before is read the same way as before.
+        ...(!c.config && old[0]?.config ? { config: old[0].config } : {}),
         // Ask again, with this key and for this scope (§480).
         hookAskedAt: null,
         hookHeardAt: null,

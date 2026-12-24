@@ -10,13 +10,16 @@ import {
   disconnectClientIntegration,
   getCardIntegration,
   getClientIntegrations,
+  getIntegrationColumns,
   getIntegrationReviews,
   removeClientIntegration,
+  setIntegrationColumns,
   setIntegrationSending,
   setIntegrationStatuses,
   syncClientIntegration,
   type AddIntegrationBody,
 } from "@/lib/api";
+import type { Choices } from "@/lib/integrations/columns";
 import type { SeenStatus } from "@/lib/integrations/status-map";
 import type { ReviewDecision } from "@/types/integrations";
 
@@ -61,6 +64,15 @@ export function useIntegrationSending(slug: string) {
 
 export function useIntegrationStatuses(slug: string) {
   return useMutation({ mutationFn: (v: { id: string; statusNames: SeenStatus[] }) => setIntegrationStatuses(slug, v.id, v.statusNames), onSuccess: useRefresh(slug, false) });
+}
+
+/** Read from the client's tool each time the dialog opens: they may have just added the column. */
+export function useIntegrationColumns(slug: string, id: string) {
+  return useQuery({ queryKey: ["integration-columns", slug, id], queryFn: () => getIntegrationColumns(slug, id), staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
+}
+
+export function useSetIntegrationColumns(slug: string) {
+  return useMutation({ mutationFn: (v: { id: string; columns: Choices }) => setIntegrationColumns(slug, v.id, v.columns), onSuccess: useRefresh(slug, false) });
 }
 
 /** What a card is linked to in the client's own tool (§447). */

@@ -39,7 +39,7 @@ export function hooksPossible(): boolean {
 
 type Connection = NonNullable<Awaited<ReturnType<typeof prisma.integrationConnection.findUnique>>>;
 
-function contextFor(c: Connection): WriteContext {
+export function contextFor(c: Connection): WriteContext {
   return {
     connectionId: c.id,
     workspaceId: c.workspaceId,

@@ -44,6 +44,8 @@ export interface ProviderInfo {
   writes: boolean;
   /** Its statuses are only names (a list, a section, a column), so the team can say where each goes. */
   namedStatuses?: boolean;
+  /** Its columns are the client's own, so the team can say which is which. Its adapter has `columns` (§481). */
+  ownColumns?: boolean;
   /** What the picker calls it, where its own name doesn't say when to choose it. */
   offeredAs?: string;
   /** Its versions, milestones or projects become releases on the client's Plan (§448). */
@@ -187,6 +189,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://www.notion.so/profile/integrations",
     writes: true,
+    ownColumns: true,
     namedStatuses: true,
     releases: true,
     revoke: "remove the integration from the database in Notion, or delete it",
@@ -207,6 +210,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://airtable.com/create/tokens",
     writes: true,
+    ownColumns: true,
     namedStatuses: true,
     releases: true,
     // Free bases stop at 1,000 calls a month, and it can take several to read one table.
@@ -225,6 +229,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["In monday.com, open your picture, then Developers.", "Open API token and choose Show.", "Copy it here."],
     helpUrl: "https://developer.monday.com/api-reference/docs/authentication",
     writes: true,
+    ownColumns: true,
     namedStatuses: true,
     releases: true,
     // The smaller plans stop at 200 calls a day.
@@ -267,6 +272,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: null,
     writes: false,
+    ownColumns: true,
     namedStatuses: true,
     releases: true,
     revoke: "take the address down or change its key",
