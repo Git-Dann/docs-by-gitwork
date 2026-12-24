@@ -9,6 +9,9 @@ import {
 } from "@heroicons/react/24/outline";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/date-picker";
+import { useToast } from "@/components/ui/toast";
+import { placementState } from "@/components/codeclear/candidate-parts";
 import {
   useCodeClearCandidate,
   useCreatePlacement,
@@ -16,38 +19,24 @@ import {
   useRunPlacementValidation,
   useUpdatePlacement,
 } from "@/hooks/use-codeclear";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useClientDetail, useClientList } from "@/hooks/use-proposals";
 import { cn, formatDate } from "@/lib/format";
 import type { CodeClearPlacementRecord } from "@/types/codeclear";
 import { Skeleton } from "@/components/ui/motion/skeleton";
-import { githubLabel } from "@/lib/github-label";
 
 /**
  * Dev-scoped schedule editor. Lists every placement (active + upcoming +
  * closed) with inline edit for client, project, dates, allocation %, notes.
- * Add new row + delete. Used by:
- *   - Pipeline (opens in a modal scoped to one dev)
- *   - The dev profile page (Engagements / schedule section)
+ * Add new row + delete. Opened from Pipeline, in a modal for one dev.
  *
- * Edits go through the standard Placement endpoints; React Query
- * invalidation in the hooks fans the update out to every surface
- * (registry, Pipeline, profile, Portal client page).
- *
- * Optional `lockClientId` pins the editor to a single client — used by
- * the Portal client view so admins can't accidentally reassign a dev
- * to a different client from inside the client's own page.
+ * Edits go through the standard Placement endpoints; the hooks refresh every
+ * other place that shows them (Developers, Pipeline, profile, Portal).
+ * Without `code.manage` it is a read-only list.
  */
-export function ScheduleEditor({
-  candidateId,
-  lockClientId,
-  showCandidateColumn = false,
-}: {
-  candidateId: string;
-  /** When set, the client picker is hidden and any new row is created against this clientId. */
-  lockClientId?: string;
-  /** True when shown inside a Portal client view — surfaces the dev name in the header. */
-  showCandidateColumn?: boolean;
-}) {
+export function ScheduleEditor({ candidateId }: { candidateId: string }) {
+  const toast = useToast();
+  const { canManageCode } = usePermissions();
   const candidateQuery = useCodeClearCandidate(candidateId);
   const clientsQuery = useClientList();
   const createMutation = useCreatePlacement(candidateId);
@@ -65,27 +54,23 @@ export function ScheduleEditor({
 
   const [newRowOpen, setNewRowOpen] = useState(false);
 
+  const failed = (title: string) => (error: unknown) =>
+    toast.error(title, error instanceof Error ? error.message : undefined);
+
   return (
     <div className="space-y-3">
-      {showCandidateColumn && candidate ? (
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <p className="text-sm font-semibold text-[var(--text-1)]">{candidate.name}</p>
-            <p className="mt-0.5 font-mono text-[11px] text-[var(--text-4)]">
-              {githubLabel(candidate.githubHandle)}
-            </p>
-          </div>
-        </div>
-      ) : null}
-
       {candidateQuery.isLoading ? (
         <div className="space-y-2">
           <Skeleton className="h-12 rounded-[8px]" />
           <Skeleton className="h-12 rounded-[8px]" />
         </div>
+      ) : !candidate ? (
+        <p role="alert" className="py-4 text-center text-sm text-[var(--danger-500)]">
+          Couldn&apos;t load their schedule. Close this and try again.
+        </p>
       ) : placements.length === 0 ? (
         <div className="rounded-[10px] border border-dashed border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-6 text-center text-sm text-[var(--text-4)]">
-          No scheduled blocks yet. Add one below.
+          No scheduled blocks yet.{canManageCode ? " Add one below." : ""}
         </div>
       ) : (
         <ul className="space-y-2">
@@ -94,7 +79,7 @@ export function ScheduleEditor({
               key={placement.id}
               placement={placement}
               clients={clients}
-              lockClientId={lockClientId}
+              canManage={canManageCode}
               candidateHandle={candidateHandle}
               isMutating={updateMutation.isPending || deleteMutation.isPending}
               isRunningValidation={
@@ -104,21 +89,18 @@ export function ScheduleEditor({
               onSave={(input) =>
                 updateMutation.mutateAsync({ placementId: placement.id, input })
               }
-              onDelete={() => {
-                if (window.confirm("Remove this scheduled block?")) {
-                  deleteMutation.mutate(placement.id);
-                }
-              }}
-              onRunValidation={() => runValidationMutation.mutate(placement.id)}
+              onDelete={() => deleteMutation.mutate(placement.id, { onError: failed("Couldn't remove it") })}
+              onRunValidation={() =>
+                runValidationMutation.mutate(placement.id, { onError: failed("The scan didn't run") })
+              }
             />
           ))}
         </ul>
       )}
 
-      {newRowOpen ? (
+      {!candidate || !canManageCode ? null : newRowOpen ? (
         <NewPlacementRow
           clients={clients}
-          lockClientId={lockClientId}
           isSaving={createMutation.isPending}
           onCancel={() => setNewRowOpen(false)}
           onSave={async (input) => {
@@ -161,7 +143,8 @@ type EditFormValue = {
   notes: string;
   // Per-engagement repo scope — drives the scoped GitHub validation scan.
   clientPlatformId: string | null;
-  repoPaths: string[];
+  /** As typed, "apps/web, packages/auth": split on save, so a comma can be typed. */
+  repoPaths: string;
   repoBranch: string;
 };
 
@@ -175,15 +158,28 @@ function toEditValue(placement: CodeClearPlacementRecord): EditFormValue {
     allocationPercent: String(placement.allocationPercent),
     notes: placement.notes ?? "",
     clientPlatformId: placement.clientPlatformId,
-    repoPaths: placement.repoPaths,
+    repoPaths: placement.repoPaths.join(", "),
     repoBranch: placement.repoBranch ?? "",
   };
+}
+
+function splitPaths(text: string): string[] {
+  return text
+    .split(",")
+    .map((path) => path.trim())
+    .filter(Boolean);
+}
+
+/** Why Save is off, in words. Null when the block can be saved. */
+function blockProblem(value: EditFormValue): string | null {
+  if (value.startDate && value.endDate && value.endDate < value.startDate) return "The end date is before the start.";
+  return null;
 }
 
 function PlacementRow({
   placement,
   clients,
-  lockClientId,
+  canManage,
   candidateHandle,
   isMutating,
   isRunningValidation,
@@ -193,7 +189,7 @@ function PlacementRow({
 }: {
   placement: CodeClearPlacementRecord;
   clients: Array<{ id: string; name: string; slug?: string }>;
-  lockClientId?: string;
+  canManage: boolean;
   candidateHandle: string | null;
   isMutating: boolean;
   isRunningValidation: boolean;
@@ -214,6 +210,9 @@ function PlacementRow({
 }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState<EditFormValue>(() => toEditValue(placement));
+  const [error, setError] = useState<string | null>(null);
+  // Asked in the row, not in a second dialog: this list is already inside one.
+  const [confirming, setConfirming] = useState(false);
 
   // Look up the slug for the placement's current client so we can fetch its
   // platforms. We use the EDITED value when the form is open so changing the
@@ -228,6 +227,7 @@ function PlacementRow({
 
   function startEdit() {
     setValue(toEditValue(placement));
+    setError(null);
     setEditing(true);
   }
 
@@ -240,27 +240,22 @@ function PlacementRow({
       notes: value.notes || null,
       // Repo scope — always sent so clearing the platform / paths writes through.
       clientPlatformId: value.clientPlatformId,
-      repoPaths: value.repoPaths,
-      repoBranch: value.repoBranch.trim() === "" ? null : value.repoBranch.trim(),
+      repoPaths: splitPaths(value.repoPaths),
+      repoBranch: value.repoBranch.trim() || null,
+      clientId: value.clientId,
     };
-    if (!lockClientId) {
-      next.clientId = value.clientId;
-      const matched = clients.find((c) => c.id === value.clientId);
-      if (matched) next.clientName = matched.name;
+    const matched = clients.find((c) => c.id === value.clientId);
+    if (matched) next.clientName = matched.name;
+    setError(null);
+    try {
+      await onSave(next);
+      setEditing(false);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't save. Try again.");
     }
-    await onSave(next);
-    setEditing(false);
   }
 
-  // Status derived from dates, not from whether endDate is set:
-  //   - past:    endDate set AND endDate < now
-  //   - upcoming: startDate > now
-  //   - active:  otherwise (started, not yet ended)
-  const nowMs = Date.now();
-  const startMs = new Date(placement.startDate).getTime();
-  const endMs = placement.endDate ? new Date(placement.endDate).getTime() : null;
-  const isPast = endMs !== null && endMs < nowMs;
-  const isUpcoming = !isPast && startMs > nowMs;
+  const { isPast, isUpcoming } = placementState(placement);
   const isOpenEnded = !placement.endDate;
 
   if (!editing) {
@@ -304,22 +299,38 @@ function PlacementRow({
               <p className="mt-1 text-xs italic text-[var(--text-4)]">{placement.notes}</p>
             ) : null}
           </div>
-          <div className="flex items-center gap-1">
-            <Button type="button" variant="secondary" size="xs" onClick={startEdit}>
-              Edit
+          {canManage ? (
+            <div className="flex items-center gap-1">
+              <Button type="button" variant="secondary" size="xs" onClick={startEdit}>
+                Edit
+              </Button>
+              <Button
+                type="button"
+                variant="tertiary"
+                size="xs"
+                leadingIcon={<TrashIcon className="h-3 w-3" />}
+                onClick={() => setConfirming(true)}
+                disabled={isMutating}
+              >
+                Delete
+              </Button>
+            </div>
+          ) : null}
+        </div>
+
+        {confirming ? (
+          <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-[8px] border border-[var(--danger-200)] bg-[var(--danger-50)] px-3 py-2">
+            <p className="min-w-0 flex-1 text-[12px] leading-5 text-[var(--danger-700)]">
+              Remove this block? It goes from their history too. If they did the work, give it an end date instead.
+            </p>
+            <Button type="button" variant="secondary" size="xs" onClick={() => setConfirming(false)}>
+              Keep it
             </Button>
-            <Button
-              type="button"
-              variant="tertiary"
-              size="xs"
-              leadingIcon={<TrashIcon className="h-3 w-3" />}
-              onClick={onDelete}
-              disabled={isMutating}
-            >
-              Delete
+            <Button type="button" variant="danger" size="xs" onClick={onDelete} loading={isMutating}>
+              Remove
             </Button>
           </div>
-        </div>
+        ) : null}
 
         {/* ── Repo scope footer — per-engagement scoped validation. */}
         <div className="mt-3 flex flex-wrap items-center gap-3 rounded-[8px] border border-dashed border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2">
@@ -357,11 +368,11 @@ function PlacementRow({
               </p>
             ) : (
               <p className="mt-0.5 text-[11px] text-[var(--text-4)]">
-                Edit this block to link a platform and tag the paths this dev owns.
+                {canManage ? "Edit this block to link a platform and tag the paths this dev owns." : "No repo linked."}
               </p>
             )}
           </div>
-          {hasPlatform && hasRepoUrl ? (
+          {canManage && hasPlatform && hasRepoUrl ? (
             <Button
               type="button"
               variant="secondary"
@@ -395,10 +406,10 @@ function PlacementRow({
         value={value}
         onChange={setValue}
         clients={clients}
-        lockClientId={lockClientId}
         platforms={platforms}
         platformsLoading={clientDetailQuery.isLoading}
       />
+      <FormError message={blockProblem(value) ?? error} />
       <div className="mt-3 flex justify-end gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={() => setEditing(false)}>
           Cancel
@@ -408,13 +419,21 @@ function PlacementRow({
           variant="primary"
           size="sm"
           onClick={commit}
-          disabled={isMutating || !value.startDate || !value.projectName.trim()}
+          disabled={isMutating || !value.startDate || !value.projectName.trim() || blockProblem(value) !== null}
         >
           Save
         </Button>
       </div>
     </li>
   );
+}
+
+function FormError({ message }: { message: string | null }) {
+  return message ? (
+    <p role="alert" className="mt-2 text-[12px] text-[var(--danger-500)]">
+      {message}
+    </p>
+  ) : null;
 }
 
 /**
@@ -434,13 +453,11 @@ function formatScopedScanSummary(placement: CodeClearPlacementRecord): string {
 
 function NewPlacementRow({
   clients,
-  lockClientId,
   isSaving,
   onSave,
   onCancel,
 }: {
   clients: Array<{ id: string; name: string }>;
-  lockClientId?: string;
   isSaving: boolean;
   onSave: (input: {
     clientId: string | undefined;
@@ -455,10 +472,8 @@ function NewPlacementRow({
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const [value, setValue] = useState<EditFormValue>({
-    clientId: lockClientId ?? null,
-    clientName: lockClientId
-      ? (clients.find((c) => c.id === lockClientId)?.name ?? "")
-      : "",
+    clientId: null,
+    clientName: "",
     projectName: "Active engagement",
     startDate: today,
     endDate: "",
@@ -468,25 +483,28 @@ function NewPlacementRow({
     // depends on the chosen client's platforms). Defaults are noop fields
     // the new-row form doesn't render — admin sets these via Edit after save.
     clientPlatformId: null,
-    repoPaths: [],
+    repoPaths: "",
     repoBranch: "",
   });
+  const [error, setError] = useState<string | null>(null);
 
   async function commit() {
-    const matched = clients.find((c) => c.id === value.clientId);
-    const clientName = lockClientId
-      ? (clients.find((c) => c.id === lockClientId)?.name ?? value.clientName)
-      : (matched?.name ?? value.clientName);
+    const clientName = clients.find((c) => c.id === value.clientId)?.name ?? value.clientName;
     if (!clientName.trim() || !value.projectName.trim() || !value.startDate) return;
-    await onSave({
-      clientId: value.clientId ?? undefined,
-      clientName,
-      projectName: value.projectName,
-      startDate: value.startDate,
-      endDate: value.endDate || null,
-      allocationPercent: Number(value.allocationPercent) || 100,
-      notes: value.notes || null,
-    });
+    setError(null);
+    try {
+      await onSave({
+        clientId: value.clientId ?? undefined,
+        clientName,
+        projectName: value.projectName,
+        startDate: value.startDate,
+        endDate: value.endDate || null,
+        allocationPercent: Number(value.allocationPercent) || 100,
+        notes: value.notes || null,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "That didn't save. Try again.");
+    }
   }
 
   return (
@@ -495,8 +513,8 @@ function NewPlacementRow({
         value={value}
         onChange={setValue}
         clients={clients}
-        lockClientId={lockClientId}
       />
+      <FormError message={blockProblem(value) ?? error} />
       <div className="mt-3 flex justify-end gap-2">
         <Button type="button" variant="secondary" size="sm" onClick={onCancel}>
           Cancel
@@ -511,9 +529,9 @@ function NewPlacementRow({
             isSaving ||
             !value.projectName.trim() ||
             !value.startDate ||
-            (!lockClientId && !value.clientId)
+            !value.clientId ||
+            blockProblem(value) !== null
           }
-          leadingIcon={isSaving ? <ArrowPathIcon className="h-3.5 w-3.5 animate-spin" /> : null}
         >
           Add block
         </Button>
@@ -526,14 +544,12 @@ function PlacementEditFields({
   value,
   onChange,
   clients,
-  lockClientId,
   platforms,
   platformsLoading = false,
 }: {
   value: EditFormValue;
   onChange: (next: EditFormValue) => void;
   clients: Array<{ id: string; name: string }>;
-  lockClientId?: string;
   /** Optional — supplied by the edit view (per existing placement). The
    * new-row form omits it because there's no client picked yet at render
    * time. */
@@ -543,37 +559,33 @@ function PlacementEditFields({
   function patch<K extends keyof EditFormValue>(key: K, next: EditFormValue[K]) {
     onChange({ ...value, [key]: next });
   }
-  // Free-text → array conversion for the paths field. Persisted as String[]
-  // (e.g. ["apps/web", "packages/auth"]). Empty entries are filtered out.
-  const pathsAsText = value.repoPaths.join(", ");
-  function patchPathsFromText(text: string) {
-    const next = text
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    patch("repoPaths", next);
+  // The repo scope was for the old client's platform, so it goes with it.
+  function changeClient(id: string) {
+    const name = clients.find((c) => c.id === id)?.name ?? "";
+    onChange({ ...value, clientId: id || null, clientName: name, clientPlatformId: null, repoPaths: "", repoBranch: "" });
   }
+  // A client that is no longer Active isn't in the list, but this block may be theirs.
+  const unlisted = value.clientId && !clients.some((c) => c.id === value.clientId);
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-      {lockClientId ? null : (
-        <label className="space-y-1">
-          <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
-            Client
-          </span>
-          <select
-            value={value.clientId ?? ""}
-            onChange={(event) => patch("clientId", event.target.value || null)}
-            className="app-select h-9 w-full text-xs"
-          >
-            <option value="">Select a client…</option>
-            {clients.map((client) => (
-              <option key={client.id} value={client.id}>
-                {client.name}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <label className="space-y-1">
+        <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
+          Client
+        </span>
+        <select
+          value={value.clientId ?? ""}
+          onChange={(event) => changeClient(event.target.value)}
+          className="app-select h-9 w-full text-xs"
+        >
+          <option value="">Select a client…</option>
+          {unlisted ? <option value={value.clientId ?? ""}>{value.clientName}</option> : null}
+          {clients.map((client) => (
+            <option key={client.id} value={client.id}>
+              {client.name}
+            </option>
+          ))}
+        </select>
+      </label>
       <label className="space-y-1">
         <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
           Project
@@ -589,23 +601,13 @@ function PlacementEditFields({
         <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
           Start
         </span>
-        <input
-          type="date"
-          value={value.startDate}
-          onChange={(event) => patch("startDate", event.target.value)}
-          className="app-input h-9 w-full text-xs"
-        />
+        <DatePicker aria-label="Start" className="w-full" value={value.startDate} onChange={(next) => patch("startDate", next)} />
       </label>
       <label className="space-y-1">
         <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
           End <span className="text-[var(--text-4)] normal-case">(blank = open)</span>
         </span>
-        <input
-          type="date"
-          value={value.endDate}
-          onChange={(event) => patch("endDate", event.target.value)}
-          className="app-input h-9 w-full text-xs"
-        />
+        <DatePicker aria-label="End" className="w-full" value={value.endDate} min={value.startDate || undefined} onChange={(next) => patch("endDate", next)} />
       </label>
       <label className="space-y-1">
         <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
@@ -688,8 +690,8 @@ function PlacementEditFields({
                 Paths <span className="text-[var(--text-4)] normal-case">(comma-separated, blank = whole repo)</span>
               </span>
               <input
-                value={pathsAsText}
-                onChange={(event) => patchPathsFromText(event.target.value)}
+                value={value.repoPaths}
+                onChange={(event) => patch("repoPaths", event.target.value)}
                 className="app-input h-9 w-full text-xs"
                 placeholder="apps/web, packages/auth"
               />

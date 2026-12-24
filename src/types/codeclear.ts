@@ -17,14 +17,6 @@ export type CandidateOrigin = "INTERNAL" | "EXTERNAL";
  * profile) stays the same. Extensible — add new values as needed. */
 export type CandidateDevGroup = "BENCH" | "PRO_BONO";
 
-export const DEV_GROUP_LABELS: Record<CandidateDevGroup, string> = {
-  BENCH: "Bench",
-  // The DB enum keeps PRO_BONO for stability — only the display label
-  // changes. "Off Bench" reads cleaner than "Pro bono" (no legal vibe)
-  // and mirrors the "Bench" group naturally.
-  PRO_BONO: "Off Bench",
-};
-
 export type CandidateAvailability = "AVAILABLE" | "ENGAGED" | "UNAVAILABLE";
 
 export type CodeClearCheckStatus = "PASS" | "WARN" | "FAIL" | "SKIPPED";
@@ -124,15 +116,6 @@ export interface CodeClearCheckRecord {
   weight: number;
   sortOrder: number;
   createdAt: string;
-}
-
-export interface TechStackRecord {
-  id: string;
-  name: string;
-  category: string | null;
-  color: string | null;
-  createdAt: string;
-  updatedAt: string;
 }
 
 export interface CodeClearScoreRecord {

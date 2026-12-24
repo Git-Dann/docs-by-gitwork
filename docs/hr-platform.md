@@ -161,7 +161,7 @@ off. Me mode drops the way back to People and the archive/delete controls; nothi
   browser (unreadable storage counts as seen); **Show the tour again** sits at the foot of For HR.
 - **Digest** (`src/server/hr/digest.ts`, wording and timing in `src/lib/hr-digest.ts`): on
   Mondays from 08:00 UK time, each person with `hr.manage` gets what's coming up in the next 30
-  days, how many documents are waiting to be checked and whose record is incomplete, in the bell
+  days, how many of those people's documents are waiting to be checked and whose record is incomplete, in the bell
   (`hr.weekly_digest`, in-app only) and by email. A quiet week sends nothing.
   - **Who:** active members whose permissions include `hr.manage`. A Super Admin only with an
     explicit grant: `resolveEffectivePermissions` hands them everything, and a digest to people who

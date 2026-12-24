@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { CvModal } from "./cv-modal";
 import { BannerTile, ProfileBannerShell } from "@/components/profile/profile-banner-shell";
 import {
@@ -26,7 +27,7 @@ import { formatMoney, useUsdToGbpRate } from "@/hooks/use-fx";
 import { cn, formatDate } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
-import { AvailabilityBadge, CandidateNotes, EditDevModal, ExternalLinks } from "@/components/codeclear/candidate-parts";
+import { AvailabilityBadge, CandidateNotes, EditDevModal, ExternalLinks, placementState } from "@/components/codeclear/candidate-parts";
 import { Skeleton, SkeletonBlock } from "@/components/ui/motion/skeleton";
 
 /**
@@ -170,11 +171,14 @@ export function CodeClearCandidateProfile({ candidateId }: { candidateId: string
                 {
                   label: `Move to ${candidate.devGroup === "PRO_BONO" ? "Bench" : "Off Bench"}`,
                   onClick: () =>
-                    bulkUpdate.mutate({
-                      action: "SET_DEV_GROUP",
-                      ids: [candidate.id],
-                      devGroup: candidate.devGroup === "PRO_BONO" ? "BENCH" : "PRO_BONO",
-                    }),
+                    bulkUpdate.mutate(
+                      {
+                        action: "SET_DEV_GROUP",
+                        ids: [candidate.id],
+                        devGroup: candidate.devGroup === "PRO_BONO" ? "BENCH" : "PRO_BONO",
+                      },
+                      { onError: (err) => toast.error("Couldn't move them", err instanceof Error ? err.message : undefined) },
+                    ),
                 },
               ]
             : []),
@@ -203,13 +207,17 @@ export function CodeClearCandidateProfile({ candidateId }: { candidateId: string
           ) : null}
           <div className={canViewRates ? "sm:col-span-2" : ""}>
             <BannerTile label="Current clients">
-              <CurrentClientPicker
-                candidateId={candidate.id}
-                candidateName={candidate.name}
-                currentClients={candidate.currentClients}
-                clients={clients}
-                clientsLoading={clientsQuery.isLoading}
-              />
+              {canManageCode ? (
+                <CurrentClientPicker
+                  candidateId={candidate.id}
+                  candidateName={candidate.name}
+                  currentClients={candidate.currentClients}
+                  clients={clients}
+                  clientsLoading={clientsQuery.isLoading}
+                />
+              ) : (
+                <p className="text-sm text-[var(--text-2)]">{candidate.currentClients.map((c) => c.name).join(", ") || "None"}</p>
+              )}
             </BannerTile>
           </div>
         </div>
@@ -239,13 +247,7 @@ export function CodeClearCandidateProfile({ candidateId }: { candidateId: string
         {candidate.placements.length ? (
           <ol className="space-y-2">
             {candidate.placements.map((placement) => {
-              const nowMs = Date.now();
-              const startMs = new Date(placement.startDate).getTime();
-              const endMs = placement.endDate
-                ? new Date(placement.endDate).getTime()
-                : null;
-              const isPast = endMs !== null && endMs < nowMs;
-              const isUpcoming = !isPast && startMs > nowMs;
+              const { isPast, isUpcoming } = placementState(placement);
               const isActive = !isPast && !isUpcoming;
               return (
                 <li
@@ -354,29 +356,10 @@ function DeleteCandidateConfirmModal({
   const removesFoundryAccess = Boolean(candidateEmail?.toLowerCase().endsWith("@gitwork.co.uk"));
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center px-4 py-8">
-      <button
-        type="button"
-        className="app-dialog-backdrop absolute inset-0"
-        aria-label="Cancel delete"
-        onClick={onCancel}
-        disabled={deleting}
-      />
-      <div className="app-dialog-panel relative z-10 w-full max-w-md">
-        <div className="border-b border-[var(--border-2)] px-6 py-4">
-          <h3 className="text-xl font-semibold tracking-[-0.03em] text-[var(--text-1)]">
-            Delete {candidateName}?
-          </h3>
-          <p className="mt-1 text-sm text-[var(--text-4)]">
-            This removes the developer from Code and cannot be undone.
-          </p>
-        </div>
+    <Modal open onClose={onCancel} title={`Delete ${candidateName}?`} panelClassName="w-full max-w-md">
         <div className="space-y-3 px-6 py-5">
           {removesFoundryAccess ? (
-            // Only --danger-50 and --danger-500 are defined in globals.css —
-            // 200/700 don't exist, so we use rose-* utilities for the border
-            // and text to keep this looking like a proper warning.
-            <p className="rounded-[10px] border border-rose-200 bg-[var(--danger-50)] px-4 py-3 text-sm leading-6 text-rose-700">
+            <p className="rounded-[10px] border border-[var(--danger-200)] bg-[var(--danger-50)] px-4 py-3 text-sm leading-6 text-[var(--danger-700)]">
               <strong className="font-semibold">{candidateEmail}</strong> is a Gitwork
               email address. Deleting this developer will also remove their Foundry
               workspace access: they&apos;ll be signed out and lose access immediately. An
@@ -384,7 +367,7 @@ function DeleteCandidateConfirmModal({
             </p>
           ) : null}
           <p className="text-sm leading-6 text-[var(--text-3)]">
-            Are you sure you want to continue?
+            This removes them from Staff and Hiring, with their notes and client history. It can&apos;t be undone.
           </p>
         </div>
         <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-6 py-4">
@@ -402,8 +385,7 @@ function DeleteCandidateConfirmModal({
             Delete developer
           </Button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 

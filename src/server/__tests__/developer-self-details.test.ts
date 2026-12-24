@@ -16,8 +16,11 @@ const db = vi.hoisted(() => ({
   failCreate: false,
 }));
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const prisma = {
+    // A member's record is made inside a transaction, behind a lock (createStaffRecord).
+    $transaction: vi.fn(async (run: (tx: unknown) => unknown) => run(prisma)),
+    $executeRaw: vi.fn(async () => 0),
     candidate: {
       findMany: vi.fn(async () => []),
       updateMany: vi.fn(),
@@ -44,8 +47,9 @@ vi.mock("@/lib/prisma", () => ({
         user: { name: "Abdullah Farooq", email: "abdullahfarooq@gitwork.co.uk", avatarUrl: null },
       })),
     },
-  },
-}));
+  };
+  return { prisma };
+});
 
 import { applyInviteDeveloperFlag, updateOwnDeveloperDetails } from "@/server/staff";
 import { cleanGithubHandle, missingDeveloperDetails, normaliseDeveloperSelfDetails } from "@/lib/developer-self-details";
@@ -144,6 +148,7 @@ describe("applyInviteDeveloperFlag", () => {
   });
 
   it("makes a marked record for a developer joining with none", async () => {
+    db.ownRecordId = null;
     await applyInviteDeveloperFlag({ isDeveloper: true, workspaceId: "w1" }, "m1");
     expect(db.created[0]).toMatchObject({ memberId: "m1", isDeveloper: true });
     expect(db.marked).toEqual(["new-record"]);
@@ -157,6 +162,7 @@ describe("applyInviteDeveloperFlag", () => {
   });
 
   it("never stops someone joining when it fails", async () => {
+    db.ownRecordId = null;
     db.failCreate = true;
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
     await expect(applyInviteDeveloperFlag({ isDeveloper: true, workspaceId: "w1" }, "m1")).resolves.toBeUndefined();

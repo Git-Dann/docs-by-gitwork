@@ -3,7 +3,7 @@
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/format";
-import { useNotice } from "./notice";
+import { useToast } from "@/components/ui/toast";
 import { useUpdateDevSignalDataRequest } from "@/hooks/use-devsignal";
 import { DATA_REQUEST_LABELS } from "@/lib/devsignal/processing-notice";
 import type { DevSignalAssessmentDTO, DevSignalDataRequestDTO } from "@/types/devsignal";
@@ -34,7 +34,7 @@ export function CompliancePanel({ id, a }: { id: string; a: DevSignalAssessmentD
               <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" /> Consented
             </span>
             <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-4)]">
-              {new Date(consent.agreedAt).toLocaleDateString()} · notice {consent.noticeVersion} · processing ✓ ·
+              {new Date(consent.agreedAt).toLocaleDateString("en-GB")} · notice {consent.noticeVersion} · processing ✓ ·
               human-review ✓{consent.transcriptRetention ? " · transcript ✓" : ""}
             </p>
           </>
@@ -69,15 +69,15 @@ export function CompliancePanel({ id, a }: { id: string; a: DevSignalAssessmentD
 }
 
 function RequestRow({ assessmentId, r }: { assessmentId: string; r: DevSignalDataRequestDTO }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const update = useUpdateDevSignalDataRequest(assessmentId);
 
   const setStatus = async (status: "ACKNOWLEDGED" | "RESOLVED") => {
     try {
       await update.mutateAsync({ id: r.id, status });
-      showOk(status === "RESOLVED" ? "Marked resolved" : "Acknowledged");
+      toast.success(status === "RESOLVED" ? "Marked resolved" : "Acknowledged");
     } catch (e) {
-      showErr("Could not update", e instanceof Error ? e.message : undefined);
+      toast.error("Could not update", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -95,7 +95,7 @@ function RequestRow({ assessmentId, r }: { assessmentId: string; r: DevSignalDat
         </span>
       </div>
       {r.message && <p className="mt-1 text-xs leading-relaxed text-[var(--text-3)]">{r.message}</p>}
-      <p className="mt-1 font-mono text-[10px] text-[var(--text-4)]">{new Date(r.createdAt).toLocaleString()}</p>
+      <p className="mt-1 font-mono text-[10px] text-[var(--text-4)]">{new Date(r.createdAt).toLocaleString("en-GB")}</p>
       {r.status !== "RESOLVED" && (
         <div className="mt-2 flex gap-2">
           {r.status === "OPEN" && (
@@ -108,7 +108,6 @@ function RequestRow({ assessmentId, r }: { assessmentId: string; r: DevSignalDat
           </Button>
         </div>
       )}
-      {noticeEl}
     </div>
   );
 }

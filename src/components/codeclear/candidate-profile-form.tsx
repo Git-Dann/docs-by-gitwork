@@ -87,20 +87,16 @@ const COMMON_CURRENCIES = ["USD", "GBP", "EUR", "AED", "SAR", "CAD", "AUD"] as c
  * `onChange` and you own state. Used by both the Add Dev modal in the
  * candidates workspace and the Edit modal on the profile page.
  *
- * The "Clients" section + admin origin toggle are gated by props because
- * the profile page already has a live current-client picker in the hero
- * and shouldn't double-up.
+ * The "Clients" section is for adding someone: a saved developer's clients are changed with the
+ * picker on their page, which saves on its own.
  */
 export function CandidateProfileForm({
   value,
   onChange,
-  showOriginToggle = false,
   showClientsPicker = false,
 }: {
   value: CandidateProfileValue;
   onChange: (next: CandidateProfileValue) => void;
-  /** Admin-only toggle. Surface in Settings or the Drawer's admin section. */
-  showOriginToggle?: boolean;
   /** Pre-create client assignment. Off by default so the Edit modal doesn't
    *  duplicate the live picker on the profile hero. */
   showClientsPicker?: boolean;
@@ -263,7 +259,7 @@ export function CandidateProfileForm({
               onChange={(next) => patch("clientIds", next)}
             />
             <span className="mt-1 block text-[11px] text-[var(--text-4)]">
-              Optional. Devs land in these clients&apos; columns in the Pipeline.
+              Optional. They show under these clients in Portal, and in Pipeline once they have a Foundry login.
             </span>
           </Field>
         </Section>
@@ -298,30 +294,6 @@ export function CandidateProfileForm({
           </span>
         </Field>
       </Section>
-
-      {showOriginToggle ? (
-        <Section title="Origin (admin)">
-          <Field label="Roster" span="full">
-            <div className="flex gap-1.5">
-              {(["INTERNAL", "EXTERNAL"] as const).map((origin) => (
-                <button
-                  key={origin}
-                  type="button"
-                  onClick={() => patch("origin", origin)}
-                  className={cn(
-                    "rounded-[6px] border px-3 py-1.5 text-xs font-semibold transition",
-                    value.origin === origin
-                      ? "border-[var(--brand-600)] bg-[var(--surface-brand)] text-[var(--brand-700)]"
-                      : "border-[var(--border-2)] bg-white text-[var(--text-3)] hover:border-[var(--border-1)]",
-                  )}
-                >
-                  {origin === "INTERNAL" ? "Internal (Gitwork team)" : "External (catalogue)"}
-                </button>
-              ))}
-            </div>
-          </Field>
-        </Section>
-      ) : null}
     </div>
   );
 }

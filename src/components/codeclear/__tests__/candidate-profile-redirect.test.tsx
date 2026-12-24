@@ -27,7 +27,7 @@ vi.mock("@/components/codeclear/candidate-parts", () => ({
   CandidateNotes: () => null,
   EditDevModal: () => null,
   ExternalLinks: () => null,
-  HeroStat: () => null,
+  placementState: () => ({ isPast: false, isUpcoming: false }),
 }));
 
 import { CodeClearCandidateProfile } from "../codeclear-candidate-profile";

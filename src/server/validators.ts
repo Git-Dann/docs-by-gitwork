@@ -647,6 +647,13 @@ const placementRepoScopeFields = {
     .transform((value) => (value === "" || value === undefined ? undefined : value)),
 };
 
+/** End dates are days ("2026-12-24" is stored as that midnight), so the day they start is fine. */
+export function endsBeforeStart(start: Date | null | undefined, end: Date | null | undefined): boolean {
+  if (!start || !end) return false;
+  return end.toISOString().slice(0, 10) < start.toISOString().slice(0, 10);
+}
+const placementDates = { message: "The end date is before the start.", path: ["endDate"] };
+
 export const placementCreateSchema = z.object({
   clientId: z.string().cuid().optional(),
   clientName: requiredTrimmedString,
@@ -657,7 +664,7 @@ export const placementCreateSchema = z.object({
   allocationPercent: z.coerce.number().int().min(1).max(100).optional(),
   notes: optionalTrimmedString,
   ...placementRepoScopeFields,
-});
+}).refine((value) => !endsBeforeStart(value.startDate, value.endDate), placementDates);
 
 // Update an existing placement. Superset of fields — iOS "schedule off"
 // just sends { endDate }, the web edit form sends the full set. All fields
@@ -1963,8 +1970,8 @@ export const broadcastCreateSchema = z.object({
 // ─── DevSignal (developer vetting engine) ────────────────────────────────────
 
 const devSignalNewCandidateSchema = z.object({
-  name: z.string().min(1),
-  githubHandle: z.string().min(1),
+  name: requiredTrimmedString,
+  githubHandle: githubHandleSchema,
   email: z.string().email().optional(),
   primaryStack: z.string().min(1).optional(),
 });

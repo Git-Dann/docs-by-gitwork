@@ -40,14 +40,14 @@ function convertCurrency(amount: number, from: string, to: string): number {
 /** `hideTabs`: drawn inside Developers → Insights, which draws the Staff tabs itself. */
 export function CodeClearOverview({ hideTabs = false }: { hideTabs?: boolean } = {}) {
   const statsQuery = useCodeClearStats();
-  // The overview now derives from the full roster (pageSize 100 covers
+  // The overview now derives from the full roster (pageSize 200 covers
   // the Gitwork team comfortably). The legacy hiring-pipeline stats —
   // pass rate, stage distribution, scan queue — are intentionally gone:
   // this product manages our internal devs and their client engagements,
   // not external candidates moving through interviews.
   const allCandidatesQuery = useCodeClearCandidates({
     page: 1,
-    pageSize: 100,
+    pageSize: 200,
     sortBy: "createdAt",
     sortDir: "desc",
   });
@@ -202,7 +202,7 @@ export function CodeClearOverview({ hideTabs = false }: { hideTabs?: boolean } =
       {/* Alerts — the "needs source validation" amber banner was removed
           June 2026 (felt like noise above the bento). Re-check overdue
           is kept because it's a genuine action item that only appears
-          when something is actually overdue. */}
+          when someone has been flagged for one. */}
       {(stats?.recheckDue ?? 0) > 0 ? (
         <div className="flex flex-col gap-2 sm:flex-row">
           <Link
@@ -211,8 +211,7 @@ export function CodeClearOverview({ hideTabs = false }: { hideTabs?: boolean } =
           >
             <ClockIcon className="h-4 w-4 shrink-0 text-rose-600" />
             <p className="text-sm font-semibold text-rose-700">
-              {stats!.recheckDue} re-check{stats!.recheckDue > 1 ? "s" : ""} overdue
-              <span className="ml-1.5 font-normal text-rose-600">— review these developers</span>
+              {stats!.recheckDue} developer{stats!.recheckDue > 1 ? "s" : ""} flagged for a re-check
             </p>
             <ArrowRightIcon className="ml-auto h-3.5 w-3.5 shrink-0 text-rose-500" />
           </Link>

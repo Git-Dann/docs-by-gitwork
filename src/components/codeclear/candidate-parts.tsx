@@ -14,19 +14,15 @@ import { Modal } from "@/components/ui/modal";
 import { CandidateProfileForm, type CandidateProfileValue } from "@/components/codeclear/candidate-profile-form";
 import { useAddCodeClearCandidateNote, useUpdateCodeClearCandidate } from "@/hooks/use-codeclear";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useToast } from "@/components/ui/toast";
 import { cn, formatDate } from "@/lib/format";
+import { isCurrentPlacement } from "@/lib/staff";
 import type { CandidateAvailability, CodeClearCandidateDetail } from "@/types/codeclear";
 
-export function HeroStat({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="border-r border-[var(--border-2)] px-6 py-4 last:border-r-0">
-      <p className="widget-data-label">{label}</p>
-      <p className="mt-1 flex items-baseline gap-1.5 font-display text-[28px] font-normal leading-[1.1] tracking-[-0.02em] text-[var(--text-1)]">
-        {value}
-        {sub ? <span className="widget-data-label text-[var(--text-4)]">{sub}</span> : null}
-      </p>
-    </div>
-  );
+/** Where a placement is in time. Ended is the one rule People and the lists use (`isCurrentPlacement`). */
+export function placementState(p: { startDate: string; endDate: string | null }): { isPast: boolean; isUpcoming: boolean } {
+  const isPast = !isCurrentPlacement(p.endDate);
+  return { isPast, isUpcoming: !isPast && new Date(p.startDate).getTime() > Date.now() };
 }
 
 export function AvailabilityBadge({ availability }: { availability: CandidateAvailability | null }) {
@@ -114,11 +110,27 @@ export function candidateToForm(candidate: CodeClearCandidateDetail): CandidateP
 }
 
 /**
+ * The rate, only when it was changed. Someone who can't see rates never had it in the form, and
+ * someone on Off Bench has theirs hidden, so an untouched box must send nothing, not a blank
+ * (§430). Emptying it also lets go of the rate card entry: that is where the figure is read from,
+ * so leaving the link brought the old rate straight back.
+ */
+function ratePatch(form: CandidateProfileValue, before: CandidateProfileValue, includeRates: boolean) {
+  if (!includeRates || (form.hourlyRate === before.hourlyRate && form.currency === before.currency)) return {};
+  if (form.hourlyRate === "") return before.hourlyRate === "" ? {} : { hourlyRate: null, rateCardPersonId: null };
+  return { hourlyRate: Number(form.hourlyRate), currency: form.currency || null };
+}
+
+/**
  * What Save sends. Blanks become null; the stack list is never empty. A blank GitHub handle
  * or main stack is left out, not cleared: a developer may not have them yet (they add them
  * in Backstage → Me), and that mustn't stop anyone saving the rest, such as their rate.
  */
-export function formToCandidatePatch(form: CandidateProfileValue, opts: { includeRates: boolean } = { includeRates: true }) {
+export function formToCandidatePatch(
+  form: CandidateProfileValue,
+  before: CandidateProfileValue,
+  opts: { includeRates: boolean } = { includeRates: true },
+) {
   const handle = form.githubHandle.trim();
   const stack = form.primaryStack.trim();
   const stacks = form.techStacks.length ? form.techStacks : stack ? [stack] : [];
@@ -135,10 +147,7 @@ export function formToCandidatePatch(form: CandidateProfileValue, opts: { includ
     cvUrl: form.cvUrl || null,
     portfolioUrl: form.portfolioUrl || null,
     yearsExperience: form.yearsExperience !== "" ? Number(form.yearsExperience) : null,
-    // Someone who can't see rates never had them in the form: send nothing, not a blank (§430).
-    ...(opts.includeRates
-      ? { hourlyRate: form.hourlyRate !== "" ? Number(form.hourlyRate) : null, currency: form.currency || null }
-      : {}),
+    ...ratePatch(form, before, opts.includeRates),
     timezone: form.timezone || null,
     availability: form.availability || null,
   };
@@ -148,7 +157,8 @@ export function formToCandidatePatch(form: CandidateProfileValue, opts: { includ
 export function EditDevModal({ candidate, onClose }: { candidate: CodeClearCandidateDetail; onClose: () => void }) {
   const update = useUpdateCodeClearCandidate(candidate.id);
   const { canViewRates } = usePermissions();
-  const [form, setForm] = useState<CandidateProfileValue>(() => candidateToForm(candidate));
+  const [before] = useState<CandidateProfileValue>(() => candidateToForm(candidate));
+  const [form, setForm] = useState(before);
   return (
     <Modal open onClose={onClose} title="01 // EDIT DEV" panelClassName="app-dialog-fixed w-full max-w-2xl">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
@@ -168,10 +178,9 @@ export function EditDevModal({ candidate, onClose }: { candidate: CodeClearCandi
           type="button"
           variant="primary"
           size="sm"
-          onClick={async () => {
-            await update.mutateAsync(formToCandidatePatch(form, { includeRates: canViewRates }));
-            onClose();
-          }}
+          onClick={() =>
+            update.mutate(formToCandidatePatch(form, before, { includeRates: canViewRates }), { onSuccess: onClose })
+          }
           loading={update.isPending}
           disabled={!form.name.trim()}
         >
@@ -185,27 +194,37 @@ export function EditDevModal({ candidate, onClose }: { candidate: CodeClearCandi
 /** Notes about a developer: add one, read them newest first. */
 export function CandidateNotes({ candidate }: { candidate: CodeClearCandidateDetail }) {
   const addNote = useAddCodeClearCandidateNote(candidate.id);
+  const toast = useToast();
+  const { canManageCode } = usePermissions();
   const [body, setBody] = useState("");
-  const add = async () => {
+  const add = () => {
     if (!body.trim()) return;
-    await addNote.mutateAsync({ body: body.trim() });
-    setBody("");
+    addNote.mutate(
+      { body: body.trim() },
+      {
+        onSuccess: () => setBody(""),
+        // What they typed stays in the box, so nothing is lost.
+        onError: (error) => toast.error("Couldn't add the note", error instanceof Error ? error.message : undefined),
+      },
+    );
   };
   return (
     <div className="space-y-3">
-      <div className="flex items-start gap-2">
-        <textarea
-          value={body}
-          onChange={(event) => setBody(event.target.value)}
-          placeholder="Add a note about this dev…"
-          aria-label="New note"
-          className="app-input min-h-[64px] flex-1 resize-y text-sm"
-          rows={2}
-        />
-        <Button type="button" variant="primary" size="sm" onClick={add} disabled={!body.trim() || addNote.isPending}>
-          Add
-        </Button>
-      </div>
+      {canManageCode ? (
+        <div className="flex items-start gap-2">
+          <textarea
+            value={body}
+            onChange={(event) => setBody(event.target.value)}
+            placeholder="Add a note about this dev…"
+            aria-label="New note"
+            className="app-input min-h-[64px] flex-1 resize-y text-sm"
+            rows={2}
+          />
+          <Button type="button" variant="primary" size="sm" onClick={add} disabled={!body.trim() || addNote.isPending}>
+            Add
+          </Button>
+        </div>
+      ) : null}
       {candidate.notes.length ? (
         <ul className="space-y-2">
           {candidate.notes.map((note) => (

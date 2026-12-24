@@ -39,6 +39,8 @@ import { PersonClientsDialog } from "@/components/staff/person-clients-dialog";
 import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
+import { useToast } from "@/components/ui/toast";
+import { formatDate, label, today } from "@/components/staff/profile-parts";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useBackstageAccess } from "@/components/backstage/access";
 import { useAccount } from "@/hooks/use-account";
@@ -49,22 +51,9 @@ import { StaffHrTour, useStaffHrTour } from "@/components/staff/staff-hr-tour";
 import { COMING_UP_LABEL, dateAttention } from "@/lib/hr";
 import { OrgChart } from "@/components/staff/org-chart";
 
-const ROLE_LABEL: Record<string, string> = {
-  SUPER_ADMIN: "Super Admin",
-  ADMIN: "Admin",
-  STAFF: "Staff",
-  DEVELOPER: "Developer",
-  GUEST: "Guest",
-};
-
 function formatStart(date: string | null): string {
   if (!date) return "—";
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
-}
-
-/** A date something falls due on, with its day: "Jan 2027" is no use in a list of the next 60 days. */
-function formatDue(date: string): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 }
 
 /**
@@ -125,7 +114,6 @@ export function DetailsDialog({
     }
   };
 
-  const field = "block text-[12px] font-medium text-[var(--text-2)]";
   // Plain JSX, not a component defined here: a component declared in render would remount
   // the inputs on every keystroke and drop focus.
   const content = (
@@ -137,19 +125,19 @@ export function DetailsDialog({
           </p>
         ) : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className={field}>
+          <label className={label}>
             Preferred name
             <input className="app-input mt-1 w-full" value={preferredName} maxLength={80} placeholder={person.name} onChange={(e) => setPreferredName(e.target.value)} />
           </label>
-          <label className={field}>
+          <label className={label}>
             Pronouns
             <input className="app-input mt-1 w-full" value={pronouns} maxLength={30} placeholder="e.g. she/her" onChange={(e) => setPronouns(e.target.value)} />
           </label>
-          <label className={field}>
+          <label className={label}>
             Job title
             <input className="app-input mt-1 w-full" value={jobTitle} maxLength={80} onChange={(e) => setJobTitle(e.target.value)} />
           </label>
-          <label className={field}>
+          <label className={label}>
             Department
             <input
               className="app-input mt-1 w-full"
@@ -164,7 +152,7 @@ export function DetailsDialog({
               ))}
             </datalist>
           </label>
-          <label className={field}>
+          <label className={label}>
             Employment
             <select
               className="app-select mt-1 w-full"
@@ -179,11 +167,11 @@ export function DetailsDialog({
               ))}
             </select>
           </label>
-          <label className={field}>
+          <label className={label}>
             Start date
             <DatePicker className="mt-1 w-full" value={startDate} onChange={setStartDate} />
           </label>
-          <label className={cn(field, "sm:col-span-2")}>
+          <label className={cn(label, "sm:col-span-2")}>
             Manager
             <select className="app-select mt-1 w-full" value={managerRecordId} onChange={(e) => setManagerRecordId(e.target.value)}>
               <option value="">No manager</option>
@@ -298,13 +286,12 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
   const [isDeveloper, setIsDeveloper] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const create = useCreateStaffRecord();
-  const field = "block text-[12px] font-medium text-[var(--text-2)]";
   const { canManageCode } = usePermissions();
 
   const save = async () => {
     setError(null);
     try {
-      await create.mutateAsync({ name, email: email.trim() || null, jobTitle: jobTitle || null, isDeveloper });
+      await create.mutateAsync({ name, email: email.trim() || null, jobTitle: jobTitle || null, ...(canManageCode ? { isDeveloper } : {}) });
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not add");
@@ -318,15 +305,15 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
           For someone who works with you but doesn&rsquo;t sign in, like a contractor. To give someone a login, invite
           them in Settings → People &amp; access.
         </p>
-        <label className={field}>
+        <label className={label}>
           Name
           <input className="app-input mt-1 w-full" value={name} maxLength={120} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className={field}>
+        <label className={label}>
           Email (optional)
           <input type="email" className="app-input mt-1 w-full" value={email} onChange={(e) => setEmail(e.target.value)} />
         </label>
-        <label className={field}>
+        <label className={label}>
           Job title (optional)
           <input className="app-input mt-1 w-full" value={jobTitle} maxLength={80} onChange={(e) => setJobTitle(e.target.value)} />
         </label>
@@ -338,7 +325,7 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
         ) : null}
       </div>
       <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
-        <button type="button" className="app-button app-button-secondary app-button-sm" onClick={onClose}>
+        <button type="button" className="app-button app-button-secondary app-button-sm" onClick={onClose} disabled={create.isPending}>
           Cancel
         </button>
         <button
@@ -360,11 +347,11 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
 const PEEK_SPRING = { type: "spring" as const, stiffness: 350, damping: 25 };
 
 /** The line under a name. Without a job title it falls back to their role, named as on Settings → Roles (§391). */
-function subtitleOf(p: StaffPerson, roleName?: (role: string, customRole?: string | null) => string): string {
+function subtitleOf(p: StaffPerson, roleName: (role: string, customRole?: string | null) => string): string {
   if (p.jobTitle) return p.jobTitle;
   if (p.isDeveloper && p.primaryStack) return `${p.primaryStack} developer`;
   if (!p.role) return "No login";
-  return roleName ? roleName(p.role, p.customRole) : (ROLE_LABEL[p.role] ?? p.role);
+  return roleName(p.role, p.customRole);
 }
 
 function metaOf(p: StaffPerson, archived: boolean): string {
@@ -387,13 +374,13 @@ function PersonCard({
   archived,
   onCreateProfile,
   onClients,
-  subtitle = subtitleOf(person),
+  subtitle,
 }: {
   person: StaffPerson;
   basePath: string;
   archived: boolean;
   /** The line under their name (`subtitleOf`, with the business's role names). */
-  subtitle?: string;
+  subtitle: string;
   onCreateProfile?: () => void;
   /** Opens the tick-list of clients they're placed on (§359). */
   onClients?: () => void;
@@ -401,6 +388,7 @@ function PersonCard({
   const reduce = useReducedMotion();
   const [hover, setHover] = useState(false);
   const restore = useSetArchived();
+  const { error: toastError } = useToast();
   const { isAdminOrAbove, canManageCode, canManageHr } = usePermissions();
   const canRestore = person.memberId ? isAdminOrAbove : canManageCode || canManageHr;
   const tabs = person.currentClients.slice(0, 3);
@@ -487,10 +475,14 @@ function PersonCard({
           type="button"
           className="app-button app-button-secondary app-button-xs absolute bottom-3 right-3 z-20"
           disabled={restore.isPending}
-          title={restore.error instanceof Error ? restore.error.message : undefined}
-          onClick={() => restore.mutate({ recordId: person.recordId ?? "", memberId: person.memberId, archived: false })}
+          onClick={() =>
+            restore.mutate(
+              { recordId: person.recordId ?? "", memberId: person.memberId, archived: false },
+              { onError: (e) => toastError(`Couldn't restore ${person.name}`, e instanceof Error ? e.message : undefined) },
+            )
+          }
         >
-          {restore.isPending ? "Restoring…" : restore.isError ? "Couldn't restore" : "Restore"}
+          {restore.isPending ? "Restoring…" : "Restore"}
         </button>
       ) : null}
     </div>
@@ -500,8 +492,6 @@ function PersonCard({
 function clientsOf(p: StaffPerson): string | null {
   return p.currentClients.length ? p.currentClients.map((c) => c.name).join(", ") : null;
 }
-
-// ── Org chart ───────────────────────────────────────────────────────────────────
 
 // ── HR: coming up and missing details ──────────────────────────────────────────
 
@@ -523,7 +513,11 @@ function DocumentSettingsDialog({ onClose }: { onClose: () => void }) {
   return (
     <Modal open onClose={onClose} title="01 // DOCUMENT SETTINGS" panelClassName="w-full max-w-lg">
       <div className="space-y-5 px-5 py-4">
-        {!value ? (
+        {current.isError && !value ? (
+          <p role="alert" className="text-[13px] text-[var(--danger-500)]">
+            {current.error instanceof Error ? current.error.message : "Couldn't load the document settings."}
+          </p>
+        ) : !value ? (
           <p className="text-[13px] text-[var(--text-3)]">Loading…</p>
         ) : (
           <>
@@ -579,7 +573,6 @@ function DocumentSettingsDialog({ onClose }: { onClose: () => void }) {
 function HrOverviewCard({ basePath, onTour }: { basePath: string; onTour: () => void }) {
   const overview = useHrOverview(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const today = new Date().toISOString().slice(0, 10);
   const data = overview.data;
   const appHref = (href: string) => (basePath === "/app/staff" ? href : href.replace("/app/staff", basePath));
   return (
@@ -614,14 +607,14 @@ function HrOverviewCard({ basePath, onTour }: { basePath: string; onTour: () => 
           ) : (
             <ul className="mt-2 divide-y divide-[var(--border-3)]">
               {data.comingUp.map((i) => {
-                const att = dateAttention(i.date, today);
+                const att = dateAttention(i.date, today());
                 return (
                   <li key={`${i.kind}:${i.name}:${i.date}`} className="flex items-baseline justify-between gap-3 py-2 text-[13px]">
                     <Link href={appHref(i.href)} className="min-w-0 truncate text-[var(--text-1)] hover:underline" title={`${COMING_UP_LABEL[i.kind]}: ${i.name}`}>
                       {i.name} <span className="text-[var(--text-3)]">· {COMING_UP_LABEL[i.kind].toLowerCase()}</span>
                     </Link>
-                    <span className={cn("shrink-0 font-mono text-[12px]", att === "passed" ? "text-[var(--danger-500)]" : "text-[var(--warning-text)]")}>
-                      {formatDue(i.date)}
+                    <span className={cn("shrink-0 font-mono text-[12px]", att === "passed" ? "text-[var(--danger-500)]" : att === "soon" ? "text-[var(--warning-text)]" : "text-[var(--text-3)]")}>
+                      {formatDate(i.date)}
                     </span>
                   </li>
                 );
@@ -673,7 +666,7 @@ function downloadCsv(people: StaffPerson[]) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `team-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.download = `team-${today()}.csv`;
   a.click();
   URL.revokeObjectURL(url);
 }

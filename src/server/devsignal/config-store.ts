@@ -58,28 +58,30 @@ export async function createPipelineConfig(
   input: PipelineConfigInput,
 ): Promise<DevSignalPipelineConfigDTO> {
   const clientId = input.clientId ?? null;
-  // A new default demotes the previous default for the same scope.
-  if (input.isDefault) {
-    await prisma.devSignalPipelineConfig.updateMany({
-      where: { workspaceId, clientId, isDefault: true },
-      data: { isDefault: false },
+  const row = await prisma.$transaction(async (tx) => {
+    // A new default demotes the previous default for the same scope, in one step: a failed save must not leave none.
+    if (input.isDefault) {
+      await tx.devSignalPipelineConfig.updateMany({
+        where: { workspaceId, clientId, isDefault: true },
+        data: { isDefault: false },
+      });
+    }
+    return tx.devSignalPipelineConfig.create({
+      data: {
+        workspaceId,
+        clientId,
+        name: input.name,
+        version: input.version,
+        isDefault: input.isDefault ?? false,
+        enabledStages: input.enabledStages,
+        stageOrder: input.stageOrder,
+        stageWeights: input.stageWeights as Prisma.InputJsonValue,
+        blockingRules: (input.blockingRules ?? undefined) as Prisma.InputJsonValue | undefined,
+        thresholds: (input.thresholds ?? undefined) as Prisma.InputJsonValue | undefined,
+        createdBy: input.createdBy ?? null,
+        publishedAt: new Date(),
+      },
     });
-  }
-  const row = await prisma.devSignalPipelineConfig.create({
-    data: {
-      workspaceId,
-      clientId,
-      name: input.name,
-      version: input.version,
-      isDefault: input.isDefault ?? false,
-      enabledStages: input.enabledStages,
-      stageOrder: input.stageOrder,
-      stageWeights: input.stageWeights as Prisma.InputJsonValue,
-      blockingRules: (input.blockingRules ?? undefined) as Prisma.InputJsonValue | undefined,
-      thresholds: (input.thresholds ?? undefined) as Prisma.InputJsonValue | undefined,
-      createdBy: input.createdBy ?? null,
-      publishedAt: new Date(),
-    },
   });
   return serializeConfig(row);
 }

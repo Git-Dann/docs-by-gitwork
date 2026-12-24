@@ -3250,7 +3250,7 @@ const demoDevSignalStageResults: DevSignalStageResultDTO[] = [
     ],
     rawSignals: null,
     evidence: [{ type: "candidate", label: "Application record", sourceRef: "ds-cand-1" }],
-    flags: [{ severity: "info", code: "consent_not_captured", message: "Structured consent record not yet captured." }],
+    flags: [],
     durationMs: 12,
     humanOverride: false,
     overrideReason: null,
@@ -3383,6 +3383,7 @@ const demoDevSignalDetail: DevSignalAssessmentDTO = {
   flags: [{ severity: "info", code: "high_paste_ratio", message: "High paste ratio (82%) — expected with AI assistance." }],
   publicToken: "demo-token-octocat",
   tokenExpiresAt: "2099-01-01T00:00:00.000Z",
+  consent: { noticeVersion: "v1", processing: true, humanReview: true, transcriptRetention: true, agreedAt: "2026-07-06T09:59:00.000Z" },
   promotedToCode: false,
   promotedToCodeAt: null,
   startedAt: "2026-07-06T10:00:00.000Z",
@@ -3526,12 +3527,14 @@ const demoDevSignalNewAssessment: DevSignalAssessmentDTO = {
   bestMatchSummary: null,
   publicToken: "demo-token-new",
   stageResults: [],
+  consent: null,
 };
 
 const demoDevSignalAnalytics: DevSignalAnalyticsDTO = {
   total: 5,
   byStatus: { PENDING_HUMAN: 1, COMPLETED: 2, DRAFT: 1, RUNNING: 1 },
   byDecision: { APPROVED_FOR_STAGING: 1, APPROVED_FOR_CODE: 1, NONE: 2, REJECTED: 1 },
+  awaitingDecision: 1,
   promotedToCode: 1,
   averageFinalScore: 74,
   outcomeLinks: 1,
@@ -3623,6 +3626,7 @@ const demoVetSession: PublicVetSession = {
   token: "demo-token-octocat",
   status: "DRAFT",
   submitted: false,
+  detailsLocked: false,
   candidate: {
     name: "Octavia Catelyn",
     email: "octavia@example.com",
@@ -3689,6 +3693,7 @@ const demoVetSession: PublicVetSession = {
   challengeSubmitted: false,
   videoQuestion:
     "Tell us about a recent project you shipped: what problem it solved, the trickiest technical decision you made, and how you'd approach it differently next time.",
+  canRecord: true,
   videoSubmitted: false,
   identitySubmitted: false,
   expired: false,

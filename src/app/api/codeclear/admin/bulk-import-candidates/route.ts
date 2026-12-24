@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
+import { DUPLICATE_HANDLE, isDuplicateHandle } from "@/server/codeclear-placements";
 import { candidateBulkImportSchema } from "@/server/validators";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
@@ -82,9 +83,11 @@ export async function POST(request: NextRequest) {
         // Track new handles so a duplicate within the same import is caught.
         existingHandles.add(row.githubHandle);
       } catch (error) {
+        if (!isDuplicateHandle(error)) console.error("[staff import] row failed", error);
         errors.push({
           githubHandle: row.githubHandle,
-          error: error instanceof Error ? error.message : "Unknown error",
+          // Prisma's own words name tables and columns, so they go to the log, not the dialog.
+          error: isDuplicateHandle(error) ? DUPLICATE_HANDLE : "Couldn't be saved. Check the row and try again.",
         });
       }
     }

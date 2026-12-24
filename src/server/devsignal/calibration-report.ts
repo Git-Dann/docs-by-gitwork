@@ -36,7 +36,12 @@ async function predictiveStagesFor(workspaceId: string): Promise<string[]> {
 interface BreakdownStage {
   stageId: string;
   rawStageScore: number;
+  included?: boolean;
+  status?: string;
 }
+
+/** Stages that haven't been scored are stored as 0, which isn't a score of nought. */
+const UNSCORED = new Set(["PENDING", "PENDING_HUMAN", "RUNNING", "SKIPPED"]);
 
 export async function getCalibrationReport(workspaceId: string): Promise<CalibrationReport> {
   const predictiveStages = await predictiveStagesFor(workspaceId);
@@ -73,6 +78,7 @@ export async function getCalibrationReport(workspaceId: string): Promise<Calibra
 
     const stageScores: Record<string, number> = {};
     for (const s of breakdown.stages) {
+      if (s.included === false || UNSCORED.has(s.status ?? "")) continue;
       if (typeof s.rawStageScore === "number") stageScores[s.stageId] = s.rawStageScore;
     }
     samples.push({ finalScore, stageScores, criterion });

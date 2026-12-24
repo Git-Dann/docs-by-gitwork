@@ -11,6 +11,8 @@ import { pickStarterFixtureFor, scoreStarterFluencyResponse } from "./starter-fl
 import { getTranscriptionProvider } from "./providers/transcription";
 import { MockIdentityProvider } from "./providers/identity/mock";
 import { applyStageResult } from "./assessment";
+import { hasConsent, type ConsentRecord } from "./consent";
+import { isDuplicateHandle } from "@/server/codeclear-placements";
 import { DEV_SIGNAL_STAGE_NAMES, type DevSignalStageId } from "./stages/types";
 import { safeGithubRequest } from "@/lib/github";
 import { isAtLeast } from "@/types/auth";
@@ -137,25 +139,42 @@ function isExpired(a: LoadedAssessment): boolean {
   return Boolean(a.tokenExpiresAt && a.tokenExpiresAt.getTime() < Date.now());
 }
 
-interface ConsentRecord {
-  noticeVersion: string;
-  processing: boolean;
-  humanReview: boolean;
-  transcriptRetention?: boolean;
-  agreedAt: string;
-}
-
-/** Has the candidate accepted the (required) processing consents? */
-function hasConsent(a: LoadedAssessment): boolean {
-  const c = a.consent as ConsentRecord | null;
-  return Boolean(c?.processing && c?.humanReview);
-}
-
 /** Guard every candidate-supplied write: no processing without recorded consent. */
 function assertConsent(a: LoadedAssessment): void {
-  if (!hasConsent(a)) {
-    throw new Error("Please accept the processing notice before continuing.");
+  if (!hasConsent(a.consent)) {
+    throw new VetFlowError("Please accept the processing notice before continuing.", 409);
   }
+}
+
+/** Something the candidate can put right, or needs telling. Its message reaches them. */
+export class VetFlowError extends Error {
+  constructor(
+    message: string,
+    public status = 400,
+  ) {
+    super(message);
+    this.name = "VetFlowError";
+  }
+}
+
+/**
+ * Someone Gitwork already has on file: on the team, or published to the roster. Their link lets
+ * them take the assessment, but never reads or rewrites their Staff record: a link is a password
+ * anyone could be holding, and that record has their real contact details on it.
+ */
+function detailsLocked(a: LoadedAssessment): boolean {
+  return a.candidate.origin === "INTERNAL" || a.candidate.published;
+}
+
+function assertDetailsOpen(a: LoadedAssessment): void {
+  if (detailsLocked(a)) {
+    throw new VetFlowError("Gitwork already has your details on file. Ask your Gitwork contact to change them.", 409);
+  }
+}
+
+/** A person has decided: nothing more to hand in. "Needs more info" leaves it open. */
+function isClosed(a: LoadedAssessment): boolean {
+  return a.promotedToCode || a.decision === "REJECTED" || a.decision === "APPROVED_FOR_CODE";
 }
 
 async function buildSession(a: LoadedAssessment): Promise<PublicVetSession> {
@@ -177,23 +196,33 @@ async function buildSession(a: LoadedAssessment): Promise<PublicVetSession> {
   // same starter across reloads rather than needing separate persistence.
   const starterFixture = await pickStarterFixtureFor(a.workspace.id, { primaryStack: c.primaryStack });
 
+  const locked = detailsLocked(a);
+  // From the steps they've handed in, never `status`: that turns to "with a person" after the
+  // first one (or when a reviewer runs the automated stages), which shut out anyone who paused.
+  const allIn =
+    doneStages.has("coding_challenge") &&
+    (!starterFixture || doneStages.has("starter_fluency")) &&
+    doneStages.has("video_assessment") &&
+    doneStages.has("identity_verification");
+
   return {
     token: a.publicToken ?? "",
     status: a.status,
-    submitted: a.status !== "DRAFT" && a.status !== "RUNNING",
+    submitted: allIn || isClosed(a),
+    detailsLocked: locked,
     candidate: {
       name: c.name,
-      email: c.email,
+      email: locked ? null : c.email,
       githubHandle: c.githubHandle,
-      location: c.location,
-      timezone: c.timezone,
+      location: locked ? null : c.location,
+      timezone: locked ? null : c.timezone,
       primaryStack: c.primaryStack,
-      yearsExperience: c.yearsExperience,
-      linkedinUrl: c.linkedinUrl,
-      portfolioUrl: c.portfolioUrl,
-      availability: c.availability,
+      yearsExperience: locked ? null : c.yearsExperience,
+      linkedinUrl: locked ? null : c.linkedinUrl,
+      portfolioUrl: locked ? null : c.portfolioUrl,
+      availability: locked ? null : c.availability,
     },
-    consentGiven: hasConsent(a),
+    consentGiven: hasConsent(a.consent),
     notice: { version: notice.version, ...notice.content },
     githubConnected: Boolean(c.githubHandle && c.githubHandle.trim() && c.githubHandle !== "unknown"),
     challenge: toPublicChallenge(challenge),
@@ -201,6 +230,7 @@ async function buildSession(a: LoadedAssessment): Promise<PublicVetSession> {
     starterFixture,
     starterFluencySubmitted: doneStages.has("starter_fluency"),
     videoQuestion: DEFAULT_VIDEO_QUESTION,
+    canRecord: canTranscribe(),
     videoSubmitted: doneStages.has("video_assessment"),
     identitySubmitted: doneStages.has("identity_verification"),
     expired: isExpired(a),
@@ -220,12 +250,15 @@ export async function autosaveIntake(
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return null;
   assertConsent(a);
+  assertDetailsOpen(a);
 
   const data: Record<string, unknown> = {};
   for (const field of INTAKE_FIELDS) {
     if (field in patch) {
       const value = patch[field];
-      if (field === "yearsExperience") {
+      if ((field === "name" || field === "primaryStack") && !String(value ?? "").trim()) {
+        continue; // The record can't be without these: a blank keeps what we have.
+      } else if (field === "yearsExperience") {
         const n = Number(value);
         data[field] = Number.isFinite(n) ? Math.max(0, Math.floor(n)) : null;
       } else {
@@ -244,13 +277,19 @@ export async function connectGithub(token: string, handle: string): Promise<Publ
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return null;
   assertConsent(a);
+  assertDetailsOpen(a);
   const clean = handle.trim().replace(/^@+/, "");
-  if (!clean) throw new Error("Enter your GitHub username.");
+  if (!clean) throw new VetFlowError("Enter your GitHub username.");
   // Validate the account actually exists before saving — real per-step validation.
   if (!(await githubUserExists(clean))) {
-    throw new Error(`We couldn't find a GitHub user named "${clean}". Check the spelling.`);
+    throw new VetFlowError(`We couldn't find a GitHub user named "${clean}". Check the spelling.`);
   }
-  await prisma.candidate.update({ where: { id: a.candidateId }, data: { githubHandle: clean } });
+  try {
+    await prisma.candidate.update({ where: { id: a.candidateId }, data: { githubHandle: clean } });
+  } catch (error) {
+    if (!isDuplicateHandle(error)) throw error;
+    throw new VetFlowError("That GitHub username is already on another application. Ask your Gitwork contact.", 409);
+  }
   const reloaded = await loadByToken(token);
   return reloaded ? buildSession(reloaded) : null;
 }
@@ -353,6 +392,11 @@ export interface VideoSubmission {
   consentRetainTranscript: boolean;
 }
 
+/** Is there a service that can turn a recording into words? Without one the page only offers typing. */
+function canTranscribe(): boolean {
+  return getTranscriptionProvider().name !== "mock";
+}
+
 export async function submitVideo(token: string, submission: VideoSubmission): Promise<{ ok: boolean }> {
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return { ok: false };
@@ -360,20 +404,24 @@ export async function submitVideo(token: string, submission: VideoSubmission): P
 
   await assertStageOpen(a.id, "video_assessment");
 
-  // 1) Obtain a transcript. Audio is transcribed then DISCARDED — never stored.
+  // 1) Obtain a transcript. Audio is transcribed then DISCARDED — never stored. So a recording
+  // that can't be turned into words is refused, never filed: there would be nothing for a person
+  // to listen to, and the step only takes one answer.
   let transcript = submission.transcript?.trim() ?? "";
   if (!transcript && submission.audioBase64) {
-    const provider = getTranscriptionProvider();
-    if (provider.name !== "mock") {
-      try {
-        const data = Uint8Array.from(Buffer.from(submission.audioBase64, "base64"));
-        const result = await provider.transcribe({ data, mimeType: submission.mimeType ?? "audio/webm" });
-        transcript = result.transcript.trim();
-      } catch {
-        transcript = "";
-      }
+    if (!canTranscribe()) throw new VetFlowError("We can't take recordings at the moment. Please type your answer instead.", 409);
+    try {
+      const data = Uint8Array.from(Buffer.from(submission.audioBase64, "base64"));
+      const result = await getTranscriptionProvider().transcribe({ data, mimeType: submission.mimeType ?? "audio/webm" });
+      transcript = result.transcript.trim();
+    } catch (error) {
+      console.error("[devsignal] transcription failed", error);
+    }
+    if (!transcript) {
+      throw new VetFlowError("We couldn't make out your recording. Try again, or type your answer instead.", 503);
     }
   }
+  if (!transcript) throw new VetFlowError("Record or type an answer first.");
 
   const stageId: DevSignalStageId = "video_assessment";
   const base = {
@@ -383,18 +431,6 @@ export async function submitVideo(token: string, submission: VideoSubmission): P
     weight: 0,
     evidence: [],
   };
-
-  if (!transcript) {
-    // No transcript (no STT configured) → flag for manual transcription, don't fake a score.
-    await applyStageResult(a.workspace.id, a.id, {
-      ...base,
-      status: "PENDING_HUMAN",
-      subScores: [],
-      rawSignals: { note: "Audio received; no transcript (server STT not configured)." },
-      flags: [{ severity: "warn", code: "transcription_unavailable", message: "Manual transcription required." }],
-    });
-    return { ok: true };
-  }
 
   const scored = await scoreVideoTranscript({
     transcript,
@@ -476,7 +512,7 @@ export async function recordConsent(
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return null;
   if (!submission.processing || !submission.humanReview) {
-    throw new Error("Both consents are required to continue.");
+    throw new VetFlowError("Both consents are required to continue.");
   }
   // Stamp the version the candidate actually saw (the active notice at consent time).
   const active = await getActiveNotice(a.workspace.id);
@@ -497,14 +533,15 @@ export async function recordConsent(
 /**
  * Candidate-initiated data-rights request (explanation / appeal / erasure). We
  * LOG it and notify the workspace admins — we never auto-delete; erasure is a
- * human-actioned workflow so nothing irreversible happens automatically.
+ * human-actioned workflow so nothing irreversible happens automatically. An
+ * expired link still works here: someone's rights over their data don't expire.
  */
 export async function createDataRequest(
   token: string,
   input: { type: DataRequestType; message?: string },
 ): Promise<{ ok: boolean }> {
   const a = await loadByToken(token);
-  if (!a || isExpired(a)) return { ok: false };
+  if (!a) return { ok: false };
 
   await prisma.devSignalDataRequest.create({
     data: {
@@ -517,7 +554,9 @@ export async function createDataRequest(
     },
   });
 
-  void notifyAdminsOfDataRequest(a, input.type, input.message).catch(() => {});
+  void notifyAdminsOfDataRequest(a, input.type, input.message).catch((error) =>
+    console.error("[devsignal] couldn't tell the admins about a data request", error),
+  );
   return { ok: true };
 }
 
@@ -542,7 +581,7 @@ async function notifyAdminsOfDataRequest(
       sendWorkspaceEmail({
         workspaceId: a.workspace.id,
         to,
-        subject: `DevSignal data request — ${label}`,
+        subject: `DevSignal data request: ${label}`,
         html: [
           `<p>A candidate has submitted a data-rights request via DevSignal.</p>`,
           `<p><strong>Candidate:</strong> ${escapeHtml(a.candidate.name)} (${escapeHtml(a.candidate.email ?? "no email")})</p>`,

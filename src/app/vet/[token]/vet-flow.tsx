@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { PublicVetSession } from "@/types/devsignal";
 import { ChallengeRunner } from "./challenge-runner";
 import {
@@ -29,7 +29,26 @@ const STEP_LABEL: Record<Step, string> = {
   identity: "Identity",
   done: "Done",
 };
-const LABELS = STEPS.map((s) => STEP_LABEL[s]);
+
+/** The steps this person takes: someone Gitwork already has on file isn't asked who they are. */
+function stepsFor(session: PublicVetSession): Step[] {
+  return session.detailsLocked ? STEPS.filter((s) => s !== "intake" && s !== "connect") : STEPS;
+}
+
+/** Handed in already. Each takes one answer, so going back shows that rather than the form. */
+function isHandedIn(session: PublicVetSession, step: Step): boolean {
+  if (step === "challenge") return session.challengeSubmitted;
+  if (step === "starter_fluency") return session.starterFluencySubmitted;
+  if (step === "video") return session.videoSubmitted;
+  if (step === "identity") return session.identitySubmitted;
+  return false;
+}
+
+/** Steps they put off with "Skip for now". */
+function stepsLeft(session: PublicVetSession): Step[] {
+  const all: Step[] = ["challenge", "starter_fluency", "video", "identity"];
+  return all.filter((s) => !isHandedIn(session, s) && !(s === "starter_fluency" && !session.starterFixture));
+}
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_ANSWER_CHARS = 120;
@@ -47,16 +66,17 @@ async function sendJson<T>(url: string, method: string, body: unknown): Promise<
   return json as T;
 }
 
+/** Sent twice, or sent and the reply got lost: either way the server has their answer. */
+function alreadyIn(error: unknown): boolean {
+  return error instanceof Error && error.message === "You've already submitted this step.";
+}
+
 /** Resume a returning candidate at the first step they haven't completed. */
 function resumeStep(s: PublicVetSession): Step {
   if (s.submitted) return "done";
   if (!s.consentGiven) return "welcome";
-  if (!s.githubConnected) return "intake";
-  if (!s.challengeSubmitted) return "challenge";
-  if (!s.starterFluencySubmitted) return "starter_fluency";
-  if (!s.videoSubmitted) return "video";
-  if (!s.identitySubmitted) return "identity";
-  return "done";
+  if (!s.githubConnected && !s.detailsLocked) return "intake";
+  return stepsLeft(s)[0] ?? "done";
 }
 
 export function VetFlow({ token }: { token: string }) {
@@ -79,17 +99,22 @@ export function VetFlow({ token }: { token: string }) {
   }, [token]);
 
   const go = (s: Step) => setStep(s);
-  const next = () => setStep((s) => STEPS[Math.min(STEPS.length - 1, STEPS.indexOf(s) + 1)]);
+  const move = (by: 1 | -1) =>
+    setStep((s) => {
+      const steps = session ? stepsFor(session) : STEPS;
+      return steps[Math.max(0, Math.min(steps.length - 1, steps.indexOf(s) + by))];
+    });
+  const next = () => move(1);
 
-  const refetch = useCallback(async () => {
-    const d = await getJson<{ session: PublicVetSession }>(`/api/vet/${token}`);
-    setSession(d.session);
-  }, [token]);
-
-  const advance = useCallback(async () => {
-    await refetch();
+  // Their answer is saved by now, so a failed re-read mustn't hold them on the step.
+  const advance = async () => {
+    try {
+      setSession((await getJson<{ session: PublicVetSession }>(`/api/vet/${token}`)).session);
+    } catch {
+      setSession((s) => (s ? markHandedIn(s, step) : s));
+    }
     next();
-  }, [refetch]);
+  };
 
   if (loadError) {
     return (
@@ -112,16 +137,19 @@ export function VetFlow({ token }: { token: string }) {
       <OnboardingShell meta="Assessment">
         <BrandCard eyebrow="DevSignal" title="Link expired.">
           <Lede>This assessment link has expired. Please contact your Gitwork contact for a fresh one.</Lede>
+          <DataRightsFooter token={token} contactEmail={session.notice.contactEmail} />
         </BrandCard>
       </OnboardingShell>
     );
   }
 
-  const idx = STEPS.indexOf(step);
+  const steps = stepsFor(session);
+  const idx = steps.indexOf(step);
+  const left = session.submitted ? [] : stepsLeft(session);
 
   return (
-    <OnboardingShell meta={`Step ${idx + 1} of ${STEPS.length}`}>
-      <ProgressBar labels={LABELS} current={idx} />
+    <OnboardingShell meta={`Step ${idx + 1} of ${steps.length}`}>
+      <ProgressBar labels={steps.map((s) => STEP_LABEL[s])} current={idx} />
       <FadeIn key={step}>
         {step === "welcome" && (
           <BrandCard eyebrow="DevSignal · Developer assessment" title={`Welcome, ${session.candidate.name}.`}>
@@ -142,8 +170,15 @@ export function VetFlow({ token }: { token: string }) {
         {step === "intake" && <IntakeStep token={token} session={session} onSaved={advance} />}
         {step === "connect" && <ConnectStep token={token} session={session} onSaved={advance} />}
 
-        {step === "challenge" && (
-          <BrandCard eyebrow="Step 3 · Timed coding challenge" title="Coding challenge">
+        {isHandedIn(session, step) && (
+          <BrandCard eyebrow={STEP_LABEL[step]} title="You've done this one.">
+            <Lede>Your answer is in. Each step takes one answer, so there&apos;s nothing more to do here.</Lede>
+            <div className="mt-6"><BrandButton onClick={next}>Continue →</BrandButton></div>
+          </BrandCard>
+        )}
+
+        {step === "challenge" && !session.challengeSubmitted && (
+          <BrandCard eyebrow="Timed coding challenge" title="Coding challenge">
             {session.challenge ? (
               <ChallengeRunner token={token} challenge={session.challenge} onDone={advance} />
             ) : (
@@ -155,8 +190,8 @@ export function VetFlow({ token }: { token: string }) {
           </BrandCard>
         )}
 
-        {step === "starter_fluency" && (
-          <BrandCard eyebrow="Step 4 · Starter task" title="Extend a real internal spec.">
+        {step === "starter_fluency" && !session.starterFluencySubmitted && (
+          <BrandCard eyebrow="Starter task" title="Extend a real internal spec.">
             {session.starterFixture ? (
               <StarterFluencyStep token={token} fixture={session.starterFixture} onDone={advance} onSkip={next} />
             ) : (
@@ -168,16 +203,31 @@ export function VetFlow({ token }: { token: string }) {
           </BrandCard>
         )}
 
-        {step === "video" && <VideoStep token={token} question={session.videoQuestion} onDone={advance} onSkip={next} />}
-        {step === "identity" && <IdentityStep token={token} onDone={advance} onSkip={next} />}
+        {step === "video" && !session.videoSubmitted && (
+          <VideoStep token={token} question={session.videoQuestion} canRecord={session.canRecord} onDone={advance} onSkip={next} />
+        )}
+        {step === "identity" && !session.identitySubmitted && <IdentityStep token={token} onDone={advance} onSkip={next} />}
 
         {step === "done" && (
-          <BrandCard eyebrow="Submitted" title="All done — thank you.">
-            <Lede>
-              Thanks, {session.candidate.name}. Your assessment is complete and with the Gitwork team
-              for review. A person — not a machine — makes the final call. We&apos;ll be in touch about
-              next steps, and we&apos;ve emailed you a copy of your link.
-            </Lede>
+          <BrandCard
+            eyebrow={left.length > 0 ? "Saved" : "Submitted"}
+            title={left.length > 0 ? "Nearly there." : "All done, thank you."}
+          >
+            {left.length > 0 ? (
+              <>
+                <Lede>
+                  Thanks, {session.candidate.name}. You skipped {left.map((s) => STEP_LABEL[s].toLowerCase()).join(" and ")}.
+                  Finish now, or come back to this link when you&apos;re ready.
+                </Lede>
+                <div className="mt-6"><BrandButton onClick={() => go(left[0])}>Finish it now →</BrandButton></div>
+              </>
+            ) : (
+              <Lede>
+                Thanks, {session.candidate.name}. Your assessment is complete and with the Gitwork team
+                for review. A person, not a machine, makes the final call. We&apos;ll be in touch about
+                next steps.
+              </Lede>
+            )}
             <DataRightsFooter token={token} contactEmail={session.notice.contactEmail} />
           </BrandCard>
         )}
@@ -185,11 +235,21 @@ export function VetFlow({ token }: { token: string }) {
 
       {step !== "welcome" && step !== "done" && (
         <div className="mt-6">
-          <BrandLinkButton onClick={() => go(STEPS[STEPS.indexOf(step) - 1])}>← Back</BrandLinkButton>
+          <BrandLinkButton onClick={() => move(-1)}>← Back</BrandLinkButton>
         </div>
       )}
     </OnboardingShell>
   );
+}
+
+/** The session as it will read once the server has caught up with the step just sent. */
+function markHandedIn(session: PublicVetSession, step: Step): PublicVetSession {
+  if (step === "consent") return { ...session, consentGiven: true };
+  if (step === "challenge") return { ...session, challengeSubmitted: true };
+  if (step === "starter_fluency") return { ...session, starterFluencySubmitted: true };
+  if (step === "video") return { ...session, videoSubmitted: true };
+  if (step === "identity") return { ...session, identitySubmitted: true };
+  return session;
 }
 
 // ─── steps ────────────────────────────────────────────────────────────────
@@ -246,7 +306,7 @@ function IntakeStep({ token, session, onSaved }: { token: string; session: Publi
   );
 
   return (
-    <BrandCard eyebrow="Step 1 · About you" title="A bit about you.">
+    <BrandCard eyebrow="About you" title="A bit about you.">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {field("name", "Full name")}
         {field("email", "Email", "email")}
@@ -285,7 +345,7 @@ function ConnectStep({ token, session, onSaved }: { token: string; session: Publ
   };
 
   return (
-    <BrandCard eyebrow="Step 2 · GitHub" title="Connect your GitHub.">
+    <BrandCard eyebrow="GitHub" title="Connect your GitHub.">
       <Lede>
         We analyse your public GitHub activity as part of the assessment. Enter your GitHub username —
         we&apos;ll check it resolves to a real account.
@@ -311,7 +371,7 @@ function ConnectStep({ token, session, onSaved }: { token: string; session: Publ
   );
 }
 
-function VideoStep({ token, question, onDone, onSkip }: { token: string; question: string; onDone: () => void; onSkip: () => void }) {
+function VideoStep({ token, question, canRecord, onDone, onSkip }: { token: string; question: string; canRecord: boolean; onDone: () => void; onSkip: () => void }) {
   const [transcript, setTranscript] = useState("");
   const [consent, setConsent] = useState(false);
   const [recording, setRecording] = useState(false);
@@ -320,23 +380,29 @@ function VideoStep({ token, question, onDone, onSkip }: { token: string; questio
   const [err, setErr] = useState<string | null>(null);
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const audioRef = useRef<string | null>(null);
+  const audioRef = useRef<{ base64: string; mimeType: string } | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // Leaving the step part-way through must switch the microphone off.
+  useEffect(() => () => streamRef.current?.getTracks().forEach((t) => t.stop()), []);
 
   const startRecording = async () => {
     setErr(null);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
       const mr = new MediaRecorder(stream);
       chunksRef.current = [];
       mr.ondataavailable = (e) => chunksRef.current.push(e.data);
       mr.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: "audio/webm" });
+        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" }); // Safari records mp4.
         const reader = new FileReader();
         reader.onloadend = () => {
           const dataUrl = typeof reader.result === "string" ? reader.result : "";
-          audioRef.current = dataUrl.split(",")[1] ?? null;
-          setRecorded(true);
+          const base64 = dataUrl.split(",")[1];
+          audioRef.current = base64 ? { base64, mimeType: blob.type } : null;
+          setRecorded(Boolean(base64));
         };
         reader.readAsDataURL(blob);
       };
@@ -358,7 +424,7 @@ function VideoStep({ token, question, onDone, onSkip }: { token: string; questio
 
   const submit = async () => {
     if (!canSubmit) {
-      setErr(`Please record an answer or write at least ${MIN_ANSWER_CHARS} characters.`);
+      setErr(`Please ${canRecord ? "record an answer or " : ""}write at least ${MIN_ANSWER_CHARS} characters.`);
       return;
     }
     setSubmitting(true);
@@ -366,30 +432,31 @@ function VideoStep({ token, question, onDone, onSkip }: { token: string; questio
     try {
       await sendJson(`/api/vet/${token}/video`, "POST", {
         transcript: transcript.trim() || undefined,
-        audioBase64: audioRef.current ?? undefined,
-        mimeType: "audio/webm",
+        audioBase64: audioRef.current?.base64,
+        mimeType: audioRef.current?.mimeType,
         consentRetainTranscript: consent,
       });
       onDone();
     } catch (e) {
+      if (alreadyIn(e)) return onDone();
       setErr(e instanceof Error ? e.message : "Could not submit");
       setSubmitting(false);
     }
   };
 
   return (
-    <BrandCard eyebrow="Step 5 · Intro" title="A quick intro.">
+    <BrandCard eyebrow="Intro" title="A quick intro.">
       <p className="rounded-lg rounded-l-none border-l-2 border-[#6B52FF] bg-[#EAE5DC] px-4 py-3 text-sm leading-relaxed text-[#46464C]">{question}</p>
-      <div className="mt-4 flex items-center gap-3">
+      {canRecord && <div className="mt-4 flex items-center gap-3">
         {!recording ? (
           <BrandButton variant="ghost" onClick={startRecording}>{recorded ? "Re-record" : "● Record audio"}</BrandButton>
         ) : (
           <button onClick={stopRecording} className="inline-flex items-center gap-2 rounded-full bg-[#d14343] px-5 py-2.5 text-sm font-medium text-white">■ Stop</button>
         )}
         {recorded && <span className="text-sm text-[#3f8f5b]">Recorded ✓</span>}
-      </div>
+      </div>}
       <div className="mt-4">
-        <BrandField label="Or type your answer">
+        <BrandField label={canRecord ? "Or type your answer" : "Your answer"}>
           <textarea value={transcript} onChange={(e) => setTranscript(e.target.value)} rows={6} className={brandInputClass()} />
         </BrandField>
       </div>
@@ -402,7 +469,7 @@ function VideoStep({ token, question, onDone, onSkip }: { token: string; questio
       </label>
       {err && <p className="mt-3 text-sm text-[#d14343]">{err}</p>}
       <div className="mt-6 flex items-center gap-4">
-        <BrandButton onClick={submit} disabled={submitting || !canSubmit}>{submitting ? "Submitting…" : "Submit answer →"}</BrandButton>
+        <BrandButton onClick={submit} disabled={submitting || recording || !canSubmit}>{submitting ? "Submitting…" : "Submit answer →"}</BrandButton>
         <BrandLinkButton onClick={onSkip}>Skip for now</BrandLinkButton>
       </div>
     </BrandCard>
@@ -438,6 +505,7 @@ function StarterFluencyStep({
       });
       onDone();
     } catch (e) {
+      if (alreadyIn(e)) return onDone();
       setErr(e instanceof Error ? e.message : "Could not submit");
       setSubmitting(false);
     }
@@ -486,13 +554,14 @@ function IdentityStep({ token, onDone, onSkip }: { token: string; onDone: () => 
       await sendJson(`/api/vet/${token}/identity`, "POST", {});
       onDone();
     } catch (e) {
+      if (alreadyIn(e)) return onDone();
       setErr(e instanceof Error ? e.message : "Could not start verification");
       setBusy(false);
     }
   };
 
   return (
-    <BrandCard eyebrow="Step 6 · Identity" title="Verify your identity.">
+    <BrandCard eyebrow="Identity" title="Verify your identity.">
       <Lede>
         A quick identity check confirms the person assessed is the person placed. We never store your
         ID documents — only a pass/fail from the verification provider.
@@ -608,17 +677,19 @@ function DataRightsFooter({ token, contactEmail }: { token: string; contactEmail
   const [message, setMessage] = useState("");
   const [sent, setSent] = useState<DataRequestType | null>(null);
   const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
 
   const submit = async () => {
     if (!open) return;
     setBusy(true);
+    setErr(null);
     try {
       await sendJson(`/api/vet/${token}/request`, "POST", { type: open, message: message.trim() || undefined });
       setSent(open);
       setOpen(null);
       setMessage("");
-    } catch {
-      // best-effort; keep the panel open on failure
+    } catch (e) {
+      setErr(`${e instanceof Error ? e.message : "That didn't send"}. Try again, or email ${contactEmail}.`);
     } finally {
       setBusy(false);
     }
@@ -660,6 +731,7 @@ function DataRightsFooter({ token, contactEmail }: { token: string; contactEmail
           <BrandField label="Anything you'd like to add? (optional)">
             <textarea value={message} onChange={(e) => setMessage(e.target.value)} rows={3} className={brandInputClass()} />
           </BrandField>
+          {err && <p role="alert" className="mt-3 text-sm text-[#d14343]">{err}</p>}
           <div className="mt-3">
             <BrandButton onClick={submit} disabled={busy}>
               {busy ? "Sending…" : "Send request"}
@@ -692,7 +764,7 @@ function ResumeNote() {
           {copied ? "Copied ✓" : "Copy"}
         </button>
       </div>
-      <p className="mt-1.5 text-xs text-[#6B6B6B]">Bookmark this to resume later — we&apos;ve also emailed it to you.</p>
+      <p className="mt-1.5 text-xs text-[#6B6B6B]">Bookmark this link so you can come back to it.</p>
     </div>
   );
 }

@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useNotice } from "./notice";
+import { LoadError } from "./devsignal-ui";
+import { useToast } from "@/components/ui/toast";
 import { useDevSignalNotice, useUpdateDevSignalNotice } from "@/hooks/use-devsignal";
 import type { NoticeContent } from "@/lib/devsignal/processing-notice";
 
@@ -18,7 +19,7 @@ export function NoticeEditor() {
   const { canCalibrateDevSignal } = usePermissions();
   const query = useDevSignalNotice(canCalibrateDevSignal);
   const save = useUpdateDevSignalNotice();
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
 
   const [content, setContent] = useState<NoticeContent | null>(null);
   const [version, setVersion] = useState<string>("");
@@ -53,7 +54,9 @@ export function NoticeEditor() {
         </p>
       </div>
 
-      {query.isLoading || !content ? (
+      {query.isError && !content ? (
+        <LoadError what="the notice" />
+      ) : query.isLoading || !content ? (
         <p className="text-sm text-[var(--text-4)]">Loading…</p>
       ) : (
         <>
@@ -205,9 +208,9 @@ export function NoticeEditor() {
                 try {
                   const res = await save.mutateAsync(content);
                   setVersion(res.notice.version);
-                  showOk("Notice published", `Now live as ${res.notice.version}.`);
+                  toast.success("Notice published", `Now live as ${res.notice.version}.`);
                 } catch (e) {
-                  showErr("Could not save", e instanceof Error ? e.message : undefined);
+                  toast.error("Could not save", e instanceof Error ? e.message : undefined);
                 }
               }}
             >
@@ -216,7 +219,6 @@ export function NoticeEditor() {
           </div>
         </>
       )}
-      {noticeEl}
     </div>
   );
 }

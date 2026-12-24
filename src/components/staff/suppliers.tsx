@@ -12,15 +12,9 @@ import { dateAttention, type SupplierInput, type SupplierRecord } from "@/lib/hr
 import { Modal } from "@/components/ui/modal";
 import { DatePicker } from "@/components/ui/date-picker";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
+import { HeaderAction, formatDate, label, today } from "@/components/staff/profile-parts";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useSaveSupplier, useSuppliers } from "@/hooks/use-hr";
-
-const label = "block text-[12px] font-medium text-[var(--text-2)]";
-
-function formatDate(d: string | null): string {
-  if (!d) return "—";
-  return new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
-}
 
 function SupplierDialog({ supplier, onClose }: { supplier: SupplierRecord | null; onClose: () => void }) {
   const [f, setF] = useState<Required<SupplierInput>>({
@@ -118,7 +112,6 @@ export function SuppliersPanel() {
   const [showArchived, setShowArchived] = useState(false);
   const suppliers = useSuppliers(canManageHr, showArchived);
   const [editing, setEditing] = useState<SupplierRecord | null | "new">(null);
-  const today = new Date().toISOString().slice(0, 10);
   const list = suppliers.data?.suppliers ?? [];
 
   if (!canManageHr) {
@@ -135,14 +128,9 @@ export function SuppliersPanel() {
       name="Suppliers"
       status={suppliers.data ? `${list.filter((s) => !s.archived).length} active` : undefined}
       action={
-        <button
-          type="button"
-          onClick={() => setEditing("new")}
-          aria-label="Add a supplier"
-          className="font-mono text-[10px] font-semibold uppercase tracking-[1px] text-[var(--brand-600)] hover:underline"
-        >
+        <HeaderAction onClick={() => setEditing("new")} label="Add a supplier">
           Add
-        </button>
+        </HeaderAction>
       }
     >
       <div className="space-y-3">
@@ -159,7 +147,7 @@ export function SuppliersPanel() {
         ) : (
           <ul className="-mt-2 divide-y divide-[var(--border-3)]">
             {list.map((s) => {
-              const renewal = dateAttention(s.agreementRenewsOn, today);
+              const renewal = dateAttention(s.agreementRenewsOn, today());
               return (
                 <li key={s.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
                   <div className="min-w-0">

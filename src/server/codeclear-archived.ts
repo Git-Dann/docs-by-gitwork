@@ -1,22 +1,17 @@
 /**
  * Which developers in Code belong to people who have left.
  *
- * Code lists `Candidate` rows, which are not team members — the only link between
- * a developer card and a person's Foundry account is their email. So a developer
- * is "archived" in Code when the matching team member is archived in Settings →
- * Team, and this is DERIVED rather than stored a second time on Candidate. Two
- * copies of "has this person left?" would disagree the first time someone restored
- * a member and forgot the developer card.
- *
- * Archived means either of:
- *   - their membership has `archivedAt` set (within the 30-day window), or
- *   - they have a User row but NO membership here (purged after the window, or
- *     removed before archiving existed). Without this second case, a developer
+ * One rule, for People, Developers, Pipeline, the Overview and HR's reminders:
+ *   - a record linked to a login (`memberId`) has left when that membership is archived, whatever
+ *     email is typed on the record. This is derived, never stored twice, so restoring the member
+ *     brings the record back with them;
+ *   - a record with no login has left when it was archived from Staff (`archivedAt`), or when its
+ *     email belongs to someone whose membership here has gone (purged after the 30 days, which
+ *     clears the link, or removed before archiving existed). Without that second case a developer
  *     would silently reappear on the active roster the day their 30 days ran out.
  *
- * ⚠️ Known limit: a developer card with no email, or an email that differs from
- * the address they sign in with, cannot be linked and stays on the active roster.
- * The Archived tab says so rather than implying it is complete.
+ * ⚠️ Known limit: once the 30 days are up, a record with no email, or one that differs from the
+ * address they signed in with, can't be matched and comes back as someone with no login.
  */
 
 import type { Prisma } from "@prisma/client";
@@ -43,7 +38,7 @@ function emailMatches(emails: string[]): Prisma.CandidateWhereInput[] {
 }
 
 /**
- * Developers on the active roster — everyone whose person has NOT left.
+ * Records on the active roster: everyone whose person has NOT left.
  *
  * ⚠️ A record with no email must be matched explicitly. In SQL `NOT (email = 'x')` is NULL,
  * not true, when email is NULL, so a bare NOT hid every no-email record from Developers and
@@ -51,7 +46,16 @@ function emailMatches(emails: string[]): Prisma.CandidateWhereInput[] {
  * he was given a second record (Nov 2026).
  */
 export function activeDeveloperWhere(emails: string[]): Prisma.CandidateWhereInput {
-  return emails.length ? { OR: [{ email: null }, { NOT: { OR: emailMatches(emails) } }] } : {};
+  return {
+    OR: [
+      { member: { is: { archivedAt: null } } },
+      {
+        memberId: null,
+        archivedAt: null,
+        ...(emails.length ? { OR: [{ email: null }, { NOT: { OR: emailMatches(emails) } }] } : {}),
+      },
+    ],
+  };
 }
 
 /**
@@ -82,7 +86,12 @@ export function isDeveloperRecord(r: { githubHandle: string | null; isDeveloper:
   return Boolean(r.githubHandle) || r.isDeveloper === true;
 }
 
-/** Only the developers whose person has left. Matches nothing when nobody has. */
+/** Only the records whose person has left: exactly those `activeDeveloperWhere` leaves out. */
 export function archivedDeveloperWhere(emails: string[]): Prisma.CandidateWhereInput {
-  return emails.length ? { OR: emailMatches(emails) } : { id: { in: [] } };
+  return {
+    OR: [
+      { member: { is: { archivedAt: { not: null } } } },
+      { memberId: null, OR: [{ archivedAt: { not: null } }, ...emailMatches(emails)] },
+    ],
+  };
 }

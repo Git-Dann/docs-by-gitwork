@@ -22,12 +22,12 @@ const STEPS: TourStep[] = [
   {
     target: '[data-tour="staff-filters"]',
     title: "Find anyone",
-    body: "Search by name, filter by department or type, or switch to the org chart. People who've left are under Archived.",
+    body: "Search by name or role, filter by client or login (department and type are under More), or switch to the org chart. People who've left are under Archived.",
   },
   {
     target: '[data-tour="staff-hr"]',
     title: "What needs you",
-    body: "Probation and contract ends, documents expiring and birthdays in the next 60 days, and every record still missing a detail.",
+    body: "New starters, probation and contract ends, and documents expiring in the next 60 days, and every record still missing a detail.",
     placement: "top",
   },
   {

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import type { StaffDetailsUpdate, StaffRoster } from "@/lib/staff";
 import type { DeveloperSelfDetails, OwnDeveloperDetails } from "@/lib/developer-self-details";
 import type { MyPublicProfile, MyPublicProfileInput } from "@/server/public-profile";
@@ -25,7 +26,7 @@ export function useCreateStaffRecord() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(input),
       }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: STAFF_KEY }),
+    onSuccess: () => void refreshStaff(qc),
   });
 }
 
@@ -38,16 +39,7 @@ export function useUpdateStaffDetails() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(update),
       }),
-    onSuccess: (_data, { recordId }) => {
-      void qc.invalidateQueries({ queryKey: STAFF_KEY });
-      // The profile page too. Not the whole ["staff"] tree: refetching personal details
-      // would be a second, logged look nobody asked for.
-      void qc.invalidateQueries({ queryKey: ["staff", "profile", recordId] });
-      // Employment type decides the documents they need, their start date the holiday year.
-      void qc.invalidateQueries({ queryKey: ["staff", "documents", recordId] });
-      void qc.invalidateQueries({ queryKey: ["staff", "activity", recordId] });
-      void qc.invalidateQueries({ queryKey: ["staff", "hr-overview"] });
-    },
+    onSuccess: () => void refreshStaff(qc),
   });
 }
 

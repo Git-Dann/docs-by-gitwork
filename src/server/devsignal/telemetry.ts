@@ -11,7 +11,7 @@ export interface TelemetryEvent {
   /** ms since challenge start. */
   t: number;
   type: TelemetryEventType;
-  /** Chars typed/pasted for keystroke/paste/edit events. */
+  /** Characters added or removed. A paste sends "paste" and no "edit". */
   size?: number;
 }
 
@@ -46,9 +46,10 @@ export function summarizeTelemetry(events: TelemetryEvent[]): TelemetrySummary {
       timeToFirstEditMs = e.t;
     }
     switch (e.type) {
+      // Typing one letter sends a keystroke and an edit, so only one of them can count as
+      // characters. Counting both, and a paste's own edit, kept the paste ratio under a half.
       case "keystroke":
         keystrokes += 1;
-        typedChars += e.size ?? 1;
         break;
       case "edit":
         typedChars += e.size ?? 0;

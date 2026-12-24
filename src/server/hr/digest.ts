@@ -85,8 +85,6 @@ export async function sendHrDigests(now: Date = new Date()): Promise<HrDigestRun
       .filter((r) => r.recipient);
     if (!hr.length) continue;
 
-    const toCheck = await prisma.staffDocument.count({ where: { workspaceId: ws.id, status: "TO_CHECK" } });
-
     for (const { m, permissions } of hr) {
       const user: EffectiveUser = {
         id: m.user.id,
@@ -100,7 +98,7 @@ export async function sendHrDigests(now: Date = new Date()): Promise<HrDigestRun
       };
       try {
         const overview = await getHrOverview(user, now);
-        const digest = composeHrDigest({ ...overview, toCheck }, today, appBaseUrl());
+        const digest = composeHrDigest(overview, today, appBaseUrl());
         if (!digest) {
           run.quiet += 1;
           continue;
