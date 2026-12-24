@@ -10410,6 +10410,19 @@ changes on screen. npm's newest is 8, which has no `db push`, the command every 
 - Checked on a real database: all 118 isolation tests, and what raw queries give back (counts, decimals,
   dates, JSON, lists, bytes, vectors), which is the same as before.
 
+## §496 — The database image is pinned
+
+`pgvector/pgvector:pg17` moved on 8 December from pgvector 0.8 on Debian 12 to **pgvector 1.0 on Debian
+13**. Production never re-pulls it, so it was still on what it first got: Postgres 17.10, Debian 12,
+pgvector 0.8.5. A new server, or anything that recreated the container after a pull, would have jumped.
+A different Debian sorts text differently, which quietly corrupts text indexes.
+
+- Now `0.8.7-pg17-bookworm` in production, staging, CI and the local setup: the same Debian, Postgres
+  **17.12** (two rounds of security fixes) and the last pgvector 0.8. A test keeps the four the same.
+- The deploy that ships this recreates the database container, so the site is out for a few seconds.
+- Nothing to rebuild: 17.11 and 17.12 ask for a REINDEX of some GIN, GiST and `char` indexes, and every
+  index here is a plain btree on other types.
+
 ## §497 — Every model that has been shut down is swapped, not only the ones Foundry used
 
 A review of §494. Its list of shut-down models held the ones Foundry itself had asked for. A business can
