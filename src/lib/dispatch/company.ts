@@ -29,6 +29,7 @@ export const COMPANY_TOOLS: ReadonlySet<string> = new Set([
   "my_clients",
   "person_work",
   "all_clients_overview",
+  "client_work",
   "my_calendar",
   "remember",
   "forget",

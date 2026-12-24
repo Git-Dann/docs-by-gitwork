@@ -13,6 +13,7 @@ import {
   PlusIcon,
   SparklesIcon,
   TrashIcon,
+  ClipboardDocumentListIcon,
   Squares2X2Icon,
   UserPlusIcon,
   XMarkIcon,
@@ -978,7 +979,7 @@ function AddLeadModal({ onClose }: { onClose: () => void }) {
 // ---------------------------------------------------------------------------
 export function ClientManagement() {
   const router = useRouter();
-  const { canManageClients, isSuperAdmin, isPending: permsLoading } = usePermissions();
+  const { canManageClients, isSuperAdmin, isExternal, isPending: permsLoading } = usePermissions();
   const [search, setSearch] = useState("");
   const [tab, setTab] = useState<Tab>("active");
   const [showCreate, setShowCreate] = useState(false);
@@ -1145,9 +1146,18 @@ export function ClientManagement() {
               <span className="widget-header__label--number">01</span>
               {" // PORTAL"}
             </span>
+            {/* Narrower on a phone, where all five have to fit beside the label. */}
+            <div className="flex shrink-0 items-center gap-1 sm:gap-2 max-sm:[&>*]:px-2">
+              {/* What's late, stuck or waiting on every client (§482): the whole team's, not only managers'. */}
+              {isExternal ? null : (
+                <Link href="/app/portal/client-work" className="app-button app-button-tertiary app-button-xs" aria-label="Client work" title="What's late, stuck or waiting">
+                  <ClipboardDocumentListIcon className="h-3.5 w-3.5" />
+                  <span className="hidden xl:inline">Client work</span>
+                </Link>
+              )}
             {canManageClients ? (
-              // Icon-only below sm: four labelled buttons plus the label don't fit a phone's header.
-              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              // Icon-only on a phone, and the three quiet ones until xl: beside the sidebar, five labels don't fit.
+              <>
                 {/* The portfolio board: a view of the client list, so it lives here (§4a). */}
                 <Link
                   href="/app/portal/summary"
@@ -1156,7 +1166,7 @@ export function ClientManagement() {
                   title="Summary board"
                 >
                   <Squares2X2Icon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Summary board</span>
+                  <span className="hidden xl:inline">Summary board</span>
                 </Link>
                 <Button
                   type="button"
@@ -1167,7 +1177,7 @@ export function ClientManagement() {
                   title="Send a new client an onboarding link"
                 >
                   <LinkIcon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Onboarding link</span>
+                  <span className="hidden xl:inline">Onboarding link</span>
                 </Button>
                 {isSuperAdmin ? (
                   <Button
@@ -1193,8 +1203,9 @@ export function ClientManagement() {
                   <PlusIcon className="h-3.5 w-3.5" />
                   <span className="hidden sm:inline">Add client</span>
                 </Button>
-              </div>
+              </>
             ) : null}
+            </div>
           </div>
 
           <div className="widget-body--compact">

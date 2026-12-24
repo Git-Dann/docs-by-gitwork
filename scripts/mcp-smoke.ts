@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 284 tools", tools.length === 284, `got ${tools.length}`);
+    check("returns 285 tools", tools.length === 285, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -73,6 +73,7 @@ console.log("tools/list");
       "list_platforms",
       "add_monitor",
       "list_monitors",
+      "list_client_work",
       "list_integrations",
       "create_integration_link",
       "sync_integration",

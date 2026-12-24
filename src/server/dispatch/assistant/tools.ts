@@ -29,6 +29,8 @@ import {
   type DispatchActionKind,
 } from "@/lib/dispatch/actions";
 import { isStuck } from "@/lib/tasks/stuck";
+import { WORK_GROUPS, WORK_GROUP_LABEL, workWhy } from "@/lib/tasks/client-work";
+import { providerInfo } from "@/lib/integrations/providers";
 import { TASK_STATUSES, TASK_STATUS_LABELS, type TaskDTO } from "@/types/tasks";
 import { taskRef } from "@/lib/format";
 import { dispatchDocumentWhere } from "@/lib/document-access";
@@ -445,6 +447,39 @@ const allClientsOverview = tool({
       ? `\n\nMost open work (a shared task counts for each person): ${[...people.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([n, k]) => `${n} ${k}`).join(", ") || "nobody"}.`
       : "";
     return { text: asSource("overview", "all", `${clients.length} active clients:\n${lines.join("\n")}${top}`) };
+  },
+});
+
+const clientWork = tool({
+  name: "client_work",
+  description:
+    "The actual tasks that need a look across every client the person asking works on, whichever tool they're planned in (Jira, Trello, Foundry...): late, waiting on the client (and what they were asked), answered by the client and now waiting on us, stuck, or due this week. Use for 'what's late everywhere?', 'which clients are we waiting on?', 'has anyone replied?'. all_clients_overview has the totals.",
+  input_schema: obj({ show: { type: "string", enum: [...WORK_GROUPS], description: "Only one group: replied (the client answered), late, waiting (on the client), stuck, soon (due this week). Leave out for all of them." } }),
+  schema: z.object({ show: z.enum(WORK_GROUPS).optional() }).strict(),
+  status: "Checking every client's work",
+  async run(scope, { show }) {
+    if (scope.inChannel) return { text: IN_CHANNEL_CROSS_CLIENT(scope), isError: true };
+    const { loadClientWork } = await import("@/server/client-work");
+    const { clients, items } = await loadClientWork(scope.user);
+    if (!clients.length) return { text: "The person asking isn't on any active clients." };
+    const of = new Map(clients.map((c) => [c.id, c]));
+    // Enough of each group that a long one can't push the others out of the answer.
+    const each = show ? 60 : 15;
+    const parts = WORK_GROUPS.filter((g) => !show || g === show).flatMap((g) => {
+      const total = clients.reduce((n, c) => n + c.counts[g], 0);
+      if (!total) return show ? [`${WORK_GROUP_LABEL[g]}: none.`] : [];
+      const rows = items.filter((i) => i.group === g).slice(0, each);
+      return [
+        `${WORK_GROUP_LABEL[g]} (${total}${total > rows.length ? `, first ${rows.length}` : ""}):\n${rows
+          .map((i) => `- [${i.id}] ${i.title} · ${of.get(i.clientId)!.name} · ${workWhy(i)} · ${i.people.map((p) => p.name).join(", ") || "nobody assigned"}${i.tool ? ` · in ${providerInfo(i.tool.provider).label}${i.tool.key ? ` as ${i.tool.key}` : ""}` : ""}${i.ask ? ` · asked the client: ${i.ask.slice(0, 200)}` : ""}`)
+          .join("\n")}`,
+      ];
+    });
+    const shown = items.filter((i) => !show || i.group === show).slice(0, 5);
+    return {
+      text: asSource("client-work", show ?? "all", parts.join("\n\n") || "Nothing late, stuck or waiting."),
+      sources: shown.map((i) => ({ kind: "task" as const, id: i.id, label: chipTitle(i.title), href: `/app/portal/${of.get(i.clientId)!.slug}/tasks?task=${i.id}` })),
+    };
   },
 });
 
@@ -1612,6 +1647,7 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   // §166: a teammate's work and everything at once (questions Slack used to send to a template).
   personWork,
   allClientsOverview,
+  clientWork,
   // §173: the person's calendar, the client's links, and memory across chats.
   myCalendar,
   checkLinks,

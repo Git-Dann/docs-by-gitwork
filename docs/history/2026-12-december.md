@@ -9498,6 +9498,26 @@ the name didn't match, the only fix was asking the client to rename theirs.
 - An Airtable tick box that isn't ticked is left out of what it sends; it's now read as "not done".
 - Schema: nothing.
 
+## §482 — Client work: what's late, stuck or waiting, across every client
+
+Each client's board answers "how is this client doing". Nothing answered it for all of them at once,
+whichever tool each one plans in.
+
+- **`/app/portal/client-work`**, from Portal's header and ⌘K. Every open task that needs a look, in
+  one group: Client replied, Late, Waiting on client, Stuck (in progress five days or more), Due this
+  week. The five figures are the filter, beside client, person and tool. Below it, a row a client.
+- The groups and their wording are `src/lib/tasks/client-work.ts`. ⚠️ A task is in one group only, so
+  the figures add up: a late task the client hasn't answered is Waiting, and says it's late too.
+- **Whose**: active clients the caller can open (`listAccessibleClientIds`), subtasks left out. Guests
+  never, and nobody without Portal (`assertClientWork`). A tool that needs reconnecting, or has items
+  to review, shows only to Admins, who can do something about it.
+- Counts cover every task; the list stops at 1,000 and says how many it left out.
+- **Dispatch** has `client_work` and the MCP `list_client_work`, both on the same function and gate.
+  Dispatch's is never offered in a client's channel.
+- Portal's header keeps Client work, Summary board and Onboarding link as icons until `xl`: five
+  labels didn't fit beside the sidebar on a tablet.
+- Schema: nothing.
+
 ## §465 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces

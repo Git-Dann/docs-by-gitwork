@@ -230,6 +230,11 @@ const TOOLS: Tool[] = [
     ],
   },
   {
+    name: "list_client_work",
+    blurb: "What's late, waiting on the client, answered by them, stuck or due this week, across every client you can open and whichever tool it's planned in.",
+    examples: ["What's late across every client?", "Which clients are we waiting on, and for what?"],
+  },
+  {
     name: "list_integrations",
     blurb: "A client's connected tools (Jira, Linear, GitHub, Trello, Asana, ClickUp, a data feed, the AI collector): status, last sync, and what's waiting for review. Admins only.",
     examples: ["Is Acme's Linear still syncing?", "What's waiting for review from Acme's tools?"],
