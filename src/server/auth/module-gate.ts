@@ -123,6 +123,8 @@ export const INTERNAL_ONLY_PREFIXES = [
   // Every client's monitor status, by name. A guest granted the Monitors module would
   // otherwise see the whole client list; the API refuses external roles too.
   "/app/monitors",
+  // Every client's late and stuck work (§482). Portal's own permission would let a guest with it in.
+  "/app/portal/client-work",
   // The "Needs you" inbox (§151). No module of its own: /api/hq/needs-you gates and scopes
   // every source exactly as its own page does, so it shows nobody anything they couldn't open.
   // Internal only because every source in it is internal work.

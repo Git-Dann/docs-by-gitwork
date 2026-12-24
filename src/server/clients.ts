@@ -693,7 +693,7 @@ async function loadClientCollections(workspaceId: string) {
  * hazard rather than a feature, so the name is refused at creation instead.
  */
 // "deleted" backs /api/clients/deleted — a client with that slug would be shadowed by it.
-export const RESERVED_CLIENT_SLUGS: ReadonlySet<string> = new Set(["summary", "new", "api", "deleted"]);
+export const RESERVED_CLIENT_SLUGS: ReadonlySet<string> = new Set(["summary", "client-work", "new", "api", "deleted"]);
 
 async function assertClientSlugAvailable(
   workspaceId: string,

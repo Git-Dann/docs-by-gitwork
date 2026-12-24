@@ -6110,6 +6110,11 @@ export async function getClientIntegrations(slug: string): Promise<import("@/typ
   return apiFetch(integrationsPath(slug));
 }
 
+/** Every client's work that needs a look (§482). */
+export async function getClientWork(): Promise<import("@/types/client-work").ClientWorkResponse> {
+  return apiFetch("/api/client-work");
+}
+
 export type AddIntegrationBody =
   | { provider: import("@/lib/integrations/providers").LinkedProviderId; connectionId?: string }
   | { provider: "PUSH"; name?: string; connectionId?: string }
