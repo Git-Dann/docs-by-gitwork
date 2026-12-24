@@ -19,7 +19,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { Readable } from "node:stream";
-import { PrismaClient } from "@prisma/client";
+import type { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "@/lib/prisma-client";
 import { prisma } from "@/lib/prisma";
 import { BACKUP_IV_BYTES, BACKUP_MAGIC, BACKUP_TAG_BYTES } from "@/lib/db-backup";
 import {
@@ -208,7 +209,7 @@ export async function runRestoreTest(env: Env = process.env, now: Date = new Dat
     created = true;
     await run("pg_restore", ["--no-owner", "--no-privileges", "--exit-on-error", "--dbname", RESTORE_TEST_DB, dump], libpqEnv(restoreUrl));
 
-    const restoredClient = new PrismaClient({ datasourceUrl: restoreUrl });
+    const restoredClient = createPrismaClient(restoreUrl);
     let restored: Record<string, number | null>;
     try {
       restored = await countTables(restoredClient);

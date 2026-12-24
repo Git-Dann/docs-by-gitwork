@@ -88,7 +88,7 @@ docker exec foundry-db psql -U postgres -d foundry -c 'CREATE EXTENSION IF NOT E
 ```
 
 ```bash
-npx prisma db push
+npm run db:push
 ```
 
 ```bash
@@ -111,7 +111,7 @@ makes them the quickest way to look at most screens.
 | `npm run audit:ui` | Static checks of field, layout and AI-cost standards |
 | `npm run audit:dependencies` | `npm audit`, failing on high-severity production advisories |
 | `npm run pulse:catalogue` | Records the Pulse check catalogue after adding or retiring a check |
-| `npm run db:generate` | Prisma client only |
+| `npm run db:generate` | Prisma client only. Run it after pulling a schema change (the git hooks do too) |
 
 ⚠️ **Don't run `npm run build` with a live `DATABASE_URL`**: it runs `prisma db push` against
 whatever database it is given. Use `npx next build` to check a production build.

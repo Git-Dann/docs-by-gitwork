@@ -87,7 +87,7 @@ fi
 # --accept-data-loss is acceptable HERE ONLY: foundry_staging is staging's own throwaway data
 # (its own volume, checked above). Production's deploy never passes it (CLAUDE.md §2).
 if ! dc run --rm --no-deps --user root --entrypoint sh app \
-  -c "npx --yes prisma@6.19.3 db push --schema=prisma/schema.prisma --skip-generate --accept-data-loss"; then
+  -c "npx --yes prisma@7.10.1 db push --accept-data-loss"; then
   fail "prisma db push failed on the staging database. The old staging app is still running."
 fi
 dc up -d --no-deps --force-recreate app

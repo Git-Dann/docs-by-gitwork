@@ -123,6 +123,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/dependency-snapshot.json ./depend
 COPY --from=builder /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder /app/node_modules/@prisma ./node_modules/@prisma
 COPY --from=builder /app/prisma ./prisma
+# Where the deploy's `npx prisma db push` finds the database (§495).
+COPY --from=builder /app/prisma.config.ts ./prisma.config.ts
 
 # Entrypoint: run prisma db push then start the app
 COPY --chown=nextjs:nodejs docker-entrypoint.sh ./

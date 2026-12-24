@@ -10,7 +10,7 @@
   },
   "scripts": {
     "dev": "next dev",
-    "build": "npm run build:editor && NODE_OPTIONS='--max-old-space-size=8192' prisma generate && (prisma db push || echo 'DB push skipped \u2014 set DATABASE_URL + DIRECT_URL in Vercel') && NODE_OPTIONS='--max-old-space-size=8192' next build",
+    "build": "npm run build:editor && NODE_OPTIONS='--max-old-space-size=8192' prisma generate && (prisma db push || echo 'DB push skipped — set DATABASE_URL + DIRECT_URL in Vercel') && NODE_OPTIONS='--max-old-space-size=8192' next build",
     "start": "next start",
     "lint": "eslint .",
     "test": "vitest run",
@@ -29,7 +29,7 @@
     "proof:setup": "node scripts/proof-setup.mjs",
     "proof:run": "node scripts/proof-run.mjs",
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
+    "db:push": "prisma db push && prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:seed": "prisma db seed",
     "prepare": "husky || true",
@@ -63,7 +63,8 @@
     "@iconify-icons/fluent-emoji-flat": "2.0.0",
     "@iconify-icons/noto": "2.0.2",
     "@iconify/react": "6.0.5",
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@sparticuz/chromium": "^149.0.0",
     "@swc/helpers": "^0.5.24",
     "@tabler/icons-react": "3.60.0",
@@ -122,6 +123,7 @@
     "zod": "^4.3.6"
   },
   "devDependencies": {
+    "@prisma/generator-helper": "7.10.1",
     "@tailwindcss/postcss": "^4.3.5",
     "@tanstack/react-query-devtools": "^5.108.9",
     "@types/bcryptjs": "^2.4.6",
@@ -138,7 +140,7 @@
     "husky": "^9.1.7",
     "jsdom": "^30.1.3",
     "postcss": "^8.5.35",
-    "prisma": "^6.19.3",
+    "prisma": "7.10.1",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^5",
@@ -167,8 +169,5 @@
     "unzipper": "0.12.5",
     "protobufjs": "^7.6.6",
     "parse5": "^8.1.1"
-  },
-  "prisma": {
-    "seed": "tsx prisma/seed.ts"
   }
 }

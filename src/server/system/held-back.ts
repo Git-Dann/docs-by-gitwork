@@ -12,6 +12,8 @@ const HELD_BACK: Record<string, string> = {
   "pdf-parse": "Pinned: 2.x is a rewrite with a different API.",
   "next-auth":
     "We run the v5 beta. npm's `latest` tag is still v4, which would be a downgrade.",
+  prisma: "Pinned exactly, with the other Prisma packages: the deploy runs this version by name. Prisma 8 has no `db push`, which the deploy depends on.",
+  "@prisma/*": "Pinned exactly, with prisma.",
   react: "Pinned exactly. Stays on 19.2.x until the Next 16 upgrade.",
   "react-dom": "Pinned exactly, with react.",
   "@sparticuz/chromium":

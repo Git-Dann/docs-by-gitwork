@@ -11,14 +11,14 @@
  * Source of truth for what gets deleted: src/server/demo-cleanup.ts.
  */
 
-import { PrismaClient } from "@prisma/client";
+import { createPrismaClient } from "../src/lib/prisma-client";
 import {
   DEMO_CANDIDATE_NAMES,
   DEMO_CANDIDATE_HANDLES,
   LEGACY_RATE_CARD_SEED_IDS,
 } from "../src/server/demo-cleanup";
 
-const prisma = new PrismaClient();
+const prisma = createPrismaClient();
 
 async function main() {
   const apply = process.argv.includes("--apply");

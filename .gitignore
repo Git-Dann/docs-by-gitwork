@@ -83,3 +83,6 @@ vendor/docx-editor/packages/*/dist
 
 # Claude Code session worktrees (one per agent); never part of the repo
 .claude/worktrees/
+
+# Written by `prisma generate` (prisma/schema-models.mjs)
+/src/generated/

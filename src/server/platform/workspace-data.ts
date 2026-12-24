@@ -13,6 +13,7 @@
 
 import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
 import { Prisma, type PrismaClient } from "@prisma/client";
+import { SCHEMA_MODELS } from "@/generated/schema-models";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEntry } from "@/server/audit-log";
 import { HOME_WORKSPACE_SLUG, PlatformConflictError, PlatformInputError } from "@/lib/platform-rules";
@@ -36,7 +37,7 @@ type Delegate = {
 const PLANS = buildPlans();
 const PLAN_BY_MODEL = new Map(PLANS.map((p) => [p.model, p]));
 const ID_FIELD = new Map(
-  Prisma.dmmf.datamodel.models.map((m) => [m.name, m.fields.find((f) => f.isId)?.name ?? "id"]),
+  SCHEMA_MODELS.map((m) => [m.name, m.fields.find((f) => f.isId)?.name ?? "id"]),
 );
 
 /** How recent an export must be before a business can be deleted. */
@@ -293,7 +294,7 @@ async function writeArchive(
 // ── Delete ──────────────────────────────────────────────────────────────────
 
 /** Does the schema have suspension yet (another workstream adds `Workspace.suspendedAt`)? */
-export const SCHEMA_HAS_SUSPENSION = Prisma.dmmf.datamodel.models
+export const SCHEMA_HAS_SUSPENSION = SCHEMA_MODELS
   .find((m) => m.name === "Workspace")!
   .fields.some((f) => f.name === "suspendedAt");
 

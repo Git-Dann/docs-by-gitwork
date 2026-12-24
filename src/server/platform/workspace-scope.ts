@@ -4,7 +4,7 @@
  * Exporting a business and deleting one both need the same list: every table that holds that
  * business's rows, and how to find them. Writing that list by hand would go stale the day someone
  * adds a model, and a stale list means an export that silently leaves data out, or a deletion that
- * leaves it behind. So the list is derived from the schema (Prisma's DMMF) every time:
+ * leaves it behind. So the list is derived from the schema (written out by `prisma generate`) every time:
  *
  *   - `Workspace` itself;
  *   - every model with a `workspaceId` column ("direct");
@@ -24,9 +24,9 @@
  * Pure: no database. `workspace-data.ts` runs the queries.
  */
 
-import { Prisma } from "@prisma/client";
+import { SCHEMA_MODELS, type SchemaModel } from "@/generated/schema-models";
 
-type DmmfModel = (typeof Prisma.dmmf.datamodel.models)[number];
+type DmmfModel = SchemaModel;
 type DmmfField = DmmfModel["fields"][number];
 
 /** Models that point at a workspace-scoped parent through a loose id (no Prisma relation). */
@@ -175,7 +175,7 @@ export function deriveScopes(models: readonly DmmfModel[]): Map<string, ModelSco
   return scopes;
 }
 
-export function buildPlans(models: readonly DmmfModel[] = Prisma.dmmf.datamodel.models): ModelPlan[] {
+export function buildPlans(models: readonly DmmfModel[] = SCHEMA_MODELS): ModelPlan[] {
   const scopes = deriveScopes(models);
   const plans: ModelPlan[] = [];
   for (const m of models) {
@@ -196,7 +196,7 @@ export function buildPlans(models: readonly DmmfModel[] = Prisma.dmmf.datamodel.
 }
 
 /** The models no plan reaches and nothing explains: the test's failure list. */
-export function unexplainedModels(models: readonly DmmfModel[] = Prisma.dmmf.datamodel.models): string[] {
+export function unexplainedModels(models: readonly DmmfModel[] = SCHEMA_MODELS): string[] {
   const scopes = deriveScopes(models);
   return models.filter((m) => !scopes.has(m.name) && !NOT_BUSINESS_DATA[m.name]).map((m) => m.name);
 }
@@ -205,7 +205,7 @@ export function unexplainedModels(models: readonly DmmfModel[] = Prisma.dmmf.dat
  * Children before parents, so a delete never trips a foreign key and a "through its parent"
  * filter still finds its rows. `Workspace` is always last.
  */
-export function deleteOrder(plans: ModelPlan[], models: readonly DmmfModel[] = Prisma.dmmf.datamodel.models): ModelPlan[] {
+export function deleteOrder(plans: ModelPlan[], models: readonly DmmfModel[] = SCHEMA_MODELS): ModelPlan[] {
   const byName = new Map(plans.map((p) => [p.model, p]));
   const parentsOf = new Map<string, Set<string>>();
   for (const m of models) {

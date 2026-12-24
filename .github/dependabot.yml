@@ -23,6 +23,9 @@ updates:
       # Held back on purpose (src/server/system/held-back.ts). A 0.x "minor" is a
       # breaking change: three 0.187 breaks vanta, web-tree-sitter 0.27 can't load
       # tree-sitter-wasms 0.1.13's grammars. React stays on 19.2.x until Next 16.
+      # Prisma moves by hand: deploy.yml and staging-deploy.sh name the same version (§495).
+      - dependency-name: "prisma"
+      - dependency-name: "@prisma/*"
       - dependency-name: "three"
       - dependency-name: "web-tree-sitter"
       - dependency-name: "tree-sitter-wasms"

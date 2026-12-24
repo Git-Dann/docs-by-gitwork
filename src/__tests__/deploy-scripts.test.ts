@@ -258,11 +258,28 @@ describe("the repo's own files", () => {
   it("deploy.yml snapshots the database before the schema push, and stops if it can't", () => {
     const wf = readFileSync(join(ROOT, ".github/workflows/deploy.yml"), "utf8");
     const dump = wf.indexOf("pg_dump -U foundry -d foundry --format=custom");
-    const push = wf.indexOf("prisma@6.19.3 db push");
+    const push = wf.indexOf("prisma@7.10.1 db push");
     expect(dump).toBeGreaterThan(-1);
     expect(dump).toBeLessThan(push);
     expect(wf.slice(dump, push)).toContain("exit 1");
     expect(wf).toContain("tail -n +4 | xargs -r rm -f");
+  });
+
+  // The deploy names its Prisma, and a schema pushed by one version under a client from another
+  // is asking for trouble (§495).
+  it("pushes the schema with the Prisma the app is built on, and never with data loss in production", () => {
+    const { dependencies, devDependencies } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+    const version = devDependencies.prisma;
+    expect(version).toMatch(/^\d+\.\d+\.\d+$/);
+    expect([dependencies["@prisma/client"], dependencies["@prisma/adapter-pg"], devDependencies["@prisma/generator-helper"]]).toEqual([version, version, version]);
+    const production = readFileSync(join(ROOT, ".github/workflows/deploy.yml"), "utf8");
+    for (const src of [production, readFileSync(join(ROOT, "deploy/staging-deploy.sh"), "utf8")]) {
+      expect([...src.matchAll(/prisma@([\w.]+) /g)].map((m) => m[1])).toEqual([version]);
+    }
+    expect(production).toContain(`prisma@${version} db push"`);
+    // `npx` runs it in an image without node_modules/prisma, so the config can't import anything.
+    expect(readFileSync(join(ROOT, "prisma.config.ts"), "utf8")).not.toMatch(/^import /m);
+    expect(readFileSync(join(ROOT, "Dockerfile"), "utf8")).toContain("/app/prisma.config.ts ./prisma.config.ts");
   });
 
   // §377/§378: `docker exec` into any container fails on the VPS (a seccomp error from the
