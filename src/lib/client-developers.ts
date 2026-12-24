@@ -4,6 +4,7 @@
  */
 
 import type { ClientPlacementRecord } from "@/types/client";
+import { isCurrentPlacement } from "@/lib/staff";
 import type { CoverAssignmentDTO } from "@/types/backstage";
 
 /**
@@ -36,12 +37,12 @@ export function placementAvatarUrl(userAvatar: string | null, recordAvatar: stri
 
 
 /**
- * How many devs are on a client: distinct people with an open placement who count
+ * How many devs are on a client: distinct people with a current placement who count
  * (`countsAsDev`, the same rule as the Portal card's `activeDevPlacementWhere`). Off Bench
  * people are on the developers card, labelled, but not in this number.
  */
 export function activeDevCount(placements: ClientPlacementRecord[]): number {
-  return new Set(placements.filter((p) => !p.endDate && p.countsAsDev !== false).map((p) => p.candidateId)).size;
+  return new Set(placements.filter((p) => isCurrentPlacement(p.endDate) && p.countsAsDev !== false).map((p) => p.candidateId)).size;
 }
 
 export type DeveloperCard = {
@@ -76,7 +77,7 @@ export function developerCards(
   placements: ClientPlacementRecord[],
   covers: CoverAssignmentDTO[],
 ): { active: DeveloperCard[]; past: ClientPlacementRecord[]; standIns: CoverAssignmentDTO[] } {
-  const open = placements.filter((p) => !p.endDate);
+  const open = placements.filter((p) => isCurrentPlacement(p.endDate));
   const byCandidate = new Map<string, ClientPlacementRecord[]>();
   for (const p of open) {
     byCandidate.set(p.candidateId, [...(byCandidate.get(p.candidateId) ?? []), p]);
@@ -107,7 +108,7 @@ export function developerCards(
   active.sort((a, b) => a.since.localeCompare(b.since) || a.name.localeCompare(b.name));
 
   const past = placements
-    .filter((p) => p.endDate && !byCandidate.has(p.candidateId))
+    .filter((p) => !isCurrentPlacement(p.endDate) && !byCandidate.has(p.candidateId))
     .sort((a, b) => (b.endDate ?? "").localeCompare(a.endDate ?? ""));
 
   const standIns = covers.filter((c) => !c.coverUserId || !activeUserIds.has(c.coverUserId));

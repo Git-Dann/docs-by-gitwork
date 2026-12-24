@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { originFrom } from "@/lib/request-origin";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 import { APPLY_COOKIE, isAccessCookieValid, startPublicApplication } from "@/server/devsignal/apply";
 
@@ -32,7 +33,6 @@ export async function POST(request: NextRequest) {
       return apiError("Enter the access password first.", 401);
     }
     const body = startSchema.parse(await request.json());
-    const origin = request.nextUrl.origin;
     const { token } = await startPublicApplication(
       {
         name: body.name,
@@ -40,7 +40,8 @@ export async function POST(request: NextRequest) {
         email: body.email,
         primaryStack: body.primaryStack || undefined,
       },
-      { origin },
+      // Not request.nextUrl: behind the proxy that is the container's own address.
+      { origin: originFrom(request) },
     );
     if (!token) return apiError("Could not start the assessment.", 500);
     return apiOk({ token });

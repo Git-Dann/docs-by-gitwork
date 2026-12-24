@@ -17,6 +17,8 @@ import {
   useCreateCodeClearCandidate,
 } from "@/hooks/use-codeclear";
 import { setCandidateCurrentClients } from "@/lib/api";
+import { refreshStaff } from "@/hooks/staff-refresh";
+import { useToast } from "@/components/ui/toast";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   CODECLEAR_TIERS,
@@ -74,6 +76,9 @@ const DEV_SORTS: Array<{ value: DevSortMode; label: string; ratesOnly?: boolean 
   { value: "rate-asc", label: "Monthly: low → high", ratesOnly: true },
 ];
 
+/** The most the API gives at once. Past it, the page says how many it is showing. */
+const PAGE_SIZE = 200;
+
 /** `hideTabs`: drawn inside the Developers views, which draw the Staff tabs themselves. */
 export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: boolean } = {}) {
   const router = useRouter();
@@ -110,7 +115,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
   const candidatesQuery = useCodeClearCandidates({
     q: deferredSearch,
     page: 1,
-    pageSize: 50,
+    pageSize: PAGE_SIZE,
     sortBy: "updatedAt",
     sortDir: "desc",
     status: statusFilter || undefined,
@@ -120,8 +125,10 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
     missing: missingOnly || undefined,
   });
   const missingDetails = candidatesQuery.data?.meta.missingDetails ?? 0;
+  const total = candidatesQuery.data?.meta.total ?? 0;
   const createCandidate = useCreateCodeClearCandidate();
   const queryClient = useQueryClient();
+  const toast = useToast();
   const bulkUpdate = useBulkUpdateCodeClearCandidates();
   const clientsQuery = useClientList();
   const clientOptions = clientsQuery.data?.clients ?? [];
@@ -182,6 +189,65 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
 
   const stackOptions = useMemo(() => candidatesQuery.data?.facets.stacks ?? [], [candidatesQuery.data]);
 
+  const canCreate = Boolean(createForm.name.trim() && createForm.githubHandle.trim() && createForm.primaryStack.trim());
+
+  function closeCreate() {
+    setShowCreateModal(false);
+    createCandidate.reset();
+  }
+
+  async function createDev() {
+    let id: string;
+    try {
+      const result = await createCandidate.mutateAsync({
+        name: createForm.name,
+        githubHandle: createForm.githubHandle,
+        primaryStack: createForm.primaryStack,
+        techStacks: createForm.techStacks.length ? createForm.techStacks : [createForm.primaryStack],
+        email: createForm.email || null,
+        location: createForm.location || null,
+        bio: createForm.bio || null,
+        wikiBio: createForm.wikiBio || null,
+        linkedinUrl: createForm.linkedinUrl || null,
+        cvUrl: createForm.cvUrl || null,
+        portfolioUrl: createForm.portfolioUrl || null,
+        yearsExperience: createForm.yearsExperience !== "" ? Number(createForm.yearsExperience) : null,
+        hourlyRate: createForm.hourlyRate !== "" ? Number(createForm.hourlyRate) : null,
+        currency: createForm.currency || null,
+        timezone: createForm.timezone || null,
+        availability: createForm.availability || null,
+      });
+      id = result.candidate.id;
+    } catch {
+      return; // Said in the dialog, with everything they typed still in it.
+    }
+    if (createForm.clientIds.length > 0) {
+      try {
+        await setCandidateCurrentClients(id, createForm.clientIds);
+        void refreshStaff(queryClient);
+      } catch (error) {
+        toast.error(
+          `${createForm.name} is added, but not to their clients`,
+          error instanceof Error ? error.message : "Add them from their page.",
+        );
+      }
+    }
+    closeCreate();
+    setCreateForm(emptyCandidateProfile);
+    router.push(`/app/staff/${encodeURIComponent(id)}`);
+  }
+
+  function runBulk(input: Parameters<typeof bulkUpdate.mutate>[0]) {
+    const n = input.ids.length;
+    bulkUpdate.mutate(input, {
+      onSuccess: () => {
+        toast.success(`Updated ${n} developer${n === 1 ? "" : "s"}`);
+        setSelectedIds([]);
+      },
+      onError: (error) => toast.error("Couldn't update them", error instanceof Error ? error.message : undefined),
+    });
+  }
+
   function updateQuery(next: Record<string, string | null>) {
     const params = new URLSearchParams(searchParams.toString());
     for (const [key, value] of Object.entries(next)) {
@@ -215,6 +281,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
                 updateQuery({ q: value || null });
               }}
               placeholder="Search developers"
+              aria-label="Search developers"
               className="app-input pl-9"
             />
           </label>
@@ -226,6 +293,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
               updateQuery({ status: event.target.value || null });
             }}
             className="app-select-compact w-auto"
+            aria-label="Stage"
           >
             <option value="">All stages</option>
             {PIPELINE_STATUSES.map((option) => (
@@ -242,6 +310,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
               updateQuery({ tier: event.target.value || null });
             }}
             className="app-select-compact w-auto"
+            aria-label="Tier"
           >
             <option value="">All tiers</option>
             {CODECLEAR_TIERS.map((option) => (
@@ -258,6 +327,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
               updateQuery({ stack: event.target.value || null });
             }}
             className="app-select-compact w-auto"
+            aria-label="Stack"
           >
             <option value="">All stacks</option>
             {stackOptions.map((stack) => (
@@ -274,6 +344,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
               updateQuery({ identityConfidence: event.target.value || null });
             }}
             className="app-select-compact w-auto"
+            aria-label="Identity confidence"
           >
             <option value="">All confidence</option>
             {IDENTITY_CONFIDENCE_LEVELS.map((value) => (
@@ -351,7 +422,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
           </div>
         </div>
 
-        {selectedIds.length ? (
+        {canManageCode && selectedIds.length ? (
           // Compact bulk-action bar: everything on a single row, with a
           // divider before the admin-only actions so the destructive
           // group reads visually distinct. The stage select sits inline
@@ -385,7 +456,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
                 variant="secondary"
                 size="xs"
                 onClick={() =>
-                  bulkUpdate.mutate({
+                  runBulk({
                     action: "MOVE_STAGE",
                     ids: selectedIds,
                     status: moveToStatus,
@@ -402,7 +473,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
               variant="secondary"
               size="xs"
               onClick={() =>
-                bulkUpdate.mutate({
+                runBulk({
                   action: "FLAG_RECHECK",
                   ids: selectedIds,
                 })
@@ -424,7 +495,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
                   variant="secondary"
                   size="xs"
                   onClick={() =>
-                    bulkUpdate.mutate({
+                    runBulk({
                       action: "SET_DEV_GROUP",
                       ids: selectedIds,
                       devGroup: "PRO_BONO",
@@ -439,7 +510,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
                   variant="secondary"
                   size="xs"
                   onClick={() =>
-                    bulkUpdate.mutate({
+                    runBulk({
                       action: "SET_DEV_GROUP",
                       ids: selectedIds,
                       devGroup: "BENCH",
@@ -524,14 +595,14 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
                     },
                   ]}
                   selectedIdSet={selectedIdSet}
-                  onToggleSelect={(id, next) =>
-                    setSelectedIds((current) =>
-                      next
-                        ? current.includes(id)
-                          ? current
-                          : [...current, id]
-                        : current.filter((entry) => entry !== id),
-                    )
+                  // Selecting is for the bulk actions, so it goes with them.
+                  onToggleSelect={
+                    canManageCode
+                      ? (id, next) =>
+                          setSelectedIds((current) =>
+                            next ? (current.includes(id) ? current : [...current, id]) : current.filter((entry) => entry !== id),
+                          )
+                      : undefined
                   }
                   onRowClick={(id) => router.push(`/app/staff/${encodeURIComponent(id)}`)}
                   clientOptions={clientOptions}
@@ -550,6 +621,10 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
               <Skeleton key={idx} className="h-12 rounded-[8px]" />
             ))}
           </div>
+        ) : candidatesQuery.isError ? (
+          <div className="mt-5">
+            <EmptyState title="Couldn't load the developers" body="Refresh the page to try again." />
+          </div>
         ) : (
           <div className="mt-5">
             <EmptyState
@@ -558,6 +633,11 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
             />
           </div>
         )}
+        {total > candidates.length && candidates.length > 0 ? (
+          <p className="mt-4 text-center text-[12px] text-[var(--text-4)]">
+            Showing {candidates.length} of {total}. Search or filter to find the rest.
+          </p>
+        ) : null}
       </section>
 
       {/* The shared <Modal>: focus trap, Escape, scroll-lock, focus restore and
@@ -569,7 +649,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
 
       <Modal
         open={showCreateModal}
-        onClose={() => setShowCreateModal(false)}
+        onClose={closeCreate}
         title="01 // ADD DEV"
         panelClassName="app-dialog-fixed w-full max-w-4xl"
       >
@@ -584,76 +664,24 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
                 onChange={setCreateForm}
                 showClientsPicker
               />
+              {createCandidate.error ? (
+                <p role="alert" className="mt-4 text-[13px] text-[var(--danger-500)]">
+                  {createCandidate.error instanceof Error ? createCandidate.error.message : "Couldn't add them. Try again."}
+                </p>
+              ) : null}
             </div>
 
             <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border-2)] px-6 py-4">
-              <Button type="button" variant="secondary" size="sm" onClick={() => setShowCreateModal(false)}>
+              <Button type="button" variant="secondary" size="sm" onClick={closeCreate}>
                 Cancel
               </Button>
               <Button
                 type="button"
                 variant="primary"
                 size="sm"
-                onClick={() =>
-                  createCandidate.mutate(
-                    {
-                      name: createForm.name,
-                      githubHandle: createForm.githubHandle,
-                      primaryStack: createForm.primaryStack,
-                      techStacks: createForm.techStacks.length
-                        ? createForm.techStacks
-                        : [createForm.primaryStack],
-                      email: createForm.email || null,
-                      location: createForm.location || null,
-                      bio: createForm.bio || null,
-                      wikiBio: createForm.wikiBio || null,
-                      linkedinUrl: createForm.linkedinUrl || null,
-                      cvUrl: createForm.cvUrl || null,
-                      portfolioUrl: createForm.portfolioUrl || null,
-                      yearsExperience:
-                        createForm.yearsExperience !== ""
-                          ? Number(createForm.yearsExperience)
-                          : null,
-                      hourlyRate:
-                        createForm.hourlyRate !== "" ? Number(createForm.hourlyRate) : null,
-                      currency: createForm.currency || null,
-                      timezone: createForm.timezone || null,
-                      availability: createForm.availability || null,
-                    },
-                    {
-                      onSuccess: async (result) => {
-                        // If the user picked any clients in the form, attach
-                        // them now as open-ended placements. Mirrors what the
-                        // CurrentClientPicker does after the dev exists.
-                        if (createForm.clientIds.length > 0) {
-                          try {
-                            await setCandidateCurrentClients(
-                              result.candidate.id,
-                              createForm.clientIds,
-                            );
-                            queryClient.invalidateQueries({
-                              queryKey: ["codeclear", "candidates"],
-                            });
-                            queryClient.invalidateQueries({
-                              queryKey: ["codeclear", "candidate", result.candidate.id],
-                            });
-                          } catch (error) {
-                            console.error("Failed to attach clients on create", error);
-                          }
-                        }
-                        setShowCreateModal(false);
-                        setCreateForm(emptyCandidateProfile);
-                        router.push(`/app/staff/${encodeURIComponent(result.candidate.id)}`);
-                      },
-                    },
-                  )
-                }
+                onClick={createDev}
                 loading={createCandidate.isPending}
-                disabled={
-                  !createForm.name.trim() ||
-                  !createForm.githubHandle.trim() ||
-                  !createForm.primaryStack.trim()
-                }
+                disabled={!canCreate}
               >
                 Create dev
               </Button>
@@ -692,7 +720,7 @@ function DevsTable({
     rows: CodeClearCandidateListItem[];
   }>;
   selectedIdSet: Set<string>;
-  onToggleSelect: (id: string, next: boolean) => void;
+  onToggleSelect?: (id: string, next: boolean) => void;
   onRowClick: (id: string) => void;
   clientOptions: ClientListItem[];
   canViewRates: boolean;
@@ -754,7 +782,7 @@ function DevsCardSection({
   section: { key: string; title: string; subtitle: string; rows: CodeClearCandidateListItem[] };
   showHeader: boolean;
   selectedIdSet: Set<string>;
-  onToggleSelect: (id: string, next: boolean) => void;
+  onToggleSelect?: (id: string, next: boolean) => void;
   onRowClick: (id: string) => void;
   clientOptions: ClientListItem[];
   canViewRates: boolean;
@@ -788,7 +816,7 @@ function DevsCardSection({
             number={String(idx + 1).padStart(2, "0")}
             candidate={candidate}
             checked={selectedIdSet.has(candidate.id)}
-            onToggle={(next) => onToggleSelect(candidate.id, next)}
+            onToggle={onToggleSelect ? (next) => onToggleSelect(candidate.id, next) : undefined}
             onClick={() => onRowClick(candidate.id)}
             clientOptions={clientOptions}
             canViewRates={canViewRates}
@@ -819,7 +847,7 @@ function DevsRowSection({
   section: { key: string; title: string; subtitle: string; rows: CodeClearCandidateListItem[] };
   showHeader: boolean;
   selectedIdSet: Set<string>;
-  onToggleSelect: (id: string, next: boolean) => void;
+  onToggleSelect?: (id: string, next: boolean) => void;
   onRowClick: (id: string) => void;
   clientOptions: ClientListItem[];
   canViewRates: boolean;
@@ -843,7 +871,7 @@ function DevsRowSection({
         <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead className="border-b border-[var(--border-1)] bg-[var(--surface-1)]">
             <tr>
-              <th className={cn(headCell, "w-9")} aria-label="Select" />
+              {onToggleSelect ? <th className={cn(headCell, "w-9")} aria-label="Select" /> : null}
               <th className={headCell}>Developer</th>
               <th className={headCell}>Stack</th>
               {canViewRates ? <th className={cn(headCell, "text-right")}>Monthly</th> : null}
@@ -857,22 +885,24 @@ function DevsRowSection({
                 onClick={() => onRowClick(candidate.id)}
                 className="cursor-pointer border-b border-[var(--border-1)] transition-colors last:border-0 hover:bg-[var(--surface-1)]"
               >
-                <td className="px-3 py-2">
-                  <input
-                    type="checkbox"
-                    checked={selectedIdSet.has(candidate.id)}
-                    onChange={(event) => {
-                      event.stopPropagation();
-                      onToggleSelect(candidate.id, event.target.checked);
-                    }}
-                    onClick={(event) => event.stopPropagation()}
-                    className="h-3.5 w-3.5 rounded border-[var(--border-1)]"
-                    aria-label={`Select ${candidate.name}`}
-                  />
-                </td>
+                {onToggleSelect ? (
+                  <td className="px-3 py-2">
+                    <input
+                      type="checkbox"
+                      checked={selectedIdSet.has(candidate.id)}
+                      onChange={(event) => {
+                        event.stopPropagation();
+                        onToggleSelect(candidate.id, event.target.checked);
+                      }}
+                      onClick={(event) => event.stopPropagation()}
+                      className="h-3.5 w-3.5 rounded border-[var(--border-1)]"
+                      aria-label={`Select ${candidate.name}`}
+                    />
+                  </td>
+                ) : null}
                 <td className="px-3 py-2">
                   <div className="flex items-center gap-2.5">
-                    <Avatar src={candidate.avatarUrl} name={candidate.name} size={28} />
+                    <Avatar src={candidate.photoUrl ?? candidate.avatarUrl} name={candidate.name} size={28} />
                     <div className="min-w-0">
                       <p className="truncate font-medium leading-tight text-[var(--text-1)]">
                         {candidate.name}
@@ -936,7 +966,7 @@ function DevCard({
   number: string;
   candidate: CodeClearCandidateListItem;
   checked: boolean;
-  onToggle: (next: boolean) => void;
+  onToggle?: (next: boolean) => void;
   onClick: () => void;
   clientOptions: ClientListItem[];
   canViewRates: boolean;
@@ -959,17 +989,19 @@ function DevCard({
             {githubLabel(candidate.githubHandle)}
           </span>
         </span>
-        <input
-          type="checkbox"
-          checked={checked}
-          onChange={(event) => {
-            event.stopPropagation();
-            onToggle(event.target.checked);
-          }}
-          onClick={(event) => event.stopPropagation()}
-          className="h-3.5 w-3.5 rounded border-[var(--border-1)]"
-          aria-label={`Select ${candidate.name}`}
-        />
+        {onToggle ? (
+          <input
+            type="checkbox"
+            checked={checked}
+            onChange={(event) => {
+              event.stopPropagation();
+              onToggle(event.target.checked);
+            }}
+            onClick={(event) => event.stopPropagation()}
+            className="h-3.5 w-3.5 rounded border-[var(--border-1)]"
+            aria-label={`Select ${candidate.name}`}
+          />
+        ) : null}
       </div>
 
       <div className="flex flex-1 flex-col gap-4 p-4">
@@ -979,7 +1011,7 @@ function DevCard({
         <div className="flex items-center gap-3">
           {/* Avatar falls back to initials when the stored URL is dead — never
               the browser's broken-image glyph. */}
-          <Avatar src={candidate.avatarUrl} name={candidate.name} size={48} />
+          <Avatar src={candidate.photoUrl ?? candidate.avatarUrl} name={candidate.name} size={48} />
           <div className="min-w-0 flex-1">
             <p className="truncate font-semibold leading-snug text-[var(--text-1)]">
               {candidate.name}

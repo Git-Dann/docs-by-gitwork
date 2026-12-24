@@ -1,7 +1,7 @@
 /**
  * DevSignal candidate processing notice + right-to-explanation content. SINGLE
- * SOURCE, versioned — the consent record stamps `PROCESSING_NOTICE_VERSION`, so
- * we always know which notice a candidate agreed to.
+ * SOURCE for the default wording. `notice-store.ts` versions what is published, and the
+ * consent record stamps that version, so we always know which notice a candidate agreed to.
  *
  * ⚠️ This is plain-English scaffolding written to satisfy the *mechanism* of
  * GDPR Art. 13/14 (transparency) + Art. 22 (automated-decision explanation).
@@ -13,8 +13,6 @@
  * Framework-free (no React/Prisma imports) so both the server (recording +
  * validation) and the client (rendering) import it.
  */
-
-export const PROCESSING_NOTICE_VERSION = "v1";
 
 /** Where candidates direct data-rights requests. TODO: confirm with legal. */
 export const DATA_CONTACT_EMAIL = "privacy@gitwork.co.uk";

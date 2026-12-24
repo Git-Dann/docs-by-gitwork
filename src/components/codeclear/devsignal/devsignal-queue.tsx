@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
+import { useAccount } from "@/hooks/use-account";
 import { usePermissions } from "@/hooks/use-permissions";
-import { useNotice } from "./notice";
+import { useToast } from "@/components/ui/toast";
 import { DevSignalAssessmentList } from "./assessment-list";
-import { Meter, type Tone } from "./devsignal-ui";
+import { LoadError, Meter, type Tone } from "./devsignal-ui";
 import {
   useClearDevSignalDemo,
   useCreateDevSignalAssessment,
@@ -18,7 +20,8 @@ import {
 } from "@/hooks/use-devsignal";
 
 export function DevSignalQueue() {
-  const { canManageDevSignal, canCalibrateDevSignal } = usePermissions();
+  const { canManageDevSignal } = usePermissions();
+  const isPlatformAdmin = Boolean(useAccount().data?.isPlatformAdmin);
   const assessments = useDevSignalAssessments();
   const analytics = useDevSignalAnalytics();
   const [modalOpen, setModalOpen] = useState(false);
@@ -39,10 +42,10 @@ export function DevSignalQueue() {
             DevSignal
           </p>
           <h2 className="mt-1 text-2xl font-semibold tracking-[-0.02em] text-[var(--text-1)]">
-            Vetting — staging review
+            Vetting
           </h2>
           <p className="mt-1 text-sm text-[var(--text-3)]">
-            Candidates are assessed here and only enter Code when a human promotes them.
+            Candidates are assessed here and only join Staff when a person promotes them.
           </p>
           {a?.modelStatus && (
             <p className="mt-2 inline-flex items-center gap-1.5 rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-3)]">
@@ -53,7 +56,8 @@ export function DevSignalQueue() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {canCalibrateDevSignal && <DemoSeedControls hasItems={items.length > 0} />}
+          {/* Demo data goes into Demo Co, which only platform admins may do (§270). */}
+          {isPlatformAdmin && <DemoSeedControls hasItems={items.length > 0} />}
           <Button variant="primary" onClick={() => setModalOpen(true)}>
             New assessment
           </Button>
@@ -64,7 +68,7 @@ export function DevSignalQueue() {
       <div className={hasFunnel ? "grid gap-3 xl:grid-cols-[minmax(0,1fr)_360px]" : ""}>
         <div className={hasFunnel ? "grid grid-cols-2 gap-3 sm:grid-cols-3" : "grid grid-cols-2 gap-3 sm:grid-cols-5"}>
           <StatCard n="01" label="Assessed" value={a?.total ?? 0} />
-          <StatCard n="02" label="Pending" value={a?.byStatus?.PENDING_HUMAN ?? 0} />
+          <StatCard n="02" label="To decide" value={a?.awaitingDecision ?? 0} />
           <StatCard n="03" label="Promoted" value={a?.promotedToCode ?? 0} />
           <StatCard n="04" label="Outcomes" value={a?.outcomeLinks ?? 0} />
           <StatCard n="05" label="Avg score" value={a?.averageFinalScore ?? "—"} />
@@ -80,6 +84,8 @@ export function DevSignalQueue() {
         </p>
         {assessments.isLoading ? (
           <p className="text-sm text-[var(--text-4)]">Loading…</p>
+        ) : assessments.isError ? (
+          <LoadError what="the assessments" />
         ) : (
           <DevSignalAssessmentList items={items} />
         )}
@@ -101,8 +107,8 @@ function PipelineConfigCard() {
   return (
     <WidgetCard number="08" name="Pipeline config">
       <p className="text-xs text-[var(--text-4)]">
-        {def.name} · {def.version} — snapshotted onto every assessment so historical scores stay
-        interpretable. Editing UI is coming; per-client configs are set via the API today.
+        {def.name} · {def.version}. Every assessment keeps the version it ran under, so an old score still means
+        what it did. Super Admins change the weights on the Model tab.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {stages.map((s) => (
@@ -148,9 +154,9 @@ function CompletionFunnel({ funnel }: { funnel: Array<{ key: string; label: stri
   );
 }
 
-// One-click showcase data (super-admin) so nobody has to hit the API by hand.
+// One-click showcase data, so nobody has to hit the API by hand.
 function DemoSeedControls({ hasItems }: { hasItems: boolean }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const seed = useSeedDevSignalDemo();
   const clear = useClearDevSignalDemo();
   const busy = seed.isPending || clear.isPending;
@@ -163,9 +169,9 @@ function DemoSeedControls({ hasItems }: { hasItems: boolean }) {
         onClick={async () => {
           try {
             const res = await seed.mutateAsync();
-            showOk("Demo data loaded", `${res.created} added${res.skipped ? `, ${res.skipped} already present` : ""}.`);
+            toast.success("Demo data loaded", `${res.created} added${res.skipped ? `, ${res.skipped} already present` : ""}.`);
           } catch (e) {
-            showErr("Could not seed", e instanceof Error ? e.message : undefined);
+            toast.error("Could not seed", e instanceof Error ? e.message : undefined);
           }
         }}
       >
@@ -178,16 +184,15 @@ function DemoSeedControls({ hasItems }: { hasItems: boolean }) {
           onClick={async () => {
             try {
               const res = await clear.mutateAsync();
-              showOk("Demo data cleared", `${res.removed} removed.`);
+              toast.success("Demo data cleared", `${res.removed} removed.`);
             } catch (e) {
-              showErr("Could not clear", e instanceof Error ? e.message : undefined);
+              toast.error("Could not clear", e instanceof Error ? e.message : undefined);
             }
           }}
         >
           {clear.isPending ? "Clearing…" : "Clear demo"}
         </Button>
       )}
-      {noticeEl}
     </>
   );
 }
@@ -201,7 +206,8 @@ function StatCard({ n, label, value }: { n: string; label: string; value: number
 }
 
 function NewAssessmentModal({ onClose }: { onClose: () => void }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
+  const router = useRouter();
   const create = useCreateDevSignalAssessment();
   const [name, setName] = useState("");
   const [githubHandle, setGithubHandle] = useState("");
@@ -212,11 +218,11 @@ function NewAssessmentModal({ onClose }: { onClose: () => void }) {
       const res = await create.mutateAsync({
         candidate: { name, githubHandle, email: email || undefined },
       });
-      const token = res.assessment.publicToken;
-      showOk("Assessment created", token ? `Invite link: /vet/${token}` : undefined);
+      toast.success("Assessment created", "Copy their invite link and send it to them.");
       onClose();
+      router.push(`/app/staff/hiring/devsignal/${res.assessment.id}`);
     } catch (e) {
-      showErr("Could not create", e instanceof Error ? e.message : undefined);
+      toast.error("Could not create", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -232,8 +238,8 @@ function NewAssessmentModal({ onClose }: { onClose: () => void }) {
             <Field label="Email (optional)" value={email} onChange={setEmail} type="email" />
           </div>
           <p className="col-span-2 text-sm leading-relaxed text-[var(--text-3)]">
-            This mints a tokenised invite link the candidate uses to complete their assessment. They
-            land in staging — nothing enters Code without your explicit promotion.
+            This makes a private link for them to complete their assessment. We don&apos;t email it: you copy it
+            on the next page and send it. Nobody joins the roster unless you promote them.
           </p>
         </div>
         <div className="flex items-center justify-end gap-2 border-t border-[var(--border-1)] px-6 py-4">
@@ -245,11 +251,10 @@ function NewAssessmentModal({ onClose }: { onClose: () => void }) {
             onClick={submit}
             disabled={create.isPending || !name.trim() || !githubHandle.trim()}
           >
-            {create.isPending ? "Creating…" : "Create & mint link"}
+            {create.isPending ? "Creating…" : "Create link"}
           </Button>
         </div>
       </div>
-      {noticeEl}
     </Modal>
   );
 }

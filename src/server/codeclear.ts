@@ -13,6 +13,7 @@ import type {
 } from "@/types/codeclear";
 import { deriveCandidateAnalysisState } from "@/types/codeclear";
 import { computeOverallCalibre, effectiveTier } from "@/server/codeclear-scoring";
+import { currentPlacementWhere, isCurrentPlacement } from "@/lib/staff";
 import { normalizeToMonthly } from "@/server/rate-card";
 import { DEVELOPER_RECORD, activeDeveloperWhere, archivedTeamEmails } from "@/server/codeclear-archived";
 
@@ -264,19 +265,9 @@ export const codeClearListInclude = {
   // The person's own login, for their profile photo (a URL, never a blob: see the avatar rule)
   // and whether they are signed up at all (Pipeline lists only those who are, §358).
   member: { select: { archivedAt: true, user: { select: { avatarUrl: true } } } },
-  // Placements filter uses an OR so the shape covers both branches at the
-  // type level. The literal here uses `endDate: null` AND `endDate: gte
-  // now` so callers don't need to override it per query — except for the
-  // `now` boundary, which buildCodeClearListInclude() refreshes.
+  // A placeholder date, for the type: buildCodeClearListInclude() puts in the real one per query.
   placements: {
-    where: {
-      OR: [
-        { endDate: null },
-        // A placeholder timestamp so the `satisfies` shape is correct;
-        // overridden per-query in buildCodeClearListInclude().
-        { endDate: { gte: new Date(0) } },
-      ],
-    },
+    where: currentPlacementWhere(new Date(0)),
     include: { client: { select: { id: true, name: true, slug: true } } },
     orderBy: { startDate: "desc" },
   },
@@ -291,9 +282,7 @@ export function buildCodeClearListInclude(): typeof codeClearListInclude {
   return {
     ...codeClearListInclude,
     placements: {
-      where: {
-        OR: [{ endDate: null }, { endDate: { gte: new Date() } }],
-      },
+      where: currentPlacementWhere(),
       include: { client: { select: { id: true, name: true, slug: true } } },
       orderBy: { startDate: "desc" },
     },
@@ -549,17 +538,10 @@ export function serializeCandidateDetails(
     ? serializeScoreDraft(candidate.scoreDraft)
     : null;
 
-  // Mirror the list serializer — placements that haven't ended yet count
-  // as "current clients". This includes:
-  //   - open-ended placements (endDate null — default from the picker)
-  //   - bounded placements whose endDate is in the future (currently
-  //     active or upcoming)
-  const nowMs = Date.now();
+  // The same rule as the list (buildCodeClearListInclude).
+  const now = new Date();
   const currentClients = candidate.placements
-    .filter((placement) => {
-      if (placement.endDate === null) return true;
-      return placement.endDate.getTime() >= nowMs;
-    })
+    .filter((placement) => isCurrentPlacement(placement.endDate, now))
     .map((placement) =>
       placement.client
         ? {
@@ -914,6 +896,7 @@ export async function getCodeClearStats(
       where: {
         candidate: {
           workspaceId,
+          ...active,
         },
         verifiedAt: {
           not: null,
@@ -928,10 +911,9 @@ export async function getCodeClearStats(
       where: {
         workspaceId,
         ...active,
-        recheckDueAt: {
-          gte: new Date(),
-          lte: shiftDateByDays(30),
-        },
+        // Everyone flagged, which is what the Overview's link lists. It used to count only dates
+        // in the next 30 days, so someone dropped off the count on the day they became overdue.
+        status: "RECHECK_DUE",
       },
     }),
     client.activityLog.findMany({

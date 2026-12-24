@@ -553,6 +553,7 @@ async function _ensureBaseRecords() {
   await backfillAvatarBlobs();
   await backfillNotificationGeo();
   await backfillDeveloperFlagsSafely();
+  await moveEarlierPromotionsSafely();
   // Slack requests are routed by team id now (§270). Record Gitwork's if it was never saved, in
   // the background: it calls Slack, and start-up must not wait on (or fail with) that.
   void backfillSlackTeamId();
@@ -582,6 +583,17 @@ async function backfillDeveloperFlagsSafely() {
     // Non-critical — never block boot on a backfill. Logged: until it runs, people already
     // here without a GitHub handle are missing from Developers.
     console.error("[bootstrap] developer flag backfill failed", error);
+  }
+}
+
+// Idempotent (Dec 2026): people promoted from DevSignal before promotion put them on Staff.
+async function moveEarlierPromotionsSafely() {
+  try {
+    const { moveEarlierPromotionsToStaff } = await import("@/server/devsignal/promoted-staff");
+    await moveEarlierPromotionsToStaff();
+  } catch (error) {
+    // Never block boot on it. Until it runs, they're in Developers but missing from Staff.
+    console.error("[bootstrap] moving earlier promotions to Staff failed", error);
   }
 }
 
@@ -1089,25 +1101,6 @@ async function ensureSampleCodeClearCandidates({
 
     await prisma.candidate.create({
       data: candidate,
-    });
-  }
-
-  // Self-heal: any existing candidate row whose seed says PRO_BONO gets
-  // its devGroup updated (idempotent — once set it stays). This catches
-  // legacy rows that were seeded before the field existed. We DON'T flip
-  // back to BENCH for non-pro-bono devs, so admins moving a dev between
-  // groups by hand isn't overwritten.
-  const proBonoHandles = candidates
-    .filter((c) => c.devGroup === "PRO_BONO")
-    .map((c) => c.githubHandle);
-  if (proBonoHandles.length > 0) {
-    await prisma.candidate.updateMany({
-      where: {
-        workspaceId: workspace.id,
-        githubHandle: { in: proBonoHandles },
-        devGroup: { not: "PRO_BONO" },
-      },
-      data: { devGroup: "PRO_BONO" },
     });
   }
 }

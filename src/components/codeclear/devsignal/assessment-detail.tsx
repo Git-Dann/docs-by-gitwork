@@ -14,19 +14,20 @@ import { Button } from "@/components/ui/button";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { usePermissions } from "@/hooks/use-permissions";
 import { cn } from "@/lib/format";
-import { useNotice } from "./notice";
+import { useToast } from "@/components/ui/toast";
 import {
   useDevSignalAnalytics,
   useDevSignalAssessment,
   usePromoteDevSignalToCode,
   useRecordDevSignalDecision,
+  useRecordDevSignalIdentity,
   useRecordDevSignalInterview,
   useRunDevSignalAssessment,
 } from "@/hooks/use-devsignal";
 import type { DevSignalAssessmentDTO, DevSignalStageResultDTO } from "@/types/devsignal";
 import { OutcomeLinksPanel } from "./outcome-links-panel";
 import { CompliancePanel } from "./compliance-panel";
-import { Meter, scoreTone, TONE_STROKE } from "./devsignal-ui";
+import { LoadError, Meter, scoreTone, TONE_STROKE } from "./devsignal-ui";
 import {
   DocumentCover,
   HealthScoreRing,
@@ -58,12 +59,15 @@ const INTERVIEW_DIMENSIONS = [
   ["risk_handling", "Risk handling"],
 ] as const;
 
+type InterviewVerdict = "PASS" | "WARN" | "FAIL" | "NEEDS_SECOND_REVIEW";
+
 export function AssessmentDetail({ id }: { id: string }) {
   const { canManageDevSignal } = usePermissions();
-  const { data, isLoading } = useDevSignalAssessment(id);
+  const { data, isLoading, isError } = useDevSignalAssessment(id);
 
   if (!canManageDevSignal) return <p className="text-sm text-[var(--text-3)]">You don&apos;t have access to DevSignal.</p>;
   if (isLoading) return <p className="text-sm text-[var(--text-4)]">Loading…</p>;
+  if (isError && !data) return <LoadError what="this assessment" />;
   if (!data?.assessment) return <p className="text-sm text-rose-600">Assessment not found.</p>;
 
   const a = data.assessment;
@@ -75,7 +79,8 @@ export function AssessmentDetail({ id }: { id: string }) {
         <div className="space-y-6 lg:col-span-2">
           <StageTimeline stages={a.stageResults ?? []} />
           <ScoreBreakdown a={a} />
-          <InterviewScorecard id={id} />
+          <IdentityCheck id={id} canRecord={Boolean(a.consent)} saved={a.stageResults?.find((s) => s.stageId === "identity_verification")} />
+          <InterviewScorecard id={id} saved={a.stageResults?.find((s) => s.stageId === "leadership_interview")} />
         </div>
         <div className="space-y-6">
           <DecisionPanel id={id} a={a} />
@@ -100,7 +105,7 @@ function statColor(score: number): { color: string; bg: string } {
 // Pulse uses for its report, so the two read as one product. Score ring + serif
 // name + a mono fact grid + a tinted signal strip, above the detail drill-down.
 function ProfileHeader({ a }: { a: DevSignalAssessmentDTO }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const run = useRunDevSignalAssessment(a.id);
   const analytics = useDevSignalAnalytics();
   const model = analytics.data?.analytics.modelStatus;
@@ -137,7 +142,9 @@ function ProfileHeader({ a }: { a: DevSignalAssessmentDTO }) {
       }${
         (summary?.strengths?.length ?? 0) > 0 ? ` Strengths: ${summary!.strengths.join(", ")}.` : ""
       }`
-    : "Not scored yet — run the automated stages to compute the breakdown and best-match label. A person makes the final call; the score only informs it.";
+    : a.consent
+      ? "Not scored yet. Run the automated stages to compute the breakdown and best-match label. A person makes the final call; the score only informs it."
+      : "Waiting for them to open their link and agree to the processing notice. Nothing is assessed before that.";
 
   return (
     <div className="space-y-4">
@@ -154,8 +161,10 @@ function ProfileHeader({ a }: { a: DevSignalAssessmentDTO }) {
               variant="secondary"
               size="sm"
               onClick={() => {
-                navigator.clipboard?.writeText(inviteUrl);
-                showOk("Copied", "Invite link copied.");
+                void navigator.clipboard?.writeText(inviteUrl).then(
+                  () => toast.success("Invite link copied"),
+                  () => toast.error("Couldn't copy it", inviteUrl),
+                );
               }}
             >
               Copy invite link
@@ -164,13 +173,14 @@ function ProfileHeader({ a }: { a: DevSignalAssessmentDTO }) {
           <Button
             variant="primary"
             size="sm"
-            disabled={run.isPending}
+            disabled={run.isPending || !a.consent}
+            title={a.consent ? undefined : "They haven't agreed to the processing notice yet"}
             onClick={async () => {
               try {
                 await run.mutateAsync();
-                showOk("Assessment run", "Automated stages scored.");
+                toast.success("Assessment run", "Automated stages scored.");
               } catch (e) {
-                showErr("Run failed", e instanceof Error ? e.message : undefined);
+                toast.error("Run failed", e instanceof Error ? e.message : undefined);
               }
             }}
           >
@@ -198,7 +208,6 @@ function ProfileHeader({ a }: { a: DevSignalAssessmentDTO }) {
           dated={`Created ${new Date(a.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`}
         />
       </div>
-      {noticeEl}
     </div>
   );
 }
@@ -248,11 +257,63 @@ function StageTimeline({ stages }: { stages: DevSignalStageResultDTO[] }) {
                   {f.severity === "info" ? "ℹ" : "⚠"} {f.message}
                 </p>
               ))}
+              <StageEvidence s={s} />
             </li>
           ))}
         </ul>
       )}
     </WidgetCard>
+  );
+}
+
+const EVIDENCE_LABELS: Record<string, string> = {
+  code: "Their code",
+  response: "Their answer",
+  transcript: "What they said",
+  notes: "Interview notes",
+  starterName: "Starter",
+};
+
+/** What they handed in, and why each part scored as it did: the decision is made on this, not the bars. */
+function StageEvidence({ s }: { s: DevSignalStageResultDTO }) {
+  const raw = (s.rawSignals ?? {}) as Record<string, unknown>;
+  const written = Object.keys(EVIDENCE_LABELS).filter((k) => typeof raw[k] === "string" && (raw[k] as string).trim());
+  const reasons = s.subScores.filter((sub) => sub.rationale);
+  const noTranscript = s.stageId === "video_assessment" && !raw.transcript && raw.transcriptHash;
+  if (written.length === 0 && reasons.length === 0 && !noTranscript) return null;
+  return (
+    <details className="mt-2">
+      <summary className="cursor-pointer text-xs font-medium text-[var(--brand-700)]">
+        {written.length > 0 ? "What they submitted" : "Why it scored this"}
+      </summary>
+      <div className="mt-2 space-y-3">
+        {reasons.length > 0 ? (
+          <ul className="space-y-1 text-xs leading-5 text-[var(--text-3)]">
+            {reasons.map((sub) => (
+              <li key={sub.key}>
+                <span className="font-medium text-[var(--text-2)]">{sub.label}:</span> {sub.rationale}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {written.map((key) => (
+          <div key={key}>
+            <p className="text-xs font-medium text-[var(--text-2)]">{EVIDENCE_LABELS[key]}</p>
+            <pre
+              className={cn(
+                "mt-1 max-h-80 overflow-auto rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3 text-xs leading-5 text-[var(--text-2)]",
+                key === "code" ? "font-mono" : "whitespace-pre-wrap font-sans [overflow-wrap:anywhere]",
+              )}
+            >
+              {raw[key] as string}
+            </pre>
+          </div>
+        ))}
+        {noTranscript ? (
+          <p className="text-xs text-[var(--text-4)]">They asked us not to keep the words, so only the scores are here.</p>
+        ) : null}
+      </div>
+    </details>
   );
 }
 
@@ -269,6 +330,10 @@ function ScoreBreakdown({ a }: { a: DevSignalAssessmentDTO }) {
       </WidgetCard>
     );
   }
+  // What keeps it with a person: a stage that counts and has no answer yet.
+  const waiting = b.stages
+    .filter((s) => s.weight > 0 && (s.status === "PENDING" || s.status === "RUNNING" || s.status === "PENDING_HUMAN"))
+    .map((s) => s.stageId.replace(/_/g, " "));
   return (
     <WidgetCard number="02" name="Score breakdown">
       <p className="widget-data-label normal-case tracking-normal">
@@ -295,6 +360,7 @@ function ScoreBreakdown({ a }: { a: DevSignalAssessmentDTO }) {
             </div>
           ))}
       </div>
+      {waiting.length > 0 && <p className="mt-3 text-xs text-[var(--text-4)]">Still waiting for: {waiting.join(", ")}.</p>}
       <div className="mt-3 flex items-center justify-between border-t border-[var(--border-2)] pt-3">
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]">Final score</span>
         <span className="font-serif text-3xl leading-none text-[var(--text-1)]">{b.finalScore}</span>
@@ -303,14 +369,67 @@ function ScoreBreakdown({ a }: { a: DevSignalAssessmentDTO }) {
   );
 }
 
-function InterviewScorecard({ id }: { id: string }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+/** Nobody but a person can confirm this: no paid identity check is wired in. */
+function IdentityCheck({ id, saved, canRecord }: { id: string; saved?: DevSignalStageResultDTO; canRecord: boolean }) {
+  const toast = useToast();
+  const record = useRecordDevSignalIdentity(id);
+  const [how, setHow] = useState(saved?.overrideReason ?? "");
+  const answered = saved?.humanOverride ? saved.status : null;
+
+  const submit = async (confirmed: boolean) => {
+    try {
+      await record.mutateAsync({ confirmed, how: how.trim() });
+      toast.success(confirmed ? "Identity confirmed" : "Recorded as not confirmed");
+    } catch (e) {
+      toast.error("Could not record", e instanceof Error ? e.message : undefined);
+    }
+  };
+
+  return (
+    <WidgetCard number="03" name="Identity">
+      <p className="text-xs leading-relaxed text-[var(--text-4)]">
+        {answered && saved?.finishedAt
+          ? `${answered === "PASS" ? "Confirmed" : "Not confirmed"} on ${new Date(saved.finishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. Recording it again replaces this.`
+          : canRecord
+            ? "Check they're who they say they are, for example on a video call. The score waits for this."
+            : "You can record this once they've agreed to the processing notice."}
+      </p>
+      <label className="mt-3 block">
+        <span className="text-xs font-medium text-[var(--text-2)]">How did you check?</span>
+        <input
+          value={how}
+          onChange={(e) => setHow(e.target.value)}
+          maxLength={500}
+          disabled={!canRecord}
+          placeholder="Video call, matched their photo ID"
+          className="app-input mt-1 w-full"
+        />
+      </label>
+      <p className="mt-1 text-xs text-[var(--text-4)]">Don&apos;t put document numbers here.</p>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={() => void submit(false)} disabled={!canRecord || how.trim().length < 3 || record.isPending}>
+          Couldn&apos;t confirm
+        </Button>
+        <Button variant="primary" size="sm" onClick={() => void submit(true)} disabled={!canRecord || how.trim().length < 3 || record.isPending}>
+          {record.isPending ? "Saving…" : "Confirm identity"}
+        </Button>
+      </div>
+    </WidgetCard>
+  );
+}
+
+function InterviewScorecard({ id, saved }: { id: string; saved?: DevSignalStageResultDTO }) {
+  // Opens on the scorecard already saved: it used to start again at 70 across the board, so a
+  // small correction overwrote everything else the interviewer had put.
+  const recorded = Boolean(saved?.subScores.length);
+  const before = (saved?.rawSignals ?? {}) as { verdict?: InterviewVerdict; notes?: string | null };
+  const toast = useToast();
   const record = useRecordDevSignalInterview(id);
   const [scores, setScores] = useState<Record<string, number>>(() =>
-    Object.fromEntries(INTERVIEW_DIMENSIONS.map(([k]) => [k, 70])),
+    Object.fromEntries(INTERVIEW_DIMENSIONS.map(([k]) => [k, saved?.subScores.find((s) => s.key === k)?.score ?? 70])),
   );
-  const [verdict, setVerdict] = useState<"PASS" | "WARN" | "FAIL" | "NEEDS_SECOND_REVIEW">("PASS");
-  const [notes, setNotes] = useState("");
+  const [verdict, setVerdict] = useState<InterviewVerdict>(before.verdict ?? "PASS");
+  const [notes, setNotes] = useState(before.notes ?? "");
 
   const submit = async () => {
     try {
@@ -319,9 +438,9 @@ function InterviewScorecard({ id }: { id: string }) {
         verdict,
         notes: notes || undefined,
       });
-      showOk("Interview recorded");
+      toast.success("Interview recorded");
     } catch (e) {
-      showErr("Could not record", e instanceof Error ? e.message : undefined);
+      toast.error("Could not record", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -330,10 +449,12 @@ function InterviewScorecard({ id }: { id: string }) {
   );
 
   return (
-    <WidgetCard number="03" name="Leadership interview">
+    <WidgetCard number="04" name="Leadership interview">
       <div className="flex items-start justify-between gap-4">
         <p className="max-w-md text-xs text-[var(--text-4)]">
-          Human scorecard — supports the gate, doesn&apos;t replace your final audit.
+          {recorded && saved?.finishedAt
+            ? `Recorded ${new Date(saved.finishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. Saving again replaces it.`
+            : "Human scorecard: supports the decision, doesn't replace it."}
         </p>
         <div className="shrink-0 text-right">
           <p className="font-serif text-2xl leading-none text-[var(--text-1)]">{avg}</p>
@@ -370,6 +491,7 @@ function InterviewScorecard({ id }: { id: string }) {
         value={notes}
         onChange={(e) => setNotes(e.target.value)}
         placeholder="Evidence / notes…"
+        aria-label="Interview notes"
         rows={3}
         className="app-textarea mt-5 w-full"
       />
@@ -378,6 +500,7 @@ function InterviewScorecard({ id }: { id: string }) {
         <select
           value={verdict}
           onChange={(e) => setVerdict(e.target.value as typeof verdict)}
+          aria-label="Verdict"
           className="app-select w-44"
         >
           <option value="PASS">Pass</option>
@@ -386,10 +509,9 @@ function InterviewScorecard({ id }: { id: string }) {
           <option value="NEEDS_SECOND_REVIEW">Needs second review</option>
         </select>
         <Button variant="primary" className="ml-auto" onClick={submit} disabled={record.isPending}>
-          {record.isPending ? "Saving…" : "Record interview"}
+          {record.isPending ? "Saving…" : recorded ? "Save changes" : "Record interview"}
         </Button>
       </div>
-      {noticeEl}
     </WidgetCard>
   );
 }
@@ -443,7 +565,7 @@ const DECISION_OPTIONS = [
 ];
 
 function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const decision = useRecordDevSignalDecision(id);
   const promote = usePromoteDevSignalToCode(id);
   const [confirming, setConfirming] = useState(false);
@@ -453,20 +575,20 @@ function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
   const setDecision = async (d: "APPROVED_FOR_STAGING" | "REJECTED" | "NEEDS_MORE_INFO") => {
     try {
       await decision.mutateAsync({ decision: d });
-      showOk("Decision recorded");
+      toast.success("Decision recorded");
       setConfirmingReject(false);
     } catch (e) {
-      showErr("Failed", e instanceof Error ? e.message : undefined);
+      toast.error("Failed", e instanceof Error ? e.message : undefined);
     }
   };
 
   const doPromote = async () => {
     try {
       await promote.mutateAsync({ reason: reason || undefined });
-      showOk("Promoted to Code", `${a.candidateName} is now in the Code roster.`);
+      toast.success("Promoted to Staff", `${a.candidateName} is now with the developers.`);
       setConfirming(false);
     } catch (e) {
-      showErr("Promotion blocked", e instanceof Error ? e.message : undefined);
+      toast.error("Promotion blocked", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -483,11 +605,12 @@ function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]">Current</span>
         <DecisionChip decision={a.decision} />
       </div>
+      {a.decisionReason ? <p className="mt-2 text-sm leading-6 text-[var(--text-3)]">{a.decisionReason}</p> : null}
 
       {a.promotedToCode ? (
         <p className="mt-3 flex items-center gap-1.5 rounded-[6px] bg-[var(--surface-brand)] px-3 py-2 text-sm font-medium text-[var(--brand-700)]">
           <span className="h-1.5 w-1.5 rounded-full bg-[var(--brand-600)]" />
-          Promoted into Code{a.promotedToCodeAt ? ` on ${new Date(a.promotedToCodeAt).toLocaleDateString()}` : ""}.
+          Promoted to Staff{a.promotedToCodeAt ? ` on ${new Date(a.promotedToCodeAt).toLocaleDateString("en-GB")}` : ""}.
         </p>
       ) : (
         <>
@@ -517,7 +640,7 @@ function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
             <div className="mt-2 space-y-2 rounded-[6px] border border-rose-200 bg-rose-50 p-3">
               <p className="text-sm text-rose-800">
                 Reject <span className="font-medium">{a.candidateName}</span>? This ends their assessment — they won&apos;t
-                proceed to Code.
+                join Staff.
               </p>
               <div className="flex gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setConfirmingReject(false)}>
@@ -542,23 +665,24 @@ function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
             {gateBlockedReason ? (
               <div className="mt-2">
                 <div className="flex w-full items-center justify-center gap-1.5 rounded-[6px] border border-dashed border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2.5 text-sm font-medium text-[var(--text-4)]">
-                  <LockClosedIcon className="h-4 w-4" /> Promote to Code
+                  <LockClosedIcon className="h-4 w-4" /> Promote to Staff
                 </div>
                 <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-4)]">{gateBlockedReason}</p>
               </div>
             ) : !confirming ? (
               <Button variant="primary" className="mt-2 w-full" onClick={() => setConfirming(true)}>
-                Promote to Code <ArrowRightIcon className="ml-1 inline h-3.5 w-3.5" />
+                Promote to Staff <ArrowRightIcon className="ml-1 inline h-3.5 w-3.5" />
               </Button>
             ) : (
               <div className="mt-2 space-y-2 rounded-[6px] border border-[var(--brand-200)] bg-[var(--surface-brand-soft)] p-3">
                 <p className="text-sm text-[var(--text-2)]">
-                  This adds <span className="font-medium">{a.candidateName}</span> to the Code roster. Only you can do this.
+                  This adds <span className="font-medium">{a.candidateName}</span> to Staff as a developer. They can&apos;t sign in until you invite them.
                 </p>
                 <input
                   value={reason}
                   onChange={(e) => setReason(e.target.value)}
                   placeholder="Reason (optional)"
+                  aria-label="Reason"
                   className="app-input w-full"
                 />
                 <div className="flex gap-2">
@@ -574,7 +698,6 @@ function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
           </div>
         </>
       )}
-      {noticeEl}
     </WidgetCard>
   );
 }

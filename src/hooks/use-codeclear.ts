@@ -3,26 +3,21 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   addCodeClearCandidateNote,
-  applyCodeClearGitHubRun,
   bulkUpdateCodeClearCandidates,
   createCodeClearCandidate,
   createPlacement,
   deleteCodeClearCandidate,
-  finalizeCodeClearCandidateScore,
   getCodeClearCandidate,
   getCodeClearStats,
   listCodeClearCandidates,
-  listCodeClearGitHubRuns,
   listTechStacks,
-  runCodeClearGitHubAnalysis,
   runPlacementValidation,
-  setCandidateCurrentClient,
   setCandidateCurrentClients,
   updatePlacement,
   deletePlacement,
   updateCodeClearCandidate,
-  type CodeClearRunsResponse,
 } from "@/lib/api";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import type { CandidateListParams } from "@/types/codeclear";
 
 export function useCodeClearStats() {
@@ -67,24 +62,12 @@ export function useCodeClearCandidate(id: string | null) {
   });
 }
 
-export function useCodeClearGitHubRuns(id: string | null) {
-  return useQuery<CodeClearRunsResponse>({
-    queryKey: ["codeclear", "runs", id],
-    queryFn: () => listCodeClearGitHubRuns(id as string),
-    enabled: Boolean(id),
-    staleTime: 1000 * 5,
-  });
-}
-
 export function useCreateCodeClearCandidate() {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: createCodeClearCandidate,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-    },
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }
 
@@ -93,11 +76,7 @@ export function useBulkUpdateCodeClearCandidates() {
 
   return useMutation({
     mutationFn: bulkUpdateCodeClearCandidates,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate"] });
-    },
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }
 
@@ -109,8 +88,7 @@ export function useUpdateCodeClearCandidate(id: string | null) {
       updateCodeClearCandidate(id as string, input),
     onSuccess: (result) => {
       queryClient.setQueryData(["codeclear", "candidate", id], result);
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
+      void refreshStaff(queryClient);
     },
   });
 }
@@ -120,11 +98,7 @@ export function useDeleteCodeClearCandidate() {
 
   return useMutation({
     mutationFn: deleteCodeClearCandidate,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate"] });
-    },
+    onSuccess: (_result, id) => void refreshStaff(queryClient, id),
   });
 }
 
@@ -140,80 +114,13 @@ export function useAddCodeClearCandidateNote(id: string | null) {
   });
 }
 
-export function useFinalizeCodeClearCandidateScore(id: string | null) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (input: Parameters<typeof finalizeCodeClearCandidateScore>[1]) =>
-      finalizeCodeClearCandidateScore(id as string, input),
-    onSuccess: (result) => {
-      queryClient.setQueryData(["codeclear", "candidate", id], result);
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-    },
-  });
-}
-
-export function useRunCodeClearGitHubAnalysis(id: string | null) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: () => runCodeClearGitHubAnalysis(id as string),
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "runs", id] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-      if (result.candidate) {
-        queryClient.setQueryData(["codeclear", "candidate", id], {
-          candidate: result.candidate,
-        });
-      } else {
-        queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", id] });
-      }
-    },
-  });
-}
-
-export function useApplyCodeClearGitHubRun(id: string | null) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (runId: string) => applyCodeClearGitHubRun(id as string, runId),
-    onSuccess: (result) => {
-      queryClient.setQueryData(["codeclear", "candidate", id], {
-        candidate: result.candidate,
-      });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "runs", id] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-    },
-  });
-}
-
-/**
- * Invalidate everywhere placements affect: the candidate's own detail,
- * the candidates list (current-client chips), workspace schedule,
- * per-client schedule, and the Portal client detail page (which shows
- * a DEVELOPERS section pulled from placements).
- */
-function invalidatePlacementSurfaces(
-  queryClient: ReturnType<typeof useQueryClient>,
-  candidateId: string | null,
-) {
-  queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", candidateId] });
-  queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-  queryClient.invalidateQueries({ queryKey: ["codeclear", "schedule"] });
-  queryClient.invalidateQueries({ queryKey: ["client"] });
-  queryClient.invalidateQueries({ queryKey: ["clients"] });
-}
-
 export function useCreatePlacement(candidateId: string | null) {
   const queryClient = useQueryClient();
 
   return useMutation({
     mutationFn: (input: Parameters<typeof createPlacement>[1]) =>
       createPlacement(candidateId as string, input),
-    onSuccess: () => invalidatePlacementSurfaces(queryClient, candidateId),
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }
 
@@ -228,7 +135,7 @@ export function useUpdatePlacement(candidateId: string | null) {
       placementId: string;
       input: Parameters<typeof updatePlacement>[2];
     }) => updatePlacement(candidateId as string, placementId, input),
-    onSuccess: () => invalidatePlacementSurfaces(queryClient, candidateId),
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }
 
@@ -238,14 +145,12 @@ export function useDeletePlacement(candidateId: string | null) {
   return useMutation({
     mutationFn: (placementId: string) =>
       deletePlacement(candidateId as string, placementId),
-    onSuccess: () => invalidatePlacementSurfaces(queryClient, candidateId),
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }
 
 /**
- * Trigger the per-engagement scoped GitHub validation scan. Same
- * invalidation surface as other placement mutations so the new run +
- * checks light up on the profile/portal pages immediately.
+ * Trigger the per-engagement scoped GitHub validation scan.
  */
 export function useRunPlacementValidation(candidateId: string | null) {
   const queryClient = useQueryClient();
@@ -253,7 +158,7 @@ export function useRunPlacementValidation(candidateId: string | null) {
   return useMutation({
     mutationFn: (placementId: string) =>
       runPlacementValidation(candidateId as string, placementId),
-    onSuccess: () => invalidatePlacementSurfaces(queryClient, candidateId),
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }
 
@@ -265,21 +170,6 @@ export function useTechStacks() {
   });
 }
 
-// Single-client setter kept around for backwards-compatible callers; new UI
-// uses the multi-client setter below.
-export function useSetCandidateCurrentClient(candidateId: string) {
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: (clientId: string | null) => setCandidateCurrentClient(candidateId, clientId),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", candidateId] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-    },
-  });
-}
-
 // Multi-client setter — set the full list of clients the dev is engaged
 // with right now. Empty array = unassigned.
 export function useSetCandidateCurrentClients(candidateId: string) {
@@ -288,10 +178,6 @@ export function useSetCandidateCurrentClients(candidateId: string) {
   return useMutation({
     mutationFn: (clientIds: string[]) =>
       setCandidateCurrentClients(candidateId, clientIds),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", candidateId] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
-    },
+    onSuccess: () => void refreshStaff(queryClient),
   });
 }

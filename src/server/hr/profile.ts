@@ -42,6 +42,7 @@ import { canRestore } from "@/server/auth/member-status";
 import { canManageRole, isAtLeast } from "@/types/auth";
 import { canEditPublicPage, deleteBlockReason, type StaffLifecycle } from "@/lib/hr";
 import { mergePlan, mergedFields } from "@/lib/staff-merge";
+import { isCurrentPlacement } from "@/lib/staff";
 
 const day = (d: Date | null | undefined) => (d ? d.toISOString().slice(0, 10) : null);
 const toDate = (v: string | null) => (v ? new Date(`${v}T00:00:00Z`) : null);
@@ -73,11 +74,11 @@ const PROFILE_SELECT = {
   noticePeriodWeeks: true,
   daysPerWeek: true,
   archivedAt: true,
-  member: { select: { role: true, archivedAt: true, user: { select: { id: true, name: true, email: true, avatarUrl: true } } } },
+  member: { select: { role: true, customRole: true, archivedAt: true, user: { select: { id: true, name: true, email: true, avatarUrl: true } } } },
   _count: { select: { placements: true, githubAnalysisRuns: true, devSignalAssessments: true } },
+  // Filtered when read ("ends later" needs the time of the read), the same rule as People.
   placements: {
-    where: { endDate: null },
-    select: { clientName: true, client: { select: { name: true, slug: true } } },
+    select: { endDate: true, clientName: true, client: { select: { name: true, slug: true } } },
   },
 } as const satisfies Prisma.CandidateSelect;
 
@@ -193,6 +194,7 @@ export async function getStaffProfile(user: EffectiveUser, recordId: string): Pr
     email: u?.email ?? record.email,
     avatarUrl: u?.avatarUrl ?? record.avatarUrl,
     role: record.member?.role ?? null,
+    customRole: record.member?.customRole ?? null,
     jobTitle: record.jobTitle,
     department: record.department,
     employmentType: record.employmentType,
@@ -200,7 +202,7 @@ export async function getStaffProfile(user: EffectiveUser, recordId: string): Pr
     managerRecordId: record.managerId,
     managerName: manager ? manager.member?.user.name?.trim() || manager.name : null,
     currentClients: mergeStaffClients(
-      record.placements.map((p) => (p.client ? { name: p.client.name, slug: p.client.slug } : { name: p.clientName, slug: null })),
+      record.placements.filter((p) => isCurrentPlacement(p.endDate)).map((p) => (p.client ? { name: p.client.name, slug: p.client.slug } : { name: p.clientName, slug: null })),
       (record.member && ledBy?.get(record.member.user.id)) || [],
     ),
     isDeveloper: isDeveloperRecord(record),
@@ -335,7 +337,9 @@ export async function updateEmployment(user: EffectiveUser, recordId: string, in
   const v = normaliseEmployment(input);
   if (!v.ok) throw new StaffInputError(v.error);
   const u = v.value;
-  if (u.supplierId) {
+  // Only a new choice is checked: the form sends every field back, and someone whose supplier has
+  // since been archived could otherwise not have anything on this card changed.
+  if (u.supplierId && u.supplierId !== record.supplierId) {
     const supplier = await prisma.supplier.findFirst({
       where: { id: u.supplierId, workspaceId: user.workspaceId, archivedAt: null },
       select: { id: true },

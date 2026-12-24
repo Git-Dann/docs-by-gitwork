@@ -30,10 +30,28 @@ describe("candidate edit form rates", () => {
     expect(form.currency).toBe("GBP");
   });
 
+  const before = candidateToForm(candidate);
+  const patch = (change: Partial<typeof before>, includeRates = true) =>
+    formToCandidatePatch({ ...before, ...change }, before, { includeRates });
+
   it("omits rate fields when they aren't visible", () => {
-    const patch = formToCandidatePatch(candidateToForm(candidate), { includeRates: false });
-    expect(patch).not.toHaveProperty("hourlyRate");
-    expect(patch).not.toHaveProperty("currency");
-    expect(formToCandidatePatch(candidateToForm(candidate))).toMatchObject({ hourlyRate: 5000, currency: "GBP" });
+    expect(patch({ hourlyRate: "6000" }, false)).not.toHaveProperty("hourlyRate");
+    expect(patch({ hourlyRate: "6000" }, false)).not.toHaveProperty("currency");
+  });
+
+  it("omits an untouched rate, so saving a new location can't rewrite or blank it", () => {
+    expect(patch({ location: "Leeds" })).not.toHaveProperty("hourlyRate");
+    // Someone on Off Bench has their rate hidden: the box is empty, and says nothing.
+    const hidden = candidateToForm({ ...candidate, monthlyRate: null, monthlyRateCurrency: null, hourlyRate: null });
+    expect(formToCandidatePatch({ ...hidden, currency: "GBP" }, hidden)).not.toHaveProperty("rateCardPersonId");
+  });
+
+  it("sends a changed rate, or a changed currency on the same figure", () => {
+    expect(patch({ hourlyRate: "6000" })).toMatchObject({ hourlyRate: 6000, currency: "GBP" });
+    expect(patch({ currency: "USD" })).toMatchObject({ hourlyRate: 5000, currency: "USD" });
+  });
+
+  it("emptying the box clears the rate and lets go of the rate card entry it came from", () => {
+    expect(patch({ hourlyRate: "" })).toMatchObject({ hourlyRate: null, rateCardPersonId: null });
   });
 });

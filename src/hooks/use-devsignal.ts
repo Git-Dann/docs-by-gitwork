@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import {
   createDevSignalAssessment,
   createDevSignalChallenge,
@@ -23,6 +24,8 @@ import {
   runDevSignalAssessment,
   updateDevSignalChallenge,
   updateDevSignalDataRequest,
+  eraseDevSignalData,
+  recordDevSignalIdentity,
   type DevSignalChallengeInput,
 } from "@/lib/api";
 
@@ -115,7 +118,10 @@ export function useCreateDevSignalAssessment() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: createDevSignalAssessment,
-    onSuccess: () => qc.invalidateQueries({ queryKey: [KEY, "assessments"] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [KEY, "assessments"] });
+      qc.invalidateQueries({ queryKey: [KEY, "analytics"] });
+    },
   });
 }
 
@@ -133,15 +139,7 @@ function useAssessmentMutation<TArgs, TResult>(fn: (args: TArgs) => Promise<TRes
 }
 
 export function useRunDevSignalAssessment(id: string | null) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => runDevSignalAssessment(id as string),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: [KEY, "assessment", id] });
-      qc.invalidateQueries({ queryKey: [KEY, "assessments"] });
-      qc.invalidateQueries({ queryKey: [KEY, "analytics"] });
-    },
-  });
+  return useAssessmentMutation((_: void) => runDevSignalAssessment(id as string), id);
 }
 
 export function useRecordDevSignalDecision(id: string | null) {
@@ -158,11 +156,32 @@ export function useRecordDevSignalInterview(id: string | null) {
   );
 }
 
-export function usePromoteDevSignalToCode(id: string | null) {
+export function useRecordDevSignalIdentity(id: string | null) {
   return useAssessmentMutation(
-    (input: { reason?: string } = {}) => promoteDevSignalToCode(id as string, input),
+    (input: Parameters<typeof recordDevSignalIdentity>[1]) => recordDevSignalIdentity(id as string, input),
     id,
   );
+}
+
+/** The assessment goes with it, so the caller leaves the page; only the lists are read again. */
+export function useEraseDevSignalData() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: eraseDevSignalData,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [KEY, "assessments"] });
+      qc.invalidateQueries({ queryKey: [KEY, "analytics"] });
+    },
+  });
+}
+
+export function usePromoteDevSignalToCode(id: string | null) {
+  const qc = useQueryClient();
+  return useAssessmentMutation(async (input: { reason?: string } = {}) => {
+    const result = await promoteDevSignalToCode(id as string, input);
+    void refreshStaff(qc); // They're on the roster now, so the lists of developers have changed.
+    return result;
+  }, id);
 }
 
 export function useCreateDevSignalOutcomeLink(id: string | null) {

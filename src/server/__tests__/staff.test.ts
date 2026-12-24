@@ -6,7 +6,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 import { planStaffLinks } from "@/server/staff";
 import { buildCandidateWhere } from "@/server/codeclear-candidate-where";
-import { filterStaff, normaliseStaffDetails, sortStaff, sortStaffBy, type StaffPerson } from "@/lib/staff";
+import { currentPlacementWhere, filterStaff, isCurrentPlacement, normaliseStaffDetails, sortStaff, sortStaffBy, type StaffPerson } from "@/lib/staff";
 
 const root = join(__dirname, "../../..");
 
@@ -118,6 +118,26 @@ describe("roster filters", () => {
 
   it("sorts by name, ignoring case", () => {
     expect(sortStaff([people[2], people[1], people[0]]).map((p) => p.name)).toEqual(["Ali", "bea", "Cara"]);
+  });
+});
+
+describe("whether a placement is still on", () => {
+  const at = (iso: string) => new Date(iso);
+  it("counts the whole of a day picked as the last one", () => {
+    expect(isCurrentPlacement(at("2026-12-24T00:00:00Z"), at("2026-12-24T17:00:00Z"))).toBe(true);
+    expect(isCurrentPlacement(at("2026-12-24T00:00:00Z"), at("2026-12-25T00:00:00Z"))).toBe(false);
+  });
+  it("ends at once when someone is taken off a client", () => {
+    expect(isCurrentPlacement(at("2026-12-24T16:59:59Z"), at("2026-12-24T17:00:00Z"))).toBe(false);
+  });
+  it("counts no end date, and one in the future", () => {
+    expect(isCurrentPlacement(null)).toBe(true);
+    expect(isCurrentPlacement("2099-01-01")).toBe(true);
+  });
+  it("asks the database for the same thing", () => {
+    expect(currentPlacementWhere(at("2026-12-24T17:00:00Z"))).toEqual({
+      OR: [{ endDate: null }, { endDate: { gt: at("2026-12-24T17:00:00Z") } }, { endDate: at("2026-12-24T00:00:00Z") }],
+    });
   });
 });
 

@@ -56,6 +56,13 @@ export const BODIES: Record<string, Make> = {
   "POST /api/tasks/[id]/attachments": () => png(),
   "DELETE /api/tasks/[id]": () => json({}),
 
+  // ── DevSignal: another business's candidate can't be scored, decided on, promoted or erased ──
+  "POST /api/devsignal/assessments/[assessmentId]/identity": () => json({ confirmed: true, how: "Video call" }),
+  "POST /api/devsignal/assessments/[assessmentId]/interview": () => json({ dimensions: [{ key: "ownership", label: "Ownership", score: 90 }], verdict: "PASS" }),
+  "POST /api/devsignal/assessments/[assessmentId]/decision": () => json({ decision: "REJECTED", reason: TITLE }),
+  "POST /api/devsignal/assessments/[assessmentId]/promote-to-code": () => json({ reason: TITLE }),
+  "PATCH /api/devsignal/data-requests/[id]": () => json({ status: "RESOLVED" }),
+
   // ── Clients, CRM, the client page ─────────────────────────────────────────
   "PATCH /api/clients/[slug]": () => json({ name: TITLE }),
   // Integrations (§445)

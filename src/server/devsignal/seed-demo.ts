@@ -119,8 +119,6 @@ const SPECS: Spec[] = [
   },
 ];
 
-export const DEMO_HANDLES = SPECS.map((s) => s.handle);
-
 /**
  * Who the showcase candidates are, as the leftovers cleanup matches them (§367): the handle and
  * the name and the address together, all exact. Every handle starts `demo-` since §367; before, they were plain
@@ -254,7 +252,8 @@ export async function seedDevSignalDemo(workspaceId: string): Promise<{ created:
 /** Remove everything the demo seeder created (by its deterministic handles). */
 export async function clearDevSignalDemo(workspaceId: string): Promise<{ removed: number }> {
   const candidates = await prisma.candidate.findMany({
-    where: { workspaceId, githubHandle: { in: DEMO_HANDLES }, origin: "EXTERNAL" },
+    // By handle and address together, not origin: promoting one in the app makes it INTERNAL.
+    where: { workspaceId, OR: DEVSIGNAL_DEMO_CANDIDATES.map(({ githubHandle, email }) => ({ githubHandle, email })) },
     select: { id: true },
   });
   const ids = candidates.map((c) => c.id);

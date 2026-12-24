@@ -9,7 +9,6 @@ import type { Prisma } from "@prisma/client";
 
 export const DEV_SIGNAL_AUDIT_EVENTS = {
   ASSESSMENT_CREATED: "assessment_created",
-  STAGE_STARTED: "stage_started",
   STAGE_COMPLETED: "stage_completed",
   STAGE_FAILED: "stage_failed",
   CONFIG_SNAPSHOTTED: "config_snapshotted",
@@ -18,6 +17,7 @@ export const DEV_SIGNAL_AUDIT_EVENTS = {
   PROMOTION_ATTEMPTED: "promotion_attempted",
   PROMOTION_COMPLETED: "promotion_completed",
   OUTCOME_LINKED: "outcome_linked",
+  DATA_ERASED: "data_erased",
 } as const;
 
 export type DevSignalAuditEventType =

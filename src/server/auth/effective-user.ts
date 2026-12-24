@@ -568,6 +568,10 @@ export function canManageCode(user: EffectiveUser): boolean {
 export function canManageDevSignal(user: EffectiveUser): boolean {
   return can(user, "devsignal");
 }
+/** Delete everything held on a candidate who asked for that. Admins only: it can't be undone. */
+export function canEraseCandidateData(user: EffectiveUser): boolean {
+  return canManageDevSignal(user) && isAtLeast(user.role, "ADMIN");
+}
 /** Edit scoring weights + view calibration. Super Admin ONLY — changing how
  *  every candidate is scored is a platform-owner action, not delegable. */
 export function canCalibrateDevSignal(user: EffectiveUser): boolean {

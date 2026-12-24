@@ -4,15 +4,14 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { useCodeClearCandidate } from "@/hooks/use-codeclear";
-import { useNotice } from "./notice";
+import { useToast } from "@/components/ui/toast";
 import { useCreateDevSignalOutcomeLink } from "@/hooks/use-devsignal";
 import { cn } from "@/lib/format";
 import type { DevSignalOutcomeLinkDTO } from "@/types/devsignal";
 
 /**
- * Links an assessment to a real delivery Placement — the moat / future training
- * label. Most vetting tools never see the outcome; Foundry does. We capture the
- * linkage now; recalibration is deliberately NOT built yet.
+ * Links an assessment to a real delivery Placement and how it went. Most vetting tools never see
+ * the outcome; Foundry does, and the Model tab correlates scores against it.
  */
 export function OutcomeLinksPanel({
   assessmentId,
@@ -23,7 +22,7 @@ export function OutcomeLinksPanel({
   candidateId: string;
   links: DevSignalOutcomeLinkDTO[];
 }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const candidate = useCodeClearCandidate(candidateId);
   const create = useCreateDevSignalOutcomeLink(assessmentId);
   const [placementId, setPlacementId] = useState("");
@@ -33,6 +32,8 @@ export function OutcomeLinksPanel({
   const [tenureDays, setTenureDays] = useState("");
 
   const placements = candidate.data?.candidate.placements ?? [];
+
+  const nothingFilled = !placementId && !notes.trim() && !rating && !status && !tenureDays;
 
   const submit = async () => {
     try {
@@ -46,14 +47,14 @@ export function OutcomeLinksPanel({
         churned: status === "churned" ? true : undefined,
         tenureDays: tenureDays ? Number(tenureDays) : undefined,
       });
-      showOk("Outcome linked", "Captured — feeds score calibration.");
+      toast.success("Outcome saved");
       setNotes("");
       setPlacementId("");
       setRating("");
       setStatus("");
       setTenureDays("");
     } catch (e) {
-      showErr("Could not link", e instanceof Error ? e.message : undefined);
+      toast.error("Could not link", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -75,8 +76,7 @@ export function OutcomeLinksPanel({
   return (
     <WidgetCard number="07" name="Delivery outcomes">
       <p className="text-xs text-[var(--text-4)]">
-        Link this assessment to real project delivery. This is the data loop that lets the score be
-        validated later — recalibration itself is not built yet.
+        How it went once they were on real work. The Model tab checks the scores against these.
       </p>
 
       {links.length > 0 && (
@@ -99,7 +99,7 @@ export function OutcomeLinksPanel({
               {l.notes && <p className="mt-1 text-xs text-[var(--text-3)]">{l.notes}</p>}
               <p className="mt-1 font-mono text-[10px] uppercase tracking-wider text-[var(--text-4)]">
                 {l.source ?? "manual"}
-                {l.linkedAt ? ` · ${new Date(l.linkedAt).toLocaleDateString()}` : ""}
+                {l.linkedAt ? ` · ${new Date(l.linkedAt).toLocaleDateString("en-GB")}` : ""}
               </p>
             </li>
           ))}
@@ -111,6 +111,7 @@ export function OutcomeLinksPanel({
           value={placementId}
           onChange={(e) => setPlacementId(e.target.value)}
           className="app-select w-full"
+          aria-label="Placement"
         >
           <option value="">General (no specific placement)</option>
           {placements.map((p) => (
@@ -129,6 +130,8 @@ export function OutcomeLinksPanel({
                   key={n}
                   type="button"
                   onClick={() => setRating(active ? "" : String(n))}
+                  aria-label={`${n} out of 5`}
+                  aria-pressed={active}
                   className={cn(
                     "flex h-9 flex-1 items-center justify-center rounded-[6px] border text-sm font-medium tabular-nums transition",
                     active
@@ -174,6 +177,7 @@ export function OutcomeLinksPanel({
             <span className="widget-data-label mb-1.5 block">Tenure (days)</span>
             <input
               type="number"
+              min={0}
               value={tenureDays}
               onChange={(e) => setTenureDays(e.target.value)}
               placeholder="—"
@@ -186,18 +190,17 @@ export function OutcomeLinksPanel({
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
           rows={2}
+          aria-label="Delivery notes"
           placeholder="Delivery notes (e.g. shipped on time, strong client feedback)…"
           className="app-textarea w-full"
         />
         <p className="text-[11px] leading-relaxed text-[var(--text-4)]">
-          A recorded rating/status is the criterion the score is validated against — it feeds the
-          calibration model.
+          A rating counts for most, then the status, then tenure.
         </p>
-        <Button variant="primary" className="w-full" onClick={submit} disabled={create.isPending}>
+        <Button variant="primary" className="w-full" onClick={submit} disabled={create.isPending || nothingFilled}>
           {create.isPending ? "Linking…" : "Link delivery outcome"}
         </Button>
       </div>
-      {noticeEl}
     </WidgetCard>
   );
 }

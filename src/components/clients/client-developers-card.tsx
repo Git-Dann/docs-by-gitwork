@@ -31,13 +31,11 @@ export function ClientDevelopersCard({
   number,
   clientId,
   clientName,
-  clientSlug,
   placements,
 }: {
   number: string;
   clientId: string;
   clientName: string;
-  clientSlug: string;
   placements: ClientPlacementRecord[];
 }) {
   const { canManageCode } = usePermissions();
@@ -212,7 +210,7 @@ export function ClientDevelopersCard({
         ) : null}
       </div>
       {assigning ? (
-        <AssignDevelopersDialog open onClose={() => setAssigning(false)} clientId={clientId} clientName={clientName} clientSlug={clientSlug} />
+        <AssignDevelopersDialog open onClose={() => setAssigning(false)} clientId={clientId} clientName={clientName} />
       ) : null}
     </section>
   );

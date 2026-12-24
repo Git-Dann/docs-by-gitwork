@@ -196,8 +196,10 @@ export interface PublicStarterFixtureDTO {
 export interface PublicVetSession {
   token: string;
   status: DevSignalAssessmentStatus;
-  /** True once the candidate has completed + submitted the flow. */
+  /** Every step is in, or a person has decided. */
   submitted: boolean;
+  /** Gitwork already holds their details, so the link neither shows nor changes them. */
+  detailsLocked: boolean;
   candidate: PublicVetCandidate;
   /** True once the candidate has accepted the processing notice (required first). */
   consentGiven: boolean;
@@ -209,6 +211,8 @@ export interface PublicVetSession {
   starterFixture: PublicStarterFixtureDTO | null;
   starterFluencySubmitted: boolean;
   videoQuestion: string;
+  /** False when nothing can transcribe a recording: the page then only offers typing. */
+  canRecord: boolean;
   videoSubmitted: boolean;
   identitySubmitted: boolean;
   expired: boolean;
@@ -218,6 +222,8 @@ export interface DevSignalAnalyticsDTO {
   total: number;
   byStatus: Record<string, number>;
   byDecision: Record<string, number>;
+  /** Scored and waiting on a person's decision. */
+  awaitingDecision: number;
   promotedToCode: number;
   averageFinalScore: number | null;
   outcomeLinks: number;

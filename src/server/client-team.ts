@@ -9,6 +9,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 
 export interface TeamMember {
@@ -23,7 +24,7 @@ export async function clientTeam(workspaceId: string, clientId: string): Promise
       select: { userId: true, user: { select: { name: true, email: true } } },
     }),
     prisma.placement.findMany({
-      where: { clientId, endDate: null, candidate: { workspaceId } },
+      where: { clientId, ...currentPlacementWhere(), candidate: { workspaceId } },
       select: { candidate: { select: { name: true, email: true } } },
     }),
   ]);

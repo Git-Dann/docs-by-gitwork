@@ -10,6 +10,7 @@
 
 // One CSV rule for every export: quoted on " , \n \r, and formula-looking text neutralised (§430).
 import { csvCell } from "@/lib/payments-rules";
+import { isISODate } from "@/lib/calendar-date";
 
 export const EMPLOYMENT_TYPES = ["EMPLOYEE", "DIRECTOR", "CONTRACTOR", "FREELANCER"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
@@ -36,6 +37,26 @@ export function isGitworkStaff(p: { employmentType: string | null | undefined; i
 
 export function isEmploymentType(value: unknown): value is EmploymentType {
   return typeof value === "string" && (EMPLOYMENT_TYPES as readonly string[]).includes(value);
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Whether a placement is still on: no end date, or one that hasn't passed. An end date picked in
+ * the form is stored as that day's midnight and is their last day, so it counts until the day is
+ * over; taking someone off a client ends it at that moment, so it counts until then. One rule for
+ * People, the profile, the Developer card and the client pickers.
+ */
+export function isCurrentPlacement(endDate: Date | string | null | undefined, now: Date = new Date()): boolean {
+  if (!endDate) return true;
+  const end = new Date(endDate).getTime();
+  return (end % DAY_MS === 0 ? end + DAY_MS : end) > now.getTime();
+}
+
+/** `isCurrentPlacement` as a query, for reading or ending only what's still on. */
+export function currentPlacementWhere(now: Date = new Date()) {
+  const today = new Date(Math.floor(now.getTime() / DAY_MS) * DAY_MS);
+  return { OR: [{ endDate: null }, { endDate: { gt: now } }, { endDate: today }] };
 }
 
 export interface StaffClient {
@@ -132,7 +153,7 @@ export function filterStaff(people: StaffPerson[], filter: StaffFilter): StaffPe
     if (filter.client === NO_CLIENT && p.currentClients.length > 0) return false;
     if (filter.client && filter.client !== NO_CLIENT && !p.currentClients.some((c) => c.name === filter.client)) return false;
     if (q) {
-      const hay = [p.name, p.email, p.jobTitle, p.department, p.primaryStack, ...p.currentClients.map((c) => c.name)]
+      const hay = [p.name, p.preferredName, p.email, p.jobTitle, p.department, p.primaryStack, ...p.currentClients.map((c) => c.name)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -187,8 +208,8 @@ export function normaliseStaffDetails(input: StaffDetailsUpdate): { ok: true; va
   }
   if (input.startDate !== undefined) {
     if (input.startDate === null || input.startDate === "") out.startDate = null;
-    else if (!/^\d{4}-\d{2}-\d{2}$/.test(input.startDate) || Number.isNaN(Date.parse(`${input.startDate}T00:00:00Z`))) {
-      return { ok: false, error: "Start date must be a date (YYYY-MM-DD)" };
+    else if (!isISODate(input.startDate)) {
+      return { ok: false, error: "Start date must be a real date (YYYY-MM-DD)" };
     } else out.startDate = input.startDate;
   }
   if (input.managerRecordId !== undefined) out.managerRecordId = input.managerRecordId || null;

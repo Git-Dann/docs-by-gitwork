@@ -4,6 +4,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import type { HrDocumentSettings, StaffDocumentsView } from "@/lib/hr-documents";
 import type {
   ComingUpItem,
@@ -68,12 +69,7 @@ export function useUpdateEmployment(recordId: string) {
   return useMutation({
     mutationFn: (update: EmploymentUpdate) =>
       apiFetch<{ ok: true }>(`/api/staff/${encodeURIComponent(recordId)}/employment`, { method: "PATCH", ...json(update) }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: profileKey(recordId) });
-      void qc.invalidateQueries({ queryKey: ["staff", "access-log", recordId] });
-      void qc.invalidateQueries({ queryKey: ["staff", "hr-overview"] });
-      void qc.invalidateQueries({ queryKey: ["staff", "suppliers"] });
-    },
+    onSuccess: () => void refreshStaff(qc),
   });
 }
 
@@ -100,7 +96,8 @@ export function useSaveSupplier() {
       id
         ? apiFetch<{ ok: true }>(`/api/staff/suppliers/${encodeURIComponent(id)}`, { method: "PATCH", ...json(input) })
         : apiFetch<{ id: string }>("/api/staff/suppliers", { method: "POST", ...json(input) }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["staff", "suppliers"] }),
+    // Their people's profiles name the supplier, and HR's reminders carry its renewal.
+    onSuccess: () => void refreshStaff(qc),
   });
 }
 
@@ -115,10 +112,7 @@ export function useSetArchived() {
       memberId
         ? apiFetch(`/api/team/members/${encodeURIComponent(memberId)}/${archived ? "archive" : "restore"}`, { method: "POST" })
         : apiFetch(`/api/staff/${encodeURIComponent(recordId)}/archive`, { method: "POST", ...json({ archived }) }),
-    onSuccess: (_d, { recordId }) => {
-      void qc.invalidateQueries({ queryKey: ["staff", "roster"] });
-      void qc.invalidateQueries({ queryKey: ["staff", "profile", recordId] });
-    },
+    onSuccess: () => void refreshStaff(qc),
   });
 }
 
@@ -127,7 +121,7 @@ export function useDeleteStaffRecord() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (recordId: string) => apiFetch<{ ok: true }>(`/api/staff/${encodeURIComponent(recordId)}`, { method: "DELETE" }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: ["staff", "roster"] }),
+    onSuccess: (_d, recordId) => void refreshStaff(qc, recordId),
   });
 }
 
@@ -140,10 +134,7 @@ export function useMergeStaffRecords() {
         method: "POST",
         ...json({ otherRecordId }),
       }),
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["staff"] });
-      void qc.invalidateQueries({ queryKey: ["codeclear"] });
-    },
+    onSuccess: ({ keptId }, { recordId, otherRecordId }) => void refreshStaff(qc, keptId === recordId ? otherRecordId : recordId),
   });
 }
 
@@ -158,7 +149,7 @@ export function useStaffActivity(recordId: string) {
 export function useHrOverview(enabled: boolean) {
   return useQuery({
     queryKey: ["staff", "hr-overview"],
-    queryFn: () => apiFetch<{ comingUp: ComingUpItem[]; missing: MissingDetail[] }>("/api/staff/hr-overview"),
+    queryFn: () => apiFetch<{ comingUp: ComingUpItem[]; missing: MissingDetail[]; toCheck: number }>("/api/staff/hr-overview"),
     enabled,
   });
 }

@@ -49,7 +49,6 @@ import type {
   CodeClearStatsResponse,
   CodeClearNoteRecord,
   GitHubAnalysisRunRecord,
-  IdentityConfidence,
   PipelineStatus,
   CodeClearTier,
 } from "@/types/codeclear";
@@ -121,10 +120,6 @@ export interface ProposalListResponse {
 
 export interface ClientListResponse {
   clients: ClientListItem[];
-}
-
-export interface CodeClearRunsResponse {
-  runs: GitHubAnalysisRunRecord[];
 }
 
 export async function getFoundryAutomation(): Promise<FoundryAutomationResponse> {
@@ -1085,57 +1080,6 @@ export async function addCodeClearCandidateNote(
   });
 }
 
-export async function finalizeCodeClearCandidateScore(
-  id: string,
-  input: Partial<{
-    technicalDepth: number;
-    codeQuality: number;
-    aiFluency: number;
-    deliveryReadiness: number;
-    identityConfidence: IdentityConfidence;
-    taskScore: number | null;
-    taskTimeSeconds: number | null;
-    taskAiReview: string | null;
-  }>,
-): Promise<{ candidate: CodeClearCandidateDetail }> {
-  return apiFetch<{ candidate: CodeClearCandidateDetail }>(`/api/codeclear/candidates/${id}/score`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
-
-export async function listCodeClearGitHubRuns(id: string): Promise<CodeClearRunsResponse> {
-  return apiFetch<CodeClearRunsResponse>(`/api/codeclear/candidates/${id}/github-analysis/runs`);
-}
-
-export async function runCodeClearGitHubAnalysis(
-  id: string,
-): Promise<{ run: GitHubAnalysisRunRecord; candidate: CodeClearCandidateDetail | null }> {
-  return apiFetch<{ run: GitHubAnalysisRunRecord; candidate: CodeClearCandidateDetail | null }>(
-    `/api/codeclear/candidates/${id}/github-analysis/runs`,
-    {
-      method: "POST",
-    },
-  );
-}
-
-export async function applyCodeClearGitHubRun(
-  id: string,
-  runId: string,
-): Promise<{ candidate: CodeClearCandidateDetail; run: GitHubAnalysisRunRecord }> {
-  return apiFetch<{ candidate: CodeClearCandidateDetail; run: GitHubAnalysisRunRecord }>(
-    `/api/codeclear/candidates/${id}/github-analysis/runs/${runId}/apply`,
-    {
-      method: "POST",
-    },
-  );
-}
-
-export function getCodeClearScorecardUrl(id: string) {
-  return `/api/codeclear/candidates/${id}/scorecard`;
-}
-
 export interface PlacementResponse {
   id: string;
   candidateId: string;
@@ -1236,78 +1180,6 @@ export async function runPlacementValidation(
     `/api/codeclear/candidates/${candidateId}/placements/${placementId}/run-validation`,
     { method: "POST" },
   );
-}
-
-export interface ScheduleBlockResponse {
-  id: string;
-  candidate: {
-    id: string;
-    name: string;
-    githubHandle: string;
-    primaryStack: string;
-    avatarUrl: string | null;
-    tier: CodeClearTier;
-    effectiveTier: CodeClearTier;
-  };
-  client: { id: string | null; name: string; slug: string | null };
-  projectName: string;
-  startDate: string;
-  endDate: string | null;
-  allocationPercent: number;
-  notes: string | null;
-}
-
-export interface ScheduleRangeResponse {
-  from: string;
-  to: string;
-  count: number;
-  blocks: ScheduleBlockResponse[];
-}
-
-function withRangeQuery(input?: { from?: string | Date; to?: string | Date }): string {
-  if (!input?.from && !input?.to) return "";
-  const params = new URLSearchParams();
-  if (input.from) {
-    params.set(
-      "from",
-      input.from instanceof Date ? input.from.toISOString() : input.from,
-    );
-  }
-  if (input.to) {
-    params.set("to", input.to instanceof Date ? input.to.toISOString() : input.to);
-  }
-  return `?${params.toString()}`;
-}
-
-export async function getWorkspaceSchedule(input?: {
-  from?: string | Date;
-  to?: string | Date;
-}): Promise<ScheduleRangeResponse> {
-  return apiFetch<ScheduleRangeResponse>(
-    `/api/codeclear/schedule${withRangeQuery(input)}`,
-  );
-}
-
-export async function getClientSchedule(
-  slug: string,
-  input?: { from?: string | Date; to?: string | Date },
-): Promise<
-  ScheduleRangeResponse & {
-    client: { id: string; name: string; slug: string };
-  }
-> {
-  return apiFetch(`/api/clients/${slug}/schedule${withRangeQuery(input)}`);
-}
-
-export async function setCandidateCurrentClient(
-  candidateId: string,
-  clientId: string | null,
-): Promise<{ clientId: string | null }> {
-  return apiFetch(`/api/codeclear/candidates/${candidateId}/current-client`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ clientId }),
-  });
 }
 
 /**
@@ -5315,6 +5187,15 @@ export async function recordDevSignalInterview(
   },
 ) {
   return apiFetch<{ assessment: DevSignalAssessmentDTO }>(`/api/devsignal/assessments/${id}/interview`, jsonPost(input));
+}
+
+export async function recordDevSignalIdentity(id: string, input: { confirmed: boolean; how: string }) {
+  return apiFetch<{ assessment: DevSignalAssessmentDTO }>(`/api/devsignal/assessments/${id}/identity`, jsonPost(input));
+}
+
+/** Delete what's held on someone who asked for that. Can't be undone. */
+export async function eraseDevSignalData(requestId: string) {
+  return apiFetch<{ erased: { recordDeleted: boolean; assessments: number } }>(`/api/devsignal/data-requests/${requestId}/erase`, jsonPost({}));
 }
 
 export async function promoteDevSignalToCode(id: string, input: { reason?: string } = {}) {

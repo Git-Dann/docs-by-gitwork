@@ -13,6 +13,7 @@ import { useRef, useState } from "react";
 import { ArrowDownTrayIcon, ArrowUpTrayIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { bulkImportCandidates, type BulkImportCandidateRow, type BulkImportResult } from "@/lib/api";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
@@ -21,8 +22,8 @@ import { useToast } from "@/components/ui/toast";
 type Origin = "EXTERNAL" | "INTERNAL";
 
 const ORIGIN_OPTIONS = [
-  { value: "EXTERNAL", label: "Catalogue devs" },
   { value: "INTERNAL", label: "Teammates" },
+  { value: "EXTERNAL", label: "Catalogue devs" },
 ] as const;
 
 const TEMPLATE_HEADERS = [
@@ -93,8 +94,8 @@ export function parseCandidateCsv(text: string): BulkImportCandidateRow[] {
       linkedinUrl: row.linkedinurl || undefined,
       cvUrl: row.cvurl || undefined,
       portfolioUrl: row.portfoliourl || undefined,
-      yearsExperience: row.yearsexperience ? Number(row.yearsexperience) : undefined,
-      hourlyRate: row.hourlyrate ? Number(row.hourlyrate) : undefined,
+      yearsExperience: toNumber(row.yearsexperience),
+      hourlyRate: toNumber(row.hourlyrate),
       currency: row.currency || undefined,
       timezone: row.timezone || undefined,
       location: row.location || undefined,
@@ -102,6 +103,12 @@ export function parseCandidateCsv(text: string): BulkImportCandidateRow[] {
     });
   }
   return parsed;
+}
+
+/** "5" → 5. Anything that isn't a plain number ("5+", "£75") is left blank, not saved as 0. */
+function toNumber(cell: string | undefined): number | undefined {
+  const n = cell ? Number(cell) : NaN;
+  return Number.isFinite(n) ? n : undefined;
 }
 
 function downloadTemplate() {
@@ -119,7 +126,7 @@ export function CandidateImportModal({ open, onClose }: { open: boolean; onClose
   const toast = useToast();
   const queryClient = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
-  const [origin, setOrigin] = useState<Origin>("EXTERNAL");
+  const [origin, setOrigin] = useState<Origin>("INTERNAL");
   const [rows, setRows] = useState<BulkImportCandidateRow[]>([]);
   const [source, setSource] = useState<string | null>(null);
   const [jsonText, setJsonText] = useState("");
@@ -188,8 +195,7 @@ export function CandidateImportModal({ open, onClose }: { open: boolean; onClose
     try {
       const res = await bulkImportCandidates({ candidates: rows, origin });
       setResult(res);
-      void queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      void queryClient.invalidateQueries({ queryKey: ["codeclear", "stats"] });
+      void refreshStaff(queryClient);
       const extra = res.skipped.length + res.errors.length;
       if (extra === 0) {
         toast.success(`Imported ${res.created.length} developer${res.created.length === 1 ? "" : "s"}`);
@@ -219,6 +225,11 @@ export function CandidateImportModal({ open, onClose }: { open: boolean; onClose
         <div className="space-y-1.5">
           <span className="app-field-label">Adding</span>
           <Segmented label="Adding" options={ORIGIN_OPTIONS} value={origin} onChange={setOrigin} />
+          <p className="text-[12px] text-[var(--text-4)]">
+            {origin === "INTERNAL"
+              ? "They show on Staff straight away, under Developers."
+              : "They're saved as outside developers, and don't show on Staff."}
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -310,7 +321,7 @@ export function CandidateImportModal({ open, onClose }: { open: boolean; onClose
                 <ul className="mt-2 space-y-1 text-xs text-[var(--text-3)]">
                   {result.skipped.map((row) => (
                     <li key={row.githubHandle}>
-                      <span className="font-mono">@{row.githubHandle}</span> — {row.reason}
+                      <span className="font-mono">@{row.githubHandle}</span>: {row.reason}
                     </li>
                   ))}
                 </ul>
@@ -322,7 +333,7 @@ export function CandidateImportModal({ open, onClose }: { open: boolean; onClose
                 <ul className="mt-2 space-y-1 text-xs text-[var(--text-3)]">
                   {result.errors.map((row) => (
                     <li key={row.githubHandle}>
-                      <span className="font-mono">@{row.githubHandle}</span> — {row.error}
+                      <span className="font-mono">@{row.githubHandle}</span>: {row.error}
                     </li>
                   ))}
                 </ul>

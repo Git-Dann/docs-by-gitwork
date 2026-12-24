@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { usePermissions } from "@/hooks/use-permissions";
 import { cn } from "@/lib/format";
-import { useNotice } from "./notice";
+import { LoadError } from "./devsignal-ui";
+import { useToast } from "@/components/ui/toast";
 import {
   useCreateDevSignalPipelineConfig,
   useDevSignalCalibration,
@@ -61,8 +62,10 @@ export function ModelCockpit() {
         </p>
       </div>
 
-      {calibration.isLoading ? (
+      {calibration.isLoading || configs.isLoading ? (
         <p className="text-sm text-[var(--text-4)]">Loading…</p>
+      ) : calibration.isError || configs.isError ? (
+        <LoadError what="the scoring model" />
       ) : (
         <>
           <StatusCard report={report} />
@@ -160,7 +163,7 @@ function WeightEditor({
   config: DevSignalPipelineConfigDTO | null;
   suggested: Record<string, number> | null;
 }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const create = useCreateDevSignalPipelineConfig();
   const [weights, setWeights] = useState<Record<string, number>>({});
   const [blocking, setBlocking] = useState<Record<string, boolean>>({});
@@ -180,7 +183,7 @@ function WeightEditor({
   if (!config) {
     return (
       <WidgetCard number="03" name="Weights">
-        <p className="text-sm text-[var(--text-4)]">No pipeline config found.</p>
+        <p className="text-sm text-[var(--text-4)]">No saved weights, so assessments use Foundry&apos;s defaults.</p>
       </WidgetCard>
     );
   }
@@ -197,7 +200,7 @@ function WeightEditor({
 
   const save = async () => {
     if (!sumOk) {
-      showErr("Weights must total 100", `Enabled stages currently sum to ${enabledSum}.`);
+      toast.error("Weights must total 100", `Enabled stages currently sum to ${enabledSum}.`);
       return;
     }
     try {
@@ -210,9 +213,9 @@ function WeightEditor({
         stageWeights: weights,
         blockingRules: blocking,
       });
-      showOk("Saved a new default version", "New assessments use it; past scores keep their snapshot.");
+      toast.success("Saved a new default version", "New assessments use it; past scores keep their snapshot.");
     } catch (e) {
-      showErr("Could not save", e instanceof Error ? e.message : undefined);
+      toast.error("Could not save", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -243,6 +246,7 @@ function WeightEditor({
                 value={weights[s] ?? 0}
                 disabled={!enabled}
                 onChange={(e) => setWeights((p) => ({ ...p, [s]: Math.max(0, Math.min(100, Number(e.target.value) || 0)) }))}
+                aria-label={`${label(s)} weight`}
                 className="app-input w-20"
               />
               <label className="flex items-center gap-1.5 text-xs text-[var(--text-3)]">
@@ -270,7 +274,6 @@ function WeightEditor({
           {create.isPending ? "Saving…" : "Save new default version"}
         </Button>
       </div>
-      {noticeEl}
     </WidgetCard>
   );
 }
