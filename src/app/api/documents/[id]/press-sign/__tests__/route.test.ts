@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   submit: vi.fn(),
   createRequest: vi.fn(),
   revoke: vi.fn(),
+  archive: vi.fn(async (_id: string) => true),
 }));
 
 vi.mock("@/server/auth/effective-user", () => ({
@@ -19,13 +20,14 @@ vi.mock("@/server/auth/effective-user", () => ({
   canShareDocs: (u: { share: boolean }) => u.share,
 }));
 vi.mock("@/server/documents-scope", () => ({ documentForViewerWhere: vi.fn(async (id: string) => ({ id })) }));
-vi.mock("@/server/docuseal", () => ({ createDocuSealDocxSubmission: h.submit }));
+vi.mock("@/server/docuseal", () => ({ createDocuSealDocxSubmission: h.submit, archiveDocuSealSubmission: h.archive }));
 vi.mock("@/server/signatures", () => ({ createSignatureRequest: h.createRequest }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     document: { findFirst: vi.fn(async () => h.doc) },
     signatureRequest: {
       findFirst: vi.fn(async (args: { where: { status: unknown } }) => (args.where.status === "COMPLETED" ? h.completed : null)),
+      findMany: vi.fn(async () => [{ docusealSubmissionId: "41" }]),
       updateMany: h.revoke,
       update: vi.fn(async () => ({})),
     },
@@ -94,6 +96,7 @@ describe("Press send for signature (§344)", () => {
     expect(sent.submitters.map((s: { role: string }) => s.role)).toEqual(["Company", "Client"]);
     expect(Buffer.from(sent.docxBase64, "base64").equals(h.doc!.pressDoc as Buffer)).toBe(true);
     expect(h.revoke).toHaveBeenCalledWith({ where: { documentId: "d1", status: { in: ["DRAFT", "SENT"] } }, data: { status: "REVOKED" } });
+    expect(h.archive).toHaveBeenCalledWith("41");
   });
 
   it("refuses without the permission, without fields, with a role unfilled, or once signed", async () => {

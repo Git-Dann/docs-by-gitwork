@@ -4167,8 +4167,9 @@ function buildActivationChecklist({
   const acceptedLegalDocument = proposals.find(
     (document) => LEGAL_DOCUMENT_TYPES.has(document.documentType) && document.status === "ACCEPTED",
   );
-  const sentCommercialDocument = proposals.find((document) =>
-    ["SENT", "ACCEPTED"].includes(document.status),
+  // A sent invoice or letter isn't waiting for sign-off, and Press doesn't say which it is.
+  const sentCommercialDocument = proposals.find(
+    (document) => document.documentType !== "PRESS" && ["SENT", "ACCEPTED"].includes(document.status),
   );
   const contactReady = Boolean(client.primaryContactName && client.primaryContactEmail);
   const deliveryReady = Boolean(

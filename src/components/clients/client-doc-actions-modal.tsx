@@ -22,6 +22,8 @@ import {
 import { Modal } from "@/components/ui/modal";
 import { StatusBadge } from "@/components/status-badge";
 import { useAddDocToWiki, useRemoveDocFromWiki } from "@/hooks/use-wiki";
+import { usePermissions } from "@/hooks/use-permissions";
+import { documentHref } from "@/lib/document-href";
 import type { ProposalListItem } from "@/types/proposal";
 
 const DOC_TYPE_LABEL: Record<string, string> = {
@@ -35,6 +37,7 @@ const DOC_TYPE_LABEL: Record<string, string> = {
   HANDOVER: "Handover",
   REPORT: "Report",
   BRIEF: "Brief",
+  PRESS: "Press document",
   OTHER: "Document",
 };
 
@@ -112,6 +115,7 @@ export function ClientDocActionsModal({
   canManage: boolean;
   onClose: () => void;
 }) {
+  const { canShareDocs } = usePermissions();
   const addToWiki = useAddDocToWiki(slug);
   const removeFromWiki = useRemoveDocFromWiki(slug);
   const [error, setError] = useState<string | null>(null);
@@ -155,7 +159,7 @@ export function ClientDocActionsModal({
                 icon={PencilSquareIcon}
                 label="Open in Docs"
                 hint="View and edit the full document"
-                href={`/app/docs/${proposal.id}`}
+                href={documentHref(proposal)}
                 onClick={onClose}
                 tint="rgba(37,99,235,0.10)"
                 color="#1D4ED8"
@@ -178,7 +182,7 @@ export function ClientDocActionsModal({
                 }
               />
 
-              {canManage ? (
+              {canManage && (inWiki || canShareDocs) ? (
                 <ActionRow
                   icon={inWiki ? CheckCircleIcon : PlusIcon}
                   label={inWiki ? "Remove from wiki" : "Add to wiki"}

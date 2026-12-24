@@ -13,7 +13,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { documentHref } from "@/lib/document-href";
 import { resolveDocumentOwnerName } from "@/lib/document-owner";
-import { allowedDocTypesForUser, canManageClients, type EffectiveUser } from "@/server/auth/effective-user";
+import { allowedDocTypesForUser, assertCan, canManageClients, canShareDocs, type EffectiveUser } from "@/server/auth/effective-user";
 import { createWithDocumentNumber } from "@/server/documents";
 import { requireDocumentManager } from "@/server/documents-scope";
 import { assertCanManage, reachable } from "@/server/mcp/document-tools";
@@ -138,7 +138,7 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
         "Put a document in its client's wiki, in Documents, as Portal's \"Add to wiki\" does: it is shared (an " +
         "existing link keeps working) and listed for the client. A client-less document is moved to that client. " +
         "Pass `remove: true` to take it out of the wiki again (its share link stays as it is; use share_document " +
-        "to turn that off). Needs permission to manage clients.",
+        "to turn that off). Needs permission to manage clients, and 'Share documents' to add one.",
       inputSchema: {
         type: "object",
         properties: {
@@ -174,6 +174,8 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
           return textResult({ removed }, removed ? `Took ${doc.title} out of ${clientLabel}'s wiki.` : `${doc.title} wasn't in ${clientLabel}'s wiki.`);
         }
         assertCanManage(user, "share a document");
+        // On the wiki the client can read it, so this is sharing it publicly, as the route says.
+        assertCan(user, canShareDocs, "put a document on a client's wiki");
         const entry = await addDocumentToWiki(clientId, doc.id);
         if (!entry) throw new Error("Document not found.");
         return textResult(entry, `${doc.title} is in ${clientLabel}'s wiki, under Documents.`);

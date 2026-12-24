@@ -7,6 +7,9 @@
 //   - the exact day(s) each person is off, written once ("Wed 11 Nov", never "11 Nov–11 Nov");
 //   - whether it is a half day ("½ day"), so a half day doesn't read as a whole one;
 //   - when they're back, for anything longer than a half day.
+//
+// ⚠️ It never says what kind of leave it is, for anyone (Dan, 24 Dec 2026). Naming only holidays
+// would give the rest away, so the type isn't even passed in.
 
 import { slackEscape } from "@/lib/wiki-mentions";
 
@@ -14,19 +17,11 @@ export type DigestMode = "daily" | "weekly";
 
 export interface DigestLeave {
   name: string;
-  type: string; // LeaveType: ANNUAL | SICK | UNPAID | OTHER
   startDate: Date;
   endDate: Date;
   halfDayStart: boolean;
   halfDayEnd: boolean;
 }
-
-const KIND: Record<string, string> = {
-  ANNUAL: "holiday",
-  SICK: "sick leave",
-  UNPAID: "unpaid leave",
-  OTHER: "leave",
-};
 
 const DAY = 86_400_000;
 
@@ -103,24 +98,22 @@ function halfDayNotes(l: DigestLeave, yearOf: Date): string[] {
 /** One person's line in the weekly round-up. Names are escaped for mrkdwn (§430): a person
  *  sets their own display name, so "<!channel>" in it must not ping the channel. */
 export function weeklyLine(l: DigestLeave, ref: Date, isDayOff: IsDayOff = isWeekend): string {
-  const kind = KIND[l.type] ?? "leave";
   const parts = [rangeLabel(l.startDate, l.endDate, ref)];
   if (isSingleHalfDay(l)) {
-    parts.push("½ day", kind);
+    parts.push("½ day");
   } else {
-    parts.push(kind, ...halfDayNotes(l, ref), `back ${dayLabel(nextWorkingDay(l.endDate, isDayOff), ref)}`);
+    parts.push(...halfDayNotes(l, ref), `back ${dayLabel(nextWorkingDay(l.endDate, isDayOff), ref)}`);
   }
   return `• *${slackEscape(l.name)}* — ${parts.join(" · ")}`;
 }
 
 /** One person's line in the daily post, about `today`. */
 export function dailyLine(l: DigestLeave, today: Date, isDayOff: IsDayOff = isWeekend): string {
-  const kind = KIND[l.type] ?? "leave";
   const halfToday =
     (l.halfDayStart && sameDay(today, l.startDate)) || (l.halfDayEnd && sameDay(today, l.endDate));
-  if (isSingleHalfDay(l)) return `• *${slackEscape(l.name)}* — ½ day · ${kind}`;
+  if (isSingleHalfDay(l)) return `• *${slackEscape(l.name)}* — ½ day`;
 
-  const parts = [halfToday ? `${kind} (½ day today)` : kind];
+  const parts = halfToday ? ["½ day today"] : [];
   if (sameDay(today, l.endDate)) {
     parts.push(`last day, back ${dayLabel(nextWorkingDay(l.endDate, isDayOff), today)}`);
   } else {
