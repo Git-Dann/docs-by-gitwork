@@ -9782,3 +9782,19 @@ the writer, and a new person landed on an empty page set up with the company's f
 - The list of people says how many posts each has waiting, and **Studio has a Social planner button**
   (not in the demo, which has no planner).
 - HQ's row of places shares its width between the cards someone has; with four, "Dashboard" was cut short.
+
+## §481 — A client's notes card takes any call, and voice notes, not only Google Meet
+
+A voice note filed under a client opened in a window made for Google Meet: a camera and "Call", its
+words under a tab called "Gemini notes", and nowhere to hear it. Now:
+
+- **The transcript** is a tab of its own, built from the recording's timed turns (`transcriptData`).
+  `transcriptText` is only parsed for calls: a short note has fewer than the three turns
+  `parseTranscript` needs, which is why it was taken for Google's notes.
+- **The player** (`audio-player.tsx`) sits above the tabs and the transcript plays from any turn, but
+  only for whoever recorded it: `filedRecordingSound` answers `mine: false` for everyone else, Super
+  Admins included, and the page says so. Filing shares the words and notes, not the sound (§465).
+- **What it is** comes from how it was recorded (`OsUpload.mode`, `recordedLabel`): a voice note, a
+  recorded meeting, an interview. That is how a Zoom or Teams call gets here: the phone records it.
+- The card's wording no longer assumes Meet. ⚠️ Notes that arrive **by themselves** still come from
+  Google Meet only.
