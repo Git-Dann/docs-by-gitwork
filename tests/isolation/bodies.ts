@@ -133,6 +133,7 @@ export const BODIES: Record<string, Make> = {
   "POST /api/documents/[id]/suite-follow-up": () => json({ kind: "next-invoice" }),
 
   // ── Meetings, releases ────────────────────────────────────────────────────
+  "POST /api/recordings/[id]/ask": () => json({ messages: [{ role: "user", text: "What was agreed?" }] }),
   "PATCH /api/recordings/[id]": (attacker) => json({ title: "Mine now", clientId: attacker.client }),
   "PATCH /api/clients/[slug]/meetings/[id]": () => json({ decisionText: TITLE }),
   "PATCH /api/releases/[id]": () => json({ name: TITLE }),
