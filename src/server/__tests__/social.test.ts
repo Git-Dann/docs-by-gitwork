@@ -30,17 +30,17 @@ describe("a planner belongs to one person", () => {
     expect(member.mock.calls[0][0].where).toEqual({ workspaceId: "ws", userId: "me", archivedAt: null });
   });
 
-  it("opens a colleague's only for an Admin; anyone else gets a 404", async () => {
-    expect((await plannerOwner(user("ADMIN"), "other")).id).toBe("other");
-    for (const role of ["STAFF", "DEVELOPER"]) await expect(plannerOwner(user(role), "other")).rejects.toMatchObject({ status: 404 });
+  it("opens a colleague's only for a Super Admin; anyone else gets a 404", async () => {
+    expect((await plannerOwner(user("SUPER_ADMIN"), "other")).id).toBe("other");
+    for (const role of ["ADMIN", "STAFF", "DEVELOPER"]) await expect(plannerOwner(user(role), "other")).rejects.toMatchObject({ status: 404 });
   });
 
-  it("refuses a guest, and an admin can't open a guest's or a stranger's", async () => {
+  it("refuses a guest, and a Super Admin can't open a guest's or a stranger's", async () => {
     await expect(plannerOwner(user("GUEST"))).rejects.toMatchObject({ status: 403 });
     member.mockResolvedValueOnce({ role: "GUEST", user: { id: "g", name: "", email: "g@example.com" } });
-    await expect(plannerOwner(user("ADMIN"), "g")).rejects.toMatchObject({ status: 404 });
+    await expect(plannerOwner(user("SUPER_ADMIN"), "g")).rejects.toMatchObject({ status: 404 });
     member.mockResolvedValueOnce(null);
-    await expect(plannerOwner(user("ADMIN"), "x")).rejects.toMatchObject({ status: 404 });
+    await expect(plannerOwner(user("SUPER_ADMIN"), "x")).rejects.toMatchObject({ status: 404 });
   });
 
   it("holds the same rule for a post or photo reached by its id", async () => {
@@ -48,7 +48,7 @@ describe("a planner belongs to one person", () => {
     photo.mockResolvedValue({ userId: "other", mime: "image/png", data: new Uint8Array() });
     await expect(deletePost(user("STAFF"), "p")).rejects.toMatchObject({ status: 404 });
     await expect(readPhoto(user("STAFF"), "p")).rejects.toMatchObject({ status: 404 });
-    await expect(deletePost(user("ADMIN"), "p")).resolves.toBeUndefined();
+    await expect(deletePost(user("SUPER_ADMIN"), "p")).resolves.toBeUndefined();
     expect(post.mock.calls[0][0].where).toEqual({ id: "p", workspaceId: "ws" });
   });
 

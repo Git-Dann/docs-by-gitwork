@@ -9842,6 +9842,25 @@ the writer, and a new person landed on an empty page set up with the company's f
   (not in the demo, which has no planner).
 - HQ's row of places shares its width between the cards someone has; with four, "Dashboard" was cut short.
 
+## §473 — Social: posts that differ, no promises the facts don't make, and planners only Super Admins can open
+
+Dan: "is this something you would be proud of putting in front of someone?" Five posts written live
+for one planner said no: the same pitch, price and closing question five times, a picture promising
+"4 weeks" for work that takes "4 to 6 weeks", "heard that a lot lately" on behalf of someone who
+hadn't said so, and "This names Gitwork. Are they happy to be in a post?" on nearly all of them.
+
+- **Posts written together are different posts.** They're written side by side and can't see each
+  other, so each is now given its own shape (`SHAPES`: useful, a moment, an opinion, how it works, a
+  myth), way in, picture and starting fact, moved on by how many posts and drafts came before. Most
+  sell nothing: a price or an offer only where the shape or subject is about one.
+- **`src/lib/social/claims.ts`** finds prices, percentages and counts the facts don't have, the short
+  end of a range on its own, and stories put in someone's mouth. Like an unknown name (§446), it gets
+  one rewrite, then a note on the post. ⚠️ It reads patterns, so it can miss a claim put another way.
+- **Planners are private.** Only the owner and **Super Admins** can open one (`canOpenOthers`); it was
+  any Admin. The page says so.
+- A business that keeps itself as a client isn't asked for its own permission; the 80% picture no
+  longer prints the number twice; a new batch shows in date order; a long post in Up next fades out.
+
 ## §472 — Profiles: a photo picker that doesn't freeze, skills for everyone, and one profile
 
 Reported by the team: changing a profile photo froze the page, someone in QA could find nowhere to

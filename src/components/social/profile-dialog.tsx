@@ -101,7 +101,7 @@ export function ProfileDialog({
 
           <div className="space-y-2">
             <p className={field}>Photos</p>
-            <p className={help}>Theirs to use as images. Your business&apos;s admins can see them too.</p>
+            <p className={help}>Theirs to use as images. Super Admins can see them too.</p>
             <div className="flex flex-wrap items-center gap-2">
               {planner.photos.map((ph) => (
                 <div key={ph.id} className="relative size-20 overflow-hidden rounded-[6px]">
