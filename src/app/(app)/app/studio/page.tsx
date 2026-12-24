@@ -7,7 +7,7 @@ export default function StudioPage() {
       title="Studio"
       subtitle="Design on-brand social assets and App Store / Play Store screenshots — then batch-export at the exact size each platform needs."
     >
-      <StudioRoot />
+      <StudioRoot planner />
     </AppShell>
   );
 }

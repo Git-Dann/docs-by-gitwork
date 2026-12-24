@@ -132,10 +132,10 @@ export function HqHeader({
 
 function PlacesNav({ active, places }: { active: HqPlace; places: HqPlace[] }) {
   const shown = PLACES.filter((p) => places.includes(p.id));
-  // Two across on a phone, then rows of three or four, and one row once seven fit without
-  // cutting a label short.
+  // Two across on a phone, then rows of three or four, and one row once seven fit. That row is
+  // shared by however many someone has, so four cards don't squeeze into seven columns (§471).
   return (
-      <nav aria-label="HQ" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7">
+      <nav aria-label="HQ" className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-4 xl:auto-cols-[minmax(max-content,1fr)] xl:grid-flow-col xl:grid-cols-none">
         {shown.map((p) => {
           const on = p.id === active;
           const Glyph = p.icon;

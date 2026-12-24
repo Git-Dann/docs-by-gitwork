@@ -384,7 +384,7 @@ export const PERMISSION_CATALOG: readonly ProductPermissions[] = [
         id: "ai.generate",
         category: "feature",
         label: "Use AI",
-        description: "Generate new AI output, which costs money. Without it, people still read saved results.",
+        description: "Generate new AI output, which costs money. Without it, people still read saved results, and can write their own social posts up to a daily limit.",
       },
       {
         id: "mcp.connect",

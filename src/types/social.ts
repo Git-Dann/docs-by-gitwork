@@ -76,9 +76,14 @@ export interface SocialPlannerDTO {
   owner: { id: string; name: string };
   /** Where this browser keeps the planner's unsaved drafts: one place per business and person. */
   draftsKey: string;
-  /** Whose planners the caller can open. Just themselves, unless they are an admin. */
-  people: { id: string; name: string }[];
-  canWrite: boolean;
+  /** The caller's own planner, rather than a colleague's. */
+  mine: boolean;
+  /** Whose planners the caller can open, and how many posts each has waiting. Just themselves, unless they are an admin. */
+  people: { id: string; name: string; waiting: number }[];
+  /** Someone has saved this person's "Voice and facts" (§471). */
+  started: boolean;
+  /** Their job title, to start them off. */
+  suggestedRole: string;
   /** False until someone has said what the writer may use. */
   hasFacts: boolean;
   profile: SocialProfileDTO;
