@@ -10104,3 +10104,18 @@ Questions the reviews (§454–§470) left for Dan, answered 24 Dec 2026.
   in DocuSeal too.
 - **A one-client "Push to Slack" doesn't add to that client's days**: only the daily update does.
   It already worked this way; a test holds it.
+
+## §485 — Everyone on a client's team can play the recordings filed there
+
+Filing a recording shared its words and notes but not its sound (§465, §481). It now shares all three:
+whoever can open the client in Portal gets the player. That is everyone on staff unless their
+"see all clients" permission is off, the same people who could already read the transcript.
+
+- One rule, `canPlay` in `src/server/recordings.ts`, answers both the client's page and
+  `GET /api/recordings/[id]/audio`: whoever made it, or anyone who passes `assertClientAccess` for the
+  client it is filed under. Never a guest, and never while viewing as someone. Everyone else gets a 404.
+- An unfiled recording is still only its maker's, Super Admins included. Taking one back off a client
+  takes the sound back too, because the rule reads where it is filed now.
+- Renaming, naming speakers, refiling and deleting are still only for whoever made it.
+- The client never hears it: a wiki share is the summary, not the recording.
+- ⚠️ It applies to recordings filed before this too.

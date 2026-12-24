@@ -1,11 +1,9 @@
-// Plays your own recording back on the web (§465). The phone sends WAV pieces of about a minute;
+// Plays a recording back on the web (§465). The phone sends WAV pieces of about a minute;
 // this serves them as one WAV, reading only the pieces the browser asks for.
 
 import { prisma } from "@/lib/prisma";
 import { readStoredUpload } from "@/server/blob-storage";
-import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
-import { ownOsMeetings } from "@/server/os/meetings";
 
 const HEADER = 44;
 
@@ -45,10 +43,10 @@ export function parseRange(header: string | null, size: number): { start: number
   return start > end || start >= size ? "bad" : { start, end };
 }
 
-/** Your own recording's sound, or the part of it [range] asks for. */
-export async function osRecordingAudio(actor: OsActor, meetingId: string, range: string | null): Promise<Response> {
+/** A recording's sound, or the part of it [range] asks for. ⚠️ Checks nobody: call `playableRecording` first. */
+export async function osRecordingAudio(recording: { id: string; workspaceId: string }, range: string | null): Promise<Response> {
   const m = await prisma.meeting.findFirst({
-    where: { id: meetingId, ...ownOsMeetings(actor) },
+    where: { id: recording.id, workspaceId: recording.workspaceId, source: "FOUNDRY_OS" },
     select: { osUpload: { select: { audioDeletedAt: true, segments: { select: { id: true, bytes: true }, orderBy: { index: "asc" } } } } },
   });
   if (!m) throw new OsIngestError("Unknown recording.", 404);

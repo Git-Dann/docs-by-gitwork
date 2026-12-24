@@ -31,7 +31,7 @@ export function FileDialog({ recording, clients, onClose }: { recording: Recordi
     <Modal open onClose={onClose} title="File under a client" panelClassName="flex h-[80vh] max-h-[560px] w-full max-w-md flex-col">
       <div className="shrink-0 space-y-3 p-4 pb-3">
         <p className="text-[13px] text-[var(--text-3)]">
-          Everyone on your team who can open the client in Portal will be able to read the notes and transcript. The client won&apos;t, unless someone shares them to their wiki.
+          Everyone on your team who can open the client in Portal will be able to play it and read the notes and transcript. The client won&apos;t, unless someone shares them to their wiki.
         </p>
         <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Find a client" aria-label="Find a client" className="app-input w-full" />
       </div>

@@ -1270,3 +1270,4 @@ be resolved by reading. Do not renumber either one.
 - **§476** — Pulse: a handover for whoever picks the product up, a to-do list across projects, ready-made fixes, a speed lab, pictures of each problem, journeys and a deploy gate
 - **§477** — Pulse: what the other tools had that it did not: every file read for keys, who can call each route, details sent before Submit, a cookie table, and things only a person can confirm
 - **§478** — Six rules settled: leave, wiki documents, the who's-off post, Press on client pages, Withdraw, and client days
+- **§485** — Everyone on a client's team can play the recordings filed there
