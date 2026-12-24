@@ -8,13 +8,15 @@
 // Demo builder and Costing used to be extra modes here; they are separate Settings → Labs tools now
 // (/app/studio/demo, /app/studio/costing) so Studio stays focused on brand assets.
 
-import { DevicePhoneMobileIcon, PaintBrushIcon, PhotoIcon } from "@heroicons/react/24/outline";
+import Link from "next/link";
+import { DevicePhoneMobileIcon, MegaphoneIcon, PaintBrushIcon, PhotoIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import { StudioBrandProvider, useStudioBrand } from "./brand";
 import { CanvasWorkspace } from "./canvas/canvas-workspace";
 import { IconsWorkspace } from "./icons/icons-workspace";
 import { ScreenshotsWorkspace } from "./screenshots/screenshots-workspace";
 import { StudioWorkspace } from "./studio-workspace";
+import { buttonStyles } from "@/components/ui/button-styles";
 
 type Mode = "canvas" | "social" | "screenshots" | "icons";
 const MODE_KEY = "gitwork.studio.mode.v1";
@@ -22,15 +24,16 @@ const MODE_KEY = "gitwork.studio.mode.v1";
 // selectable/persisted tab — Social is hidden for now (Dan, Dec 2026). Drop the tab, keep the code.
 const MODES: Mode[] = ["canvas", "screenshots", "icons"];
 
-export function StudioRoot() {
+/** `planner` adds the way to the Social planner (§471). Off in the demo, which has none. */
+export function StudioRoot({ planner = false }: { planner?: boolean }) {
   return (
     <StudioBrandProvider>
-      <StudioRootInner />
+      <StudioRootInner planner={planner} />
     </StudioBrandProvider>
   );
 }
 
-function StudioRootInner() {
+function StudioRootInner({ planner }: { planner: boolean }) {
   const [mode, setMode] = useState<Mode>("canvas");
   const [hydrated, setHydrated] = useState(false);
 
@@ -58,6 +61,12 @@ function StudioRootInner() {
           <ModeButton active={mode === "icons"} onClick={() => setMode("icons")} icon={<DevicePhoneMobileIcon className="h-4 w-4" />} label="App Icons" />
         </div>
         <ClientBrandPicker />
+        {planner ? (
+          <Link href="/app/social" className={buttonStyles({ className: "sm:ml-auto" })}>
+            <MegaphoneIcon className="h-4 w-4" aria-hidden />
+            Social planner
+          </Link>
+        ) : null}
       </div>
       <div className="min-h-0 flex-1">
         {mode === "canvas" ? (
