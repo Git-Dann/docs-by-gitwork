@@ -1241,6 +1241,7 @@ be resolved by reading. Do not renumber either one.
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
 - **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
 - **§453** — Notion, Airtable and monday.com are two-way too
+- **§480** — Integrations: changes arrive in seconds, and are sent within a minute
 - **§465** — Recordings: hear them on the web, and say who's speaking; tasks and calendar for the phone
 - **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left
 - **§462** — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly

@@ -23,6 +23,11 @@ export function approvalStartUrl(token: string): string {
   return `${appBase()}/api/integration-connect/${encodeURIComponent(token)}/start`;
 }
 
+/** Where a tool tells us something changed (§480). The key in it is checked, and says whose it is. */
+export function hookUrl(key: string): string {
+  return `${appBase()}/api/integration-hook/${encodeURIComponent(key)}`;
+}
+
 /** Where an automation sends work (§448). The key in it is the whole of its sign-in. */
 export function pushUrl(key: string): string {
   return `${appBase()}/api/integration-push/${encodeURIComponent(key)}`;

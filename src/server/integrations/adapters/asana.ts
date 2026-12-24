@@ -2,7 +2,8 @@
 
 import { asArray, httpUrl, itemFields, moment, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
+import type { ProviderAdapter, ProviderHooks, ProviderScope } from "@/server/integrations/adapters/types";
 import { makeWriter, placeAndTick, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://app.asana.com/api/1.0";
@@ -105,9 +106,31 @@ const asanaWriter = makeWriter<{ task: unknown; projectId: string }>({
   },
 });
 
+const asanaHooks: ProviderHooks = {
+  handshake: "x-hook-secret",
+  // Asana makes the secret and hands it to our address while this call is still waiting (hooks.ts).
+  async subscribe({ secrets, scopeKey }, url) {
+    const filters = ["added", "changed", "undeleted"].map((action) => ({ resource_type: "task", action }));
+    const made = await send(secrets.apiKey, "POST", "/webhooks", { resource: scopeKey, target: url, filters }, true);
+    const secret = text(prop(made, "X-Hook-Secret"), 500);
+    return { id: hookId("Asana", prop(prop(made, "data"), "gid")), ...(secret ? { secret } : {}) };
+  },
+  async unsubscribe({ secrets }, id) {
+    await orGone(apiJson("Asana", `${API}/webhooks/${encodeURIComponent(id)}`, { headers: headers(secrets.apiKey), method: "DELETE" }));
+  },
+  genuine: ({ headers: h, body, secret }) => signed(h.get("x-hook-signature"), body, secret),
+  about: (payload) =>
+    asArray(prop(payload, "events")).flatMap((e) => {
+      const what = prop(e, "resource");
+      const id = prop(what, "resource_type") === "task" ? text(prop(what, "gid"), 100) : null;
+      return id ? [{ id, key: null }] : [];
+    }),
+};
+
 export const asanaAdapter: ProviderAdapter = {
   provider: "ASANA",
   writer: asanaWriter,
+  hooks: asanaHooks,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await apiJson("Asana", `${API}/users/me?opt_fields=name`, { headers: headers(secrets.apiKey) }), "data"), "name"), 200);

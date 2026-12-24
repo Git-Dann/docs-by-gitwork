@@ -9440,6 +9440,46 @@ sends changes back: ten with Jira. Same promise, same tests.
 - Notion's text is joined as it is: a word half in bold used to come across with a space in it.
 - Schema: nothing. Not tested on live accounts.
 
+## §480 — Integrations: changes arrive in seconds, and are sent within a minute
+
+A client moving a card used to wait up to five minutes to show on our board (30 on monday.com), and
+an edit here waited as long to be sent.
+
+- **The tool tells us** (`src/server/integrations/hooks.ts`, `hooks` on an adapter): Jira, Linear,
+  Trello, Asana, ClickUp and monday.com. A call to `/api/integration-hook/<key>`
+  only names items; what they say is read from the tool with the connection's own key. So a forged
+  one could at worst have us look twice. Signatures are checked where there are any (Trello and
+  monday.com sign nothing we can check with a pasted key, so there it's the 32-byte key alone).
+- **Only what's waiting** (`runWaiting` in the engine): reads those items and sends cards changed
+  here, and leaves the scheduled run's place, figures and errors alone. Whatever it misses, that run
+  still finds. `integrations-now` calls it every minute; a notification calls it at once.
+- `IntegrationNudge` holds what's waiting, so a call during a sync isn't lost and a burst is read
+  once. A hundred or more, or a change that could touch any item (a renamed list), is one ordinary
+  sync instead.
+- ⚠️ **Asked only when Send changes is on.** The connect page tells everybody else that nothing in
+  their tool is changed. Switching it off, disconnecting or removing cancels it.
+- ⚠️ **Jira takes one address for the whole app**, so its calls all come to `/integration-hook/jira`,
+  are held to Atlassian's signature, and find their connection by notification id AND site: the ids
+  are only unique on one site.
+- **monday.com and Airtable count calls** (200 a day, 1,000 a month on small plans), so theirs are
+  gathered up for five minutes, and any tool that says "slow down" is left alone for 30 (`waitUntil`).
+- An independent read found eight faults, all fixed: an epic move lost when a run stopped early, a
+  notification left behind by disconnecting mid-renewal, a renamed Trello list read but not applied
+  (it needs a full read), one failed renewal costing a week, and Jira's notification id outliving a
+  change of site among them.
+- `every` is counted from the new `lastPulledAt`. It was `updatedAt`, which a minute-by-minute run
+  would have kept moving, so monday.com and Airtable would never have been read again.
+- The card says a tool "tells us as things change" only once one has arrived, not on the strength of
+  having asked.
+- Schema: `lastPulledAt`, `waitUntil` and six `hook…` columns on `IntegrationConnection`, and `IntegrationNudge`.
+  All additive.
+
+- ⚠️ **Never GitHub or GitLab.** There it would be a webhook on the client's repo, and we don't touch
+  repos (§470). Their changes still arrive on the five-minute check; edits here go out within a minute.
+
+Not built: Notion (its notifications are set up by hand on its own site) and Airtable (each one
+costs calls from a small monthly allowance). Not tested on live accounts.
+
 ## §465 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces

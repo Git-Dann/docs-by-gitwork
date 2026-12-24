@@ -4,7 +4,8 @@ import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem, ty
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { chooseStatus, statusLabel } from "@/lib/integrations/write-back";
 import { apiJson } from "@/server/integrations/adapters/http";
-import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
+import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const ENDPOINT = "https://api.linear.app/graphql";
@@ -125,9 +126,26 @@ const linearWriter = makeWriter<unknown>({
   },
 });
 
+const linearHooks: ProviderHooks = {
+  async subscribe({ secrets, scopeKey }, url, secret) {
+    const data = await query(secrets.apiKey, "mutation CreateHook($input: WebhookCreateInput!) { webhookCreate(input: $input) { success webhook { id } } }", { input: { url, teamId: scopeKey, resourceTypes: ["Issue", "Project"], secret, label: "Foundry" } }, true);
+    return { id: hookId("Linear", prop(prop(prop(data, "webhookCreate"), "webhook"), "id")) };
+  },
+  async unsubscribe({ secrets }, id) {
+    await query(secrets.apiKey, "mutation DropHook($id: String!) { webhookDelete(id: $id) { success } }", { id }, true);
+  },
+  genuine: ({ headers, body, secret }) => signed(headers.get("linear-signature"), body, secret),
+  about(payload) {
+    if (prop(payload, "type") === "Project") return "all";
+    const id = prop(payload, "type") === "Issue" ? text(prop(prop(payload, "data"), "id"), 100) : null;
+    return id ? [{ id, key: null }] : [];
+  },
+};
+
 export const linearAdapter: ProviderAdapter = {
   provider: "LINEAR",
   writer: linearWriter,
+  hooks: linearHooks,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await query(secrets.apiKey, "{ viewer { name } }"), "viewer"), "name"), 200);

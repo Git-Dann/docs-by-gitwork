@@ -55,6 +55,7 @@ const ENTRY_POINTS: { what: string; file: string; fn: string; call: RegExp }[] =
   { what: "declining to sign", file: "src/app/api/sign/[token]/decline/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
   { what: "opening a signing link", file: "src/app/api/sign/[token]/view/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
   { what: "work an automation sends", file: "src/server/integrations/push.ts", fn: "connectionForPush", call: /assertWorkspaceUsable\(/ },
+  { what: "a client's tool saying something changed", file: "src/server/integrations/hooks.ts", fn: "receiveHook", call: /workspaceRefusal\(/ },
   { what: "the Care inbound webhook", file: "src/app/api/support/webhook/[token]/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
 ];
 

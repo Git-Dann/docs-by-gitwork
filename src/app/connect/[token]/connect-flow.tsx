@@ -238,7 +238,7 @@ export function ConnectFlow({ token, view, approveUrl, error }: { token: string;
     <p>
       {company}&apos;s board takes in the {items} from the one {info.scope} you pick and stays in step with it.{" "}
       {view.sends
-        ? `When a linked ${info.item} is changed on the board, the change is made in your ${info.label} too, under the name of whoever connects it. Nothing is ever deleted there.`
+        ? `When a linked ${info.item} is changed on the board, the change is made in your ${info.label} too, under the name of whoever connects it. Nothing is ever deleted there. Where ${info.label} can, it's asked to tell the board of changes as they happen.`
         : `Nothing in your ${info.label} is changed.`}{" "}
       If you and {company} change the same thing, your version
       wins.

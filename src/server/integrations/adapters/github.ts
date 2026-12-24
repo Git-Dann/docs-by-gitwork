@@ -167,6 +167,7 @@ async function milestoneNumber(key: string, scopeKey: string, id: string): Promi
 export const githubAdapter: ProviderAdapter = {
   provider: "GITHUB",
   writer: githubWriter,
+  // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {
     return text(prop(await apiJson("GitHub", `${API}/user`, { headers: headers(secrets.apiKey) }), "login"), 200);
