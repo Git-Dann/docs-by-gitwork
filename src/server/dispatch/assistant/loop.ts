@@ -39,6 +39,7 @@ import {
 import { DISPATCH_MODELS } from "@/server/ai-provider";
 import {
   ASSISTANT_MODELS,
+  chatModel,
   ASSISTANT_PROVIDER_NAMES,
   NO_ASSISTANT_KEY,
   assistantModel,
@@ -172,7 +173,7 @@ export async function runTurn(
     }
     conversationId = conv.id;
     // Chats from before the Haiku switch carry on with the model they started with.
-    model = conv.model ?? DISPATCH_MODELS.deep;
+    model = chatModel(conv.model ?? DISPATCH_MODELS.deep);
     history = repairHistory(await loadMessages(conv.id));
     if (history.length >= MAX_CHAT_MESSAGES || roughTokens(history) >= MAX_CHAT_TOKENS) {
       throw new DispatchLimitError(

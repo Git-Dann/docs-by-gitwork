@@ -42,10 +42,12 @@ function providerState(provider: AiProvider, config: IntegrationsResponse) {
     : provider === "GEMINI" ? config.geminiKeySource
     : null;
   const model =
-    provider === "ANTHROPIC" ? (config.anthropicModel ?? "claude-sonnet-5")
-    : provider === "OPENAI" ? (config.openaiModel ?? "gpt-4o")
-    : provider === "GEMINI" ? (config.geminiModel ?? "gemini-2.0-flash")
-    : (config.localLlmModel ?? "llama3.1");
+    // The route fills in Foundry's default where the business hasn't chosen, so there's no second
+    // list of defaults here to go out of date.
+    (provider === "ANTHROPIC" ? config.anthropicModel
+    : provider === "OPENAI" ? config.openaiModel
+    : provider === "GEMINI" ? config.geminiModel
+    : config.localLlmModel) ?? "";
   const configured = Boolean(keySource) || (provider === "LOCAL" && Boolean(config.localLlmUrl));
   return { keySource, model, configured };
 }

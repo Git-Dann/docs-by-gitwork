@@ -62,7 +62,6 @@ vi.mock("@/server/outbound-url", () => ({ assertOutboundHost: vi.fn(), assertOut
 vi.mock("@/lib/encryption", () => ({ encryptNullable: vi.fn() }));
 vi.mock("@/server/smtp-password", () => ({ storeSmtpPassword: vi.fn() }));
 vi.mock("@/server/slack/client", () => ({ authTest: vi.fn(), getSlackBotToken: vi.fn(() => null) }));
-vi.mock("@/server/ai-provider", () => ({ DEFAULT_MODELS: { ANTHROPIC: "a", OPENAI: "o", GEMINI: "g", LOCAL: "l" } }));
 vi.mock("@/server/ai-keys", () => ({ aiKeyFor: vi.fn(() => null), aiKeySource: vi.fn(() => null) }));
 vi.mock("@/server/stored-secret", () => ({ readSecret: (v: string | null | undefined) => v ?? null, storeSecret: vi.fn() }));
 vi.mock("@/server/clients", () => ({

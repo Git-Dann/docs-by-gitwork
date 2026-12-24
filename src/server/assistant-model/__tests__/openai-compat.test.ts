@@ -151,9 +151,16 @@ describe("reasoning effort", () => {
   it("is sent only to models that take it", () => {
     expect(reasoningEffort("openai", M.OPENAI.everyday, { thinking: false, effort: "low" })).toBe("low");
     expect(reasoningEffort("openai", M.OPENAI.deep, { thinking: true, effort: "medium" })).toBe("medium");
-    expect(reasoningEffort("openai", DEFAULT_MODELS.OPENAI, { thinking: true, effort: "medium" })).toBeNull();
+    expect(reasoningEffort("openai", "gpt-4o", { thinking: true, effort: "medium" })).toBeNull();
     expect(reasoningEffort("gemini", M.GEMINI.everyday, { thinking: false, effort: "low" })).toBe("low");
-    expect(reasoningEffort("gemini", DEFAULT_MODELS.GEMINI, { thinking: false, effort: "low" })).toBeNull();
+    expect(reasoningEffort("gemini", "gemini-2.0-flash", { thinking: false, effort: "low" })).toBeNull();
+  });
+
+  it("is off on OpenAI when there are tools: its current models refuse the two together (§494)", () => {
+    for (const model of [M.OPENAI.everyday, M.OPENAI.deep]) {
+      expect(reasoningEffort("openai", model, { thinking: true, effort: "medium" }, true)).toBe("none");
+    }
+    expect(reasoningEffort("gemini", M.GEMINI.deep, { thinking: true, effort: "medium" }, true)).toBe("medium");
   });
 });
 

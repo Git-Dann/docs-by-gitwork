@@ -227,18 +227,22 @@ export function toBlocks(text: string, calls: CallParts[], finish: string | null
 
 // ── The call ─────────────────────────────────────────────────────────────────
 
-/** Reasoning effort, only where the model takes it (sending it to gpt-4o is an error). */
-export function reasoningEffort(flavour: Flavour, model: string, args: Pick<StepArgs, "thinking" | "effort">): "low" | "medium" | null {
+/**
+ * Reasoning effort, only where the model takes it (sending it to gpt-4o is an error). OpenAI's
+ * newer models take tools on Chat Completions only with reasoning off, so with tools it's "none".
+ */
+export function reasoningEffort(flavour: Flavour, model: string, args: Pick<StepArgs, "thinking" | "effort">, hasTools = false): "none" | "low" | "medium" | null {
   const m = model.toLowerCase();
-  const reasons = flavour === "openai" ? /^(gpt-5|o\d)/.test(m) : /^gemini-(2\.5|[3-9])|-latest$/.test(m);
+  const reasons = flavour === "openai" ? /^(gpt-[5-9]|o\d)/.test(m) : /^gemini-(2\.5|[3-9])|-latest$/.test(m);
   if (!reasons) return null;
+  if (hasTools && /^gpt-(5\.[6-9]|[6-9])/.test(m)) return "none";
   return args.thinking && args.effort === "medium" ? "medium" : "low";
 }
 
 export async function openAiCompatStep(flavour: Flavour, apiKey: string, args: StepArgs): Promise<StepResult> {
   const client = new OpenAI({ apiKey, maxRetries: 2, ...(args.timeoutMs ? { timeout: args.timeoutMs } : {}), ...(flavour === "gemini" ? { baseURL: GEMINI_BASE_URL } : {}) });
-  const effort = reasoningEffort(flavour, args.model, args);
-  const cap = args.maxTokens + (effort ? REASONING_HEADROOM : 0);
+  const effort = reasoningEffort(flavour, args.model, args, args.tools.length > 0);
+  const cap = args.maxTokens + (effort && effort !== "none" ? REASONING_HEADROOM : 0);
   const body = {
     model: args.model,
     messages: toChatMessages(args.system, args.messages),

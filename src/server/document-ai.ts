@@ -29,11 +29,10 @@ import { prisma } from "@/lib/prisma";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { SECTION_REGISTRY } from "@/lib/sections/registry";
 import type { ProposalDocument, ProposalSection, SectionKey } from "@/types/proposal";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { askClaude } from "@/server/ai-call";
+import { modelFor } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { assertAiBudget } from "@/server/ai-budget-gate";
-
-const DEFAULT_MODEL = DEFAULT_MODELS.ANTHROPIC;
 
 // ── Errors ────────────────────────────────────────────────────────────────
 
@@ -66,8 +65,8 @@ async function loadWorkspaceAnthropic(workspaceId: string) {
   await assertAiBudget(workspaceId); // §376: the AI budget's hard stop (402)
 
   return {
-    client: new Anthropic({ apiKey, timeout: 120_000, maxRetries: 1 }),
-    model: workspace.anthropicModel || DEFAULT_MODEL,
+    client: new Anthropic({ apiKey, timeout: 180_000, maxRetries: 1 }),
+    model: modelFor("ANTHROPIC", workspace.anthropicModel),
   };
 }
 
@@ -260,9 +259,9 @@ export async function draftDocument(input: DraftDocumentInput): Promise<DraftDoc
 
   // ── Anthropic call with tool_use for structured output ──────────────────────────────
   const t0 = Date.now();
-  const response = await client.messages.create({
+  const response = await askClaude(client, {
     model,
-    max_tokens: 8192,
+    maxTokens: 8192,
     system: [
       {
         type: "text",
@@ -294,7 +293,7 @@ export async function draftDocument(input: DraftDocumentInput): Promise<DraftDoc
         },
       },
     ],
-    tool_choice: { type: "tool", name: "submit_document_draft" },
+    answerWith: "submit_document_draft",
     messages: [{ role: "user", content: userMessage }],
   });
   recordAiUsage({
@@ -419,9 +418,9 @@ export async function expandSection(input: ExpandSectionInput): Promise<ExpandSe
   ].join("\n");
 
   const t0 = Date.now();
-  const response = await client.messages.create({
+  const response = await askClaude(client, {
     model,
-    max_tokens: 4096,
+    maxTokens: 4096,
     // Cache the (large, reused) system prompt for parity with the full-draft call above.
     system: [{ type: "text", text: systemPrompt, cache_control: { type: "ephemeral" } }],
     tools: [
@@ -441,7 +440,7 @@ export async function expandSection(input: ExpandSectionInput): Promise<ExpandSe
         },
       },
     ],
-    tool_choice: { type: "tool", name: "submit_section" },
+    answerWith: "submit_section",
     messages: [{ role: "user", content: userMessage }],
   });
   recordAiUsage({

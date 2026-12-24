@@ -6,6 +6,7 @@ import { pageUser } from "@/server/auth/page-user";
 import { auth } from "@/auth";
 import { isAtLeast } from "@/types/auth";
 import { aiKeyFor } from "@/server/ai-keys";
+import { modelFor } from "@/server/ai-provider";
 
 export const dynamic = "force-dynamic";
 
@@ -67,16 +68,16 @@ async function getPageData(workspaceId: string) {
   const configuredProviders: Provider[] = [];
 
   if (aiKeyFor("ANTHROPIC", workspace, "env")) {
-    configuredProviders.push({ id: "ANTHROPIC", label: "Claude", model: workspace?.anthropicModel ?? "claude-sonnet-5" });
+    configuredProviders.push({ id: "ANTHROPIC", label: "Claude", model: modelFor("ANTHROPIC", workspace?.anthropicModel) });
   }
   if (aiKeyFor("OPENAI", workspace, "env")) {
-    configuredProviders.push({ id: "OPENAI", label: "OpenAI", model: workspace?.openaiModel ?? "gpt-4o" });
+    configuredProviders.push({ id: "OPENAI", label: "OpenAI", model: modelFor("OPENAI", workspace?.openaiModel) });
   }
   if (aiKeyFor("GEMINI", workspace, "env")) {
-    configuredProviders.push({ id: "GEMINI", label: "Gemini", model: workspace?.geminiModel ?? "gemini-2.0-flash" });
+    configuredProviders.push({ id: "GEMINI", label: "Gemini", model: modelFor("GEMINI", workspace?.geminiModel) });
   }
   if (workspace?.localLlmUrl) {
-    const localModel = workspace?.localLlmModel ?? "llama3.1";
+    const localModel = modelFor("LOCAL", workspace?.localLlmModel);
     const localLabel = workspace?.localLlmUrl?.includes("ollama") || workspace?.localLlmUrl?.includes("11434")
       ? "Ollama"
       : workspace?.localLlmUrl?.includes("lmstudio") || workspace?.localLlmUrl?.includes("1234")

@@ -20,7 +20,7 @@ import {
  * Edits and "Ask now" apply to this module's memory, so the demo can be driven end to end.
  */
 
-const MODELS: Record<AiEngineId, string> = { chatgpt: "gpt-5", claude: "claude-opus-5-5", perplexity: "sonar", gemini: "gemini-2.5-flash" };
+const MODELS: Record<AiEngineId, string> = { chatgpt: "gpt-6.2-sol", claude: "claude-opus-5-5", perplexity: "sonar", gemini: "gemini-3.8-flash" };
 
 function rng(seed: number) {
   // Mix the seed first: a plain LCG gives nearly the same first value for every small seed.

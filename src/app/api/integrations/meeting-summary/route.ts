@@ -9,7 +9,8 @@ import { prisma } from "@/lib/prisma";
 import { getUserGoogleAuth } from "@/server/google-auth";
 import { getSlackBotToken } from "@/server/slack/client";
 import { getEffectiveUserOrNull, canComputeAiFor } from "@/server/auth/effective-user";
-import { lightModelFor, DEFAULT_MODELS } from "@/server/ai-provider";
+import { askClaude, chatCap, claudeText } from "@/server/ai-call";
+import { lightModelFor, modelFor } from "@/server/ai-provider";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
@@ -47,23 +48,23 @@ export async function POST(req: NextRequest) {
 
     if (provider === "OPENAI") {
       apiKey = aiKeyFor("OPENAI", workspace, "env");
-      model = workspace.openaiModel ?? DEFAULT_MODELS.OPENAI;
+      model = modelFor("OPENAI", workspace.openaiModel);
     } else if (provider === "GEMINI") {
       apiKey = aiKeyFor("GEMINI", workspace, "env");
-      model = workspace.geminiModel ?? DEFAULT_MODELS.GEMINI;
+      model = modelFor("GEMINI", workspace.geminiModel);
       baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
     } else if (provider === "LOCAL") {
       apiKey = readSecret(workspace.openaiApiKey) ?? "local";
-      model = workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL;
+      model = modelFor("LOCAL", workspace.localLlmModel);
       baseUrl = workspace.localLlmUrl ?? "http://localhost:11434/v1";
       await assertSafeAiBaseUrl({ provider, baseUrl }, workspace.id);
     } else {
       apiKey = aiKeyFor("ANTHROPIC", workspace, "env");
-      model = workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC;
+      model = modelFor("ANTHROPIC", workspace.anthropicModel);
     }
 
-    // A meeting summary is short, structured output — route it to the light tier (Haiku /
-    // gpt-4o-mini, ~3.75× cheaper) rather than full Sonnet. Model is part of the cache key,
+    // A meeting summary is short, structured output — route it to the light tier (Haiku and
+    // its equivalents, many times cheaper) rather than full Sonnet. Model is part of the cache key,
     // so this also invalidates any Sonnet-generated entries on first re-fetch.
     model = lightModelFor(provider, model);
 
@@ -276,9 +277,9 @@ Be concise. British English. No filler.`;
     if (provider === "ANTHROPIC") {
       const client = new Anthropic({ apiKey });
       const t0 = Date.now();
-      const response = await client.messages.create({
+      const response = await askClaude(client, {
         model,
-        max_tokens: 1024,
+        maxTokens: 1024,
         system: systemPrompt,
         messages: [{ role: "user", content: userPrompt }],
       });
@@ -291,14 +292,13 @@ Be concise. British English. No filler.`;
         usage: usageFromAnthropic(response.usage),
         latencyMs: Date.now() - t0,
       });
-      const block = response.content[0];
-      summary = block.type === "text" ? block.text : "";
+      summary = claudeText(response);
     } else {
       const openai = new OpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
       const t0 = Date.now();
       const response = await openai.chat.completions.create({
         model,
-        max_tokens: 1024,
+        ...chatCap(provider, model, 1024),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },

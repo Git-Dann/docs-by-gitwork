@@ -67,7 +67,7 @@ import type { ProductMap } from "@/types/pulse-map";
 import type { CapturedImage, ScanEvidence, ScanPages } from "@/types/pulse-evidence";
 import { saveScanImages } from "@/server/pulse-evidence/store";
 import { runVisualAgent } from "@/server/pulse-agents/visual-agent";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { modelFor } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { loadCheckPolicy } from "@/server/check-config";
 import { assertScannableUrl } from "@/server/pulse-lite/url-guard";
@@ -869,10 +869,10 @@ export async function createPulseScanRecord(input: {
       if (p === "LOCAL") return readSecret(workspace.openaiApiKey) ?? "local";
       return aiKeyFor("ANTHROPIC", workspace, "env");
     })(),
-    model: p === "OPENAI" ? (workspace.openaiModel ?? DEFAULT_MODELS.OPENAI) :
-           p === "GEMINI" ? (workspace.geminiModel ?? DEFAULT_MODELS.GEMINI) :
-           p === "LOCAL" ? (workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL) :
-           (workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC),
+    model: p === "OPENAI" ? modelFor("OPENAI", workspace.openaiModel) :
+           p === "GEMINI" ? modelFor("GEMINI", workspace.geminiModel) :
+           p === "LOCAL" ? modelFor("LOCAL", workspace.localLlmModel) :
+           modelFor("ANTHROPIC", workspace.anthropicModel),
     baseUrl: p === "GEMINI" ? "https://generativelanguage.googleapis.com/v1beta/openai/" :
              p === "LOCAL" ? (workspace.localLlmUrl ?? "http://localhost:11434/v1") :
              null,
@@ -971,10 +971,10 @@ export async function retryPulseScan(scanId: string): Promise<{
       if (p === "LOCAL") return readSecret(workspace.openaiApiKey) ?? "local";
       return aiKeyFor("ANTHROPIC", workspace, "env");
     })(),
-    model: p === "OPENAI" ? (workspace.openaiModel ?? DEFAULT_MODELS.OPENAI) :
-           p === "GEMINI" ? (workspace.geminiModel ?? DEFAULT_MODELS.GEMINI) :
-           p === "LOCAL" ? (workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL) :
-           (workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC),
+    model: p === "OPENAI" ? modelFor("OPENAI", workspace.openaiModel) :
+           p === "GEMINI" ? modelFor("GEMINI", workspace.geminiModel) :
+           p === "LOCAL" ? modelFor("LOCAL", workspace.localLlmModel) :
+           modelFor("ANTHROPIC", workspace.anthropicModel),
     baseUrl: p === "GEMINI" ? "https://generativelanguage.googleapis.com/v1beta/openai/" :
              p === "LOCAL" ? (workspace.localLlmUrl ?? "http://localhost:11434/v1") :
              null,
@@ -1036,10 +1036,10 @@ export async function reanalysePulseScan(
       if (p === "LOCAL") return readSecret(workspace.openaiApiKey) ?? "local";
       return aiKeyFor("ANTHROPIC", workspace, "env");
     })(),
-    model: p === "OPENAI" ? (workspace.openaiModel ?? DEFAULT_MODELS.OPENAI)
-         : p === "GEMINI" ? (workspace.geminiModel ?? DEFAULT_MODELS.GEMINI)
-         : p === "LOCAL"  ? (workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL)
-         : (workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC),
+    model: p === "OPENAI" ? modelFor("OPENAI", workspace.openaiModel)
+         : p === "GEMINI" ? modelFor("GEMINI", workspace.geminiModel)
+         : p === "LOCAL"  ? modelFor("LOCAL", workspace.localLlmModel)
+         : modelFor("ANTHROPIC", workspace.anthropicModel),
     baseUrl: p === "GEMINI" ? "https://generativelanguage.googleapis.com/v1beta/openai/"
            : p === "LOCAL"  ? (workspace.localLlmUrl ?? "http://localhost:11434/v1")
            : null,
@@ -1123,7 +1123,7 @@ export async function reanalysePulseScan(
           aiConfig,
           existing.workspaceId,
         ),
-        60_000,
+        80_000,
         "discovery kit",
       );
     } catch {
@@ -1535,7 +1535,7 @@ async function runAnalysisAsWorkspace(
               aiConfig,
               workspaceId,
             ),
-            60_000,
+            80_000,
             "discovery kit",
           ).catch(() => null)
         : Promise.resolve(null),
@@ -1546,7 +1546,7 @@ async function runAnalysisAsWorkspace(
               aiConfig,
               workspaceId,
             ),
-            45_000,
+            65_000,
             "competitor comparison",
           ).catch(() => null)
         : Promise.resolve(null),

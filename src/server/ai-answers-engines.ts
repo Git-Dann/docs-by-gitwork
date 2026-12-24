@@ -194,7 +194,7 @@ interface GeminiResponse {
     groundingMetadata?: { groundingChunks?: Array<{ web?: { uri?: string; title?: string } }> };
   }>;
   promptFeedback?: { blockReason?: string };
-  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number };
 }
 
 /**
@@ -228,7 +228,8 @@ async function askGemini({ question, apiKey, model, signal }: AskArgs): Promise<
     ...geminiAnswer(body),
     usage: {
       inputTokens: body.usageMetadata?.promptTokenCount ?? 0,
-      outputTokens: body.usageMetadata?.candidatesTokenCount ?? 0,
+      // Its thinking is billed as output and counted apart from the answer.
+      outputTokens: (body.usageMetadata?.candidatesTokenCount ?? 0) + (body.usageMetadata?.thoughtsTokenCount ?? 0),
       cachedInputTokens: 0,
     },
   };

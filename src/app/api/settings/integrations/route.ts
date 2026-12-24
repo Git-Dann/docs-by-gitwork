@@ -12,7 +12,7 @@ import { isAtLeast, isSuperAdmin } from "@/types/auth";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { recordAuditEntry } from "@/server/audit-log";
 import { authTest, getSlackBotToken } from "@/server/slack/client";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { modelFor } from "@/server/ai-provider";
 import { aiKeyFor, aiKeySource } from "@/server/ai-keys";
 import { readSecret, storeSecret } from "@/server/stored-secret";
 
@@ -117,15 +117,15 @@ export async function GET(request: Request) {
       aiProvider: workspace?.aiProvider ?? "ANTHROPIC",
       anthropicKeyMasked: anthropicKey ? maskKey(anthropicKey) : null,
       anthropicKeySource: aiKeySource("ANTHROPIC", workspace, "env"),
-      anthropicModel: workspace?.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC,
+      anthropicModel: modelFor("ANTHROPIC", workspace?.anthropicModel),
       openaiKeyMasked: openaiKey ? maskKey(openaiKey) : null,
       openaiKeySource: aiKeySource("OPENAI", workspace, "env"),
-      openaiModel: workspace?.openaiModel ?? DEFAULT_MODELS.OPENAI,
+      openaiModel: modelFor("OPENAI", workspace?.openaiModel),
       geminiKeyMasked: geminiKey ? maskKey(geminiKey) : null,
       geminiKeySource: aiKeySource("GEMINI", workspace, "env"),
-      geminiModel: workspace?.geminiModel ?? DEFAULT_MODELS.GEMINI,
+      geminiModel: modelFor("GEMINI", workspace?.geminiModel),
       localLlmUrl: workspace?.localLlmUrl ?? "",
-      localLlmModel: workspace?.localLlmModel ?? DEFAULT_MODELS.LOCAL,
+      localLlmModel: modelFor("LOCAL", workspace?.localLlmModel),
       externalApiKeyMasked: externalKey ? maskKey(externalKey) : null,
       externalApiKeySource: envKey ? "env" : workspace?.externalApiKey ? "database" : null,
       googleServiceAccountJsonSet: Boolean(workspace?.googleServiceAccountJson),

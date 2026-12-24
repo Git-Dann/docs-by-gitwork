@@ -7,7 +7,8 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { assertCan, canGenerateAi, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
-import { DEFAULT_MODELS } from "@/server/ai-provider";
+import { askClaude, chatCap, claudeText } from "@/server/ai-call";
+import { modelFor } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { requireSupportClient, requireSupportRow } from "@/server/support-scope";
@@ -37,19 +38,19 @@ export async function POST(
 
     if (provider === "OPENAI") {
       apiKey = aiKeyFor("OPENAI", workspace, "env");
-      model = workspace.openaiModel ?? DEFAULT_MODELS.OPENAI;
+      model = modelFor("OPENAI", workspace.openaiModel);
     } else if (provider === "GEMINI") {
       apiKey = aiKeyFor("GEMINI", workspace, "env");
-      model = workspace.geminiModel ?? DEFAULT_MODELS.GEMINI;
+      model = modelFor("GEMINI", workspace.geminiModel);
       baseUrl = "https://generativelanguage.googleapis.com/v1beta/openai";
     } else if (provider === "LOCAL") {
       apiKey = readSecret(workspace.openaiApiKey) ?? "local";
-      model = workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL;
+      model = modelFor("LOCAL", workspace.localLlmModel);
       baseUrl = workspace.localLlmUrl ?? "http://localhost:11434/v1";
       await assertSafeAiBaseUrl({ provider, baseUrl }, workspace.id);
     } else {
       apiKey = aiKeyFor("ANTHROPIC", workspace, "env");
-      model = workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC;
+      model = modelFor("ANTHROPIC", workspace.anthropicModel);
     }
 
     if (!apiKey) {
@@ -92,9 +93,9 @@ Write a professional reply to the customer's most recent message.`;
     if (provider === "ANTHROPIC") {
       const client = new Anthropic({ apiKey });
       const t0 = Date.now();
-      const response = await client.messages.create({
+      const response = await askClaude(client, {
         model,
-        max_tokens: 1024,
+        maxTokens: 1024,
         system: systemPrompt,
         messages: [{ role: "user", content: userPrompt }],
       });
@@ -108,14 +109,13 @@ Write a professional reply to the customer's most recent message.`;
         usage: usageFromAnthropic(response.usage),
         latencyMs: Date.now() - t0,
       });
-      const block = response.content[0];
-      draft = block.type === "text" ? block.text : "";
+      draft = claudeText(response);
     } else {
       const openai = new OpenAI({ apiKey, ...(baseUrl ? { baseURL: baseUrl } : {}) });
       const t0 = Date.now();
       const response = await openai.chat.completions.create({
         model,
-        max_tokens: 1024,
+        ...chatCap(provider, model, 1024),
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: userPrompt },
