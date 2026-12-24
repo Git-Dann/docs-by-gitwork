@@ -4,23 +4,19 @@ import Link from "next/link";
 import { BuildingOffice2Icon } from "@heroicons/react/24/solid";
 import { NewTaskButton } from "@/components/tasks/new-task-button";
 import { useClientList } from "@/hooks/use-proposals";
-import type { WidgetSize } from "@/components/app-overview";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 import type { ClientListItem } from "@/types/client";
 import { SkeletonRows } from "@/components/ui/motion/skeleton";
-import { StatusDot } from "@/components/ui/motion/status-dot";
 import { Avatar } from "@/components/ui/avatar";
 import { TileHeader } from "@/components/dashboard/tile-header";
 
 /**
- * 03 // CLIENTS — summarised active-client cards. Built per Dan's HQ-pass-2 ask:
- *  - per-client card with logo (or initials fallback) + name + small mono
- *    stat line that matches the Portal cards' aesthetic, but compact
- *  - PENDING_REVIEW status pill (ACTIVE is the default, no pill needed)
- *  - inner scroll inside the bento tile so a long list doesn't blow out the
- *    grid height
+ * `NN // CLIENTS`: every client the viewer can open, active first, with a small mono stat line
+ * and the people on it. Scrolls inside the tile. A client's delivery health is on its own page:
+ * the "need a look" count and dots came off here as they did off Portal (§396, §486).
  */
-export default function ClientsWidget({ index }: { size: WidgetSize; index: number }) {
-  const { data, isLoading } = useClientList();
+export default function ClientsWidget({ index }: { index: number }) {
+  const { data, isLoading, isFetching, refetch } = useClientList();
 
   if (isLoading) {
     return (
@@ -31,14 +27,22 @@ export default function ClientsWidget({ index }: { size: WidgetSize; index: numb
     );
   }
 
-  const clients = data?.clients ?? [];
+  if (!data) {
+    return (
+      <div className="flex h-full flex-col">
+        <TileHeader index={index} label="CLIENTS" href="/app/portal" />
+        <LoadFailed what="your clients" onRetry={() => void refetch()} retrying={isFetching} />
+      </div>
+    );
+  }
+
+  const clients = data.clients ?? [];
   // Active first, then most-recently-updated within each bucket.
   const sorted = [...clients].sort((a, b) => {
     if (a.status !== b.status) return a.status === "ACTIVE" ? -1 : 1;
     return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
   });
-  // Red/amber delivery health is the one thing worth surfacing in the header.
-  const attention = sorted.filter((c) => c.health && c.health.level !== "green").length;
+  const active = sorted.filter((c) => c.status === "ACTIVE").length;
 
   return (
     <div className="flex h-full flex-col">
@@ -46,8 +50,7 @@ export default function ClientsWidget({ index }: { size: WidgetSize; index: numb
         index={index}
         label="CLIENTS"
         href="/app/portal"
-        status={attention > 0 ? `${attention} NEED A LOOK` : sorted.length > 0 ? `${sorted.length} ACTIVE` : null}
-        statusTone={attention > 0 ? "warning" : "muted"}
+        status={active > 0 ? `${active} ACTIVE` : null}
       />
       {sorted.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-1.5 p-4 text-center">
@@ -111,14 +114,7 @@ function ClientRow({ client }: { client: ClientListItem }) {
 
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <p className="truncate text-sm font-medium text-[var(--text-1)]">{client.name}</p>
-            {client.health && client.health.level !== "green" ? (
-              <StatusDot
-                size="xs"
-                tone={client.health.level === "red" ? "danger" : "warning"}
-                label={client.health.reasons.join(" · ") || "Needs a look"}
-              />
-            ) : null}
+            <p className="truncate text-sm font-medium text-[var(--text-1)]" title={client.name}>{client.name}</p>
             {client.status === "PENDING_REVIEW" ? (
               <span className="shrink-0 rounded-[4px] bg-amber-50 px-1.5 py-0.5 text-[9px] font-medium text-amber-700">
                 Pending
@@ -145,7 +141,8 @@ function ClientRow({ client }: { client: ClientListItem }) {
       <NewTaskButton
         clientId={client.id}
         clientName={client.name}
-        className="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100"
+        // Shown on hover, except where there is no hover.
+        className="opacity-0 transition group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100"
       />
     </div>
   );

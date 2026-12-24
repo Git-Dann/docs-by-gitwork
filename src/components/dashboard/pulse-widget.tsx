@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePulseStats, usePulseScans } from "@/hooks/use-pulse";
 import { usePermissions } from "@/hooks/use-permissions";
-import type { WidgetSize } from "@/components/app-overview";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 import type { PulseScanListItem } from "@/types/pulse";
 import { SkeletonWidget } from "@/components/ui/motion/skeleton";
 import { TileHeader } from "@/components/dashboard/tile-header";
@@ -36,16 +36,10 @@ function scoreColour(score: number | null): string {
 }
 
 /** Nothing scanned yet — say so, and give them the one action that fixes it. */
-function EmptyState({ compact }: { compact: boolean }) {
+function EmptyState() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 px-4 text-center">
       <p className="text-sm text-[var(--text-2)]">No scans yet</p>
-      {!compact ? (
-        <p className="max-w-[34ch] text-xs leading-5 text-[var(--text-4)]">
-          Paste a URL and Pulse checks it against the full catalogue — security, SEO,
-          accessibility, compliance and more.
-        </p>
-      ) : null}
       <Link
         href="/app/pulse/new"
         className="mt-1 inline-flex items-center rounded-[6px] bg-[var(--brand-700)] px-3 py-1.5 text-xs font-medium text-white transition hover:bg-[var(--brand-800)]"
@@ -57,13 +51,13 @@ function EmptyState({ compact }: { compact: boolean }) {
 }
 
 /** One scan row — name on the left, its score on the right. */
-function ScanRow({ scan, size }: { scan: { id: string; projectName: string; healthScore: number | null }; size: "sm" | "md" }) {
+function ScanRow({ scan }: { scan: { id: string; projectName: string; healthScore: number | null } }) {
   return (
     <Link
       href={`/app/pulse/${scan.id}`}
       className="flex items-center justify-between rounded-[6px] px-2 py-1 transition-colors hover:bg-[var(--surface-1)]"
     >
-      <span className={`truncate ${size === "sm" ? "text-xs" : "text-sm"} text-[var(--text-1)]`}>
+      <span className="truncate text-xs text-[var(--text-1)]" title={scan.projectName || "Untitled"}>
         {scan.projectName || "Untitled"}
       </span>
       {scan.healthScore != null ? (
@@ -137,7 +131,7 @@ function TierDistribution({ tiers }: { tiers: { green: number; amber: number; re
   );
 }
 
-export default function PulseWidget({ size, index }: { size: WidgetSize; index: number }) {
+export default function PulseWidget({ index }: { index: number }) {
   const { isExternal } = usePermissions();
 
   // Only one of these is ever enabled, so a guest never fires the request that 403s and
@@ -153,7 +147,7 @@ export default function PulseWidget({ size, index }: { size: WidgetSize; index: 
   if (failed) {
     return (
       <WidgetFrame index={index}>
-        <p className="px-4 py-6 text-sm text-[var(--text-3)]">Couldn&apos;t load Pulse just now.</p>
+        <LoadFailed what="Pulse" onRetry={() => void (isExternal ? mineQuery : statsQuery).refetch()} retrying={statsQuery.isFetching || mineQuery.isFetching} />
       </WidgetFrame>
     );
   }
@@ -164,7 +158,7 @@ export default function PulseWidget({ size, index }: { size: WidgetSize; index: 
     if (mine.length === 0) {
       return (
         <WidgetFrame index={index}>
-          <EmptyState compact={size === "sm"} />
+          <EmptyState />
         </WidgetFrame>
       );
     }
@@ -199,8 +193,8 @@ export default function PulseWidget({ size, index }: { size: WidgetSize; index: 
             </span>
           </div>
           <div className="mt-2 space-y-0.5">
-            {mine.slice(0, size === "sm" ? 3 : 5).map((s) => (
-              <ScanRow key={s.id} scan={s} size={size === "sm" ? "sm" : "md"} />
+            {mine.slice(0, 3).map((s) => (
+              <ScanRow key={s.id} scan={s} />
             ))}
           </div>
         </div>
@@ -221,15 +215,13 @@ export default function PulseWidget({ size, index }: { size: WidgetSize; index: 
   if (stats.totalScans === 0) {
     return (
       <WidgetFrame index={index}>
-        <EmptyState compact={size === "sm"} />
+        <EmptyState />
       </WidgetFrame>
     );
   }
 
   const total = stats.healthTiers.green + stats.healthTiers.amber + stats.healthTiers.red;
-  const pct = (n: number) => (total > 0 ? Math.round((n / total) * 100) : 0);
 
-  if (size === "sm") {
     return (
       <WidgetFrame index={index} status={stats.totalCriticalGaps > 0 ? `${stats.totalCriticalGaps} CRITICAL` : null}>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-3 pt-3">
@@ -244,83 +236,12 @@ export default function PulseWidget({ size, index }: { size: WidgetSize; index: 
           </div>
           <div className="mt-2 min-h-0 flex-1 space-y-0.5 overflow-y-auto">
             {stats.recentScans.slice(0, 2).map((scan) => (
-              <ScanRow key={scan.id} scan={scan} size="sm" />
+              <ScanRow key={scan.id} scan={scan} />
             ))}
           </div>
         </div>
       </WidgetFrame>
     );
-  }
-
-  return (
-    <WidgetFrame index={index}>
-      <div className="flex flex-1 flex-col overflow-hidden p-4">
-        <div className="flex items-center gap-4">
-          <div>
-            <p
-              className={`text-3xl tabular-nums leading-none ${scoreColour(stats.avgHealthScore)}`}
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {stats.avgHealthScore ?? "—"}
-            </p>
-            <p className="mt-0.5 text-xs text-[var(--text-3)]">avg score</p>
-          </div>
-
-          <div className="flex flex-1 flex-col gap-1.5">
-            {(["green", "amber", "red"] as const).map((tier) => (
-              <div key={tier} className="flex items-center gap-2">
-                <span
-                  className="w-8 text-right text-xs tabular-nums text-[var(--text-4)]"
-                  style={{ fontFamily: "var(--font-mono)" }}
-                >
-                  {pct(stats.healthTiers[tier])}%
-                </span>
-                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-[var(--surface-2)]">
-                  <div
-                    className="h-full rounded-full transition-all duration-500"
-                    style={{
-                      width: `${pct(stats.healthTiers[tier])}%`,
-                      backgroundColor:
-                        tier === "green" ? "var(--success-500)"
-                        : tier === "amber" ? "var(--warning-500)"
-                        : "var(--danger-500)",
-                    }}
-                  />
-                </div>
-                <span
-                  className="w-4 text-xs tabular-nums text-[var(--text-4)]"
-                  style={{ fontFamily: "var(--font-mono)" }}
-                >
-                  {stats.healthTiers[tier]}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          {stats.totalCriticalGaps > 0 && (
-            <div className="rounded-[6px] bg-[var(--danger-50)] px-2 py-1.5 text-center">
-              <p
-                className="text-xl tabular-nums leading-none text-[var(--danger-500)]"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                {stats.totalCriticalGaps}
-              </p>
-              <p className="mt-0.5 text-xs text-[var(--danger-500)]">critical</p>
-            </div>
-          )}
-        </div>
-
-        <div className="mt-3 flex-1 overflow-y-auto">
-          <p className="mb-1.5 text-xs font-medium text-[var(--text-3)]">Recent scans</p>
-          <div className="space-y-0.5">
-            {stats.recentScans.slice(0, size === "lg" ? 7 : 4).map((scan) => (
-              <ScanRow key={scan.id} scan={scan} size="md" />
-            ))}
-          </div>
-        </div>
-      </div>
-    </WidgetFrame>
-  );
 }
 
 /** The average health, counting up when it arrives. */

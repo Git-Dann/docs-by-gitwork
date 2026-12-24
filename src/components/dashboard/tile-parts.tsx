@@ -13,6 +13,31 @@ import { CountUp } from "@/components/dashboard/count-up";
 
 export const MONO = { fontFamily: "var(--font-mono)" } as const;
 
+/**
+ * A tile or card whose data didn't arrive. Say so, and offer another go: a failed request must
+ * never be drawn as 0, "all clear" or "not connected" (§486).
+ */
+export function LoadFailed({ what, onRetry, retrying = false }: { what: string; onRetry?: () => void; retrying?: boolean }) {
+  return (
+    <p className="p-4 text-sm text-[var(--text-3)]" role="status" data-hq-failed>
+      Couldn&apos;t load {what} just now.
+      {onRetry ? (
+        <>
+          {" "}
+          <button
+            type="button"
+            onClick={onRetry}
+            disabled={retrying}
+            className="font-medium text-[var(--brand-700)] hover:underline disabled:opacity-50"
+          >
+            {retrying ? "Trying…" : "Try again"}
+          </button>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
 /** The one figure a tile is about: a DM Serif numeral that counts up, and what it counts. */
 export function BigFigure({ value, unit }: { value: number | null; unit: string }) {
   return (

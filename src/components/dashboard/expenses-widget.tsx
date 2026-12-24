@@ -4,7 +4,7 @@ import { TileHeader } from "@/components/dashboard/tile-header";
 import { CountUp } from "@/components/dashboard/count-up";
 
 import { useExpenses } from "@/hooks/use-backstage";
-import type { WidgetSize } from "@/components/app-overview";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
 import { SkeletonWidget } from "@/components/ui/motion/skeleton";
 
 /**
@@ -20,7 +20,7 @@ function money(amount: number, currency: string): string {
   }
 }
 
-export default function ExpensesWidget({ index }: { size: WidgetSize; index: number }) {
+export default function ExpensesWidget({ index }: { index: number }) {
   const waiting = useExpenses("team", "SUBMITTED");
   if (waiting.isPending) return <SkeletonWidget />;
 
@@ -33,11 +33,10 @@ export default function ExpensesWidget({ index }: { size: WidgetSize; index: num
   return (
     <div className="flex h-full flex-col">
       <TileHeader index={index} label="EXPENSES" href="/app/backstage?area=expenses" hrefLabel="Expenses" />
-      <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
-        {waiting.isError ? (
-          <p className="text-xs text-[var(--text-3)]">Couldn&apos;t load expenses.</p>
-        ) : (
-          <>
+      {!waiting.data ? (
+        <LoadFailed what="expenses" onRetry={() => void waiting.refetch()} retrying={waiting.isFetching} />
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col gap-3 p-4">
             <p className="flex flex-wrap items-baseline gap-x-1.5">
               <span className="text-[34px] leading-none text-[var(--text-1)]" style={{ fontFamily: "var(--font-display)" }}>
                 <CountUp value={rows.length} />
@@ -64,9 +63,8 @@ export default function ExpensesWidget({ index }: { size: WidgetSize; index: num
                 </ul>
               )}
             </div>
-          </>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
