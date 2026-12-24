@@ -16,7 +16,7 @@ import {
   seedHandbookArticles,
 } from "@/server/handbook-catalog";
 
-/** The built-in Handbook articles: what they say, and how a new version of them reaches the app (§487). */
+/** The built-in Handbook articles: what they say, and how a new version of them reaches the app (§488). */
 const slugs = new Set(HANDBOOK_SEED.map((a) => a.slug));
 
 describe("the built-in articles", () => {
@@ -57,6 +57,12 @@ describe("the built-in articles", () => {
 });
 
 describe("shipping a new version", () => {
+  it("⚠️ knows the text articles first went out with, so one nobody edited isn't kept for good", () => {
+    // These were changed after their version shipped, without a bump, so live still has the first text.
+    expect(HANDBOOK_SHIPPED["4-first"]).toEqual({ "language-sql": "a83f93e5fb9fbd94", "language-bash-shell": "fd440d54ce4488ed" });
+    expect(HANDBOOK_SHIPPED["5-first"]).toEqual({ "using-pulse": "51cfbbe1726335a0" });
+  });
+
   const [first, second] = HANDBOOK_SEED;
   const asShipped = (a: (typeof HANDBOOK_SEED)[number]) => ({
     id: `row-${a.slug}`,

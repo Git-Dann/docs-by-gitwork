@@ -237,7 +237,7 @@ export async function updateHandbookArticle(
   if (!existing) return null;
 
   // Whoever changes the text is its author. Pinning and publishing aren't writing, so they leave
-  // the name alone, and pinning isn't an update, so it leaves the date alone too (§487).
+  // the name alone, and pinning isn't an update, so it leaves the date alone too (§488).
   const textChanged =
     (data.title !== undefined && data.title !== existing.title) ||
     (data.summary !== undefined && (data.summary ?? "").trim() !== existing.summary) ||
@@ -296,7 +296,7 @@ export async function deleteHandbookArticle(workspaceId: string, id: string): Pr
 
 /**
  * Best-effort read counter — never blocks or throws into the read path. Raw SQL because any Prisma
- * update also sets `updatedAt`, so opening an article used to mark it "Updated" today (§487).
+ * update also sets `updatedAt`, so opening an article used to mark it "Updated" today (§488).
  */
 export async function recordHandbookView(workspaceId: string, id: string): Promise<void> {
   try {

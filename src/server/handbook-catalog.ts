@@ -11,12 +11,12 @@ import shipped from "@/server/handbook-shipped.json";
 //
 // To change a built-in article: edit it, bump HANDBOOK_SEED_VERSION, run `npm run handbook:shipped`.
 // The next deploy updates it, unless somebody has edited that article in the app: their version
-// is kept (§487). handbook-shipped.json remembers the fingerprint of every article each version
+// is kept (§488). handbook-shipped.json remembers the fingerprint of every article each version
 // shipped, which is how "edited" is told from "untouched".
 
 // v1 = initial skeletons; v2 = fleshed-out articles; v3 = language guides, hidden search keywords;
 // v4 = infographic-style content; v5 = Using Pulse; v6 = every article rewritten
-// with checked figures and sources, and nine new ones (§487).
+// with checked figures and sources, and nine new ones (§488).
 export const HANDBOOK_SEED_VERSION = 6;
 
 export interface SeedArticle {
@@ -362,7 +362,11 @@ export function handbookFingerprint(a: Fingerprinted): string {
     .slice(0, 16);
 }
 
-/** version → slug → fingerprint, for every version of the seed that has shipped. */
+/**
+ * version → slug → fingerprint, for every version of the seed that has shipped. The "-first" keys
+ * are the text a version first went out with, for articles changed later without a version bump:
+ * live has the first text, and without it here an article nobody edited would be kept for good.
+ */
 export const HANDBOOK_SHIPPED: Record<string, Record<string, string>> = shipped;
 
 /** True when this is exactly the text some version of Foundry shipped, so nobody has edited it. */
@@ -420,7 +424,7 @@ export async function seedHandbookArticles(workspaceId: string): Promise<number>
     } else {
       // Slugs are unique across every business, so this could be somebody else's article.
       if (existing.workspaceId !== workspaceId || !isShippedText(a.slug, existing)) continue;
-      // Nobody wrote on it, so nobody is its author: pinning used to record one (§487).
+      // Nobody wrote on it, so nobody is its author: pinning used to record one (§488).
       await prisma.handbookArticle.update({ where: { id: existing.id }, data: { ...text, authorId: null } });
     }
     written += 1;

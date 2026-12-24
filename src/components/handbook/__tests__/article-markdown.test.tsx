@@ -4,7 +4,7 @@ import { ArticleMarkdown, parseBlocks } from "@/components/handbook/article-mark
 import { HANDBOOK_BODIES } from "@/server/handbook-bodies";
 
 /**
- * The Handbook's reader (§487). The editor re-parses on every keystroke for its live preview, so a
+ * The Handbook's reader (§488). The editor re-parses on every keystroke for its live preview, so a
  * half-typed line must render as text: `:::` alone used to loop forever and freeze the tab.
  */
 const html = (content: string) => renderToStaticMarkup(<ArticleMarkdown content={content} />);

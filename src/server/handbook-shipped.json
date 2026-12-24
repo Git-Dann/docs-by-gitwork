@@ -93,7 +93,7 @@
     "working-with-ai-providers": "e17ce28cb91fbb0e",
     "webhooks-and-integrations": "9940b3c229ebb113",
     "security-baseline": "5a3e689f285c62b0",
-    "handling-secrets-and-credentials": "732ba0b46375cb9b",
+    "handling-secrets-and-credentials": "4966eed2353a4662",
     "data-protection-and-privacy": "d3881d8262892108",
     "dependencies-and-supply-chain": "0b1ae03a5ad42eaf",
     "standups-and-communication": "3633f1ca3c3953b5",
@@ -108,5 +108,12 @@
     "language-sql": "55da32aca73cd82f",
     "language-css-tailwind": "8bd4973f95e342da",
     "language-bash-shell": "d9749f7d2bd00ca7"
+  },
+  "4-first": {
+    "language-sql": "a83f93e5fb9fbd94",
+    "language-bash-shell": "fd440d54ce4488ed"
+  },
+  "5-first": {
+    "using-pulse": "51cfbbe1726335a0"
   }
 }

@@ -22,7 +22,7 @@ vi.mock("@/server/auth/effective-user", async (original) => ({
 import { GET as list, POST } from "@/app/api/handbook/route";
 import { DELETE, GET as read, PATCH } from "@/app/api/handbook/[id]/route";
 
-/** Everyone inside the business reads the Handbook; Admins write it and see drafts (§487). */
+/** Everyone inside the business reads the Handbook; Admins write it and see drafts (§488). */
 const req = (method = "GET", body?: unknown) =>
   new NextRequest("http://x/api/handbook", { method, ...(body ? { body: JSON.stringify(body) } : {}) });
 const at = { params: Promise.resolve({ id: "a1" }) };

@@ -10155,7 +10155,7 @@ A pass over HQ for fixes, not features.
   always off, and the client helpers only those used. Their API routes stay.
 - "N need a look" and its dots on Clients, as §396 did in Portal.
 
-## §487 — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
+## §488 — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
 
 Dan asked for a review with fixes rather than features, then for the articles to be brought up to
 date and filled out. All 31 are rewritten, nine are new (testing, UI copy, accessibility, web
@@ -10191,3 +10191,7 @@ the incident advice above included. Check those by hand.
 - Delete is on the article page, behind a confirmation, and off the cards.
 - `.nvmrc` and `.node-version` said Node 22 while the install needs 26, and the README's setup steps
   missed `.env` and the `vector` extension.
+- ⚠️ `handbook-shipped.json` also holds the text an article **first** went out with (`4-first`,
+  `5-first`). SQL, Bash and Using Pulse were changed after their version shipped without a bump, so
+  live never got those edits; without the first text they'd have been taken for edited and kept.
+- The leaked-secret steps say which secrets a deploy doesn't change, so a leaked one isn't left working.
