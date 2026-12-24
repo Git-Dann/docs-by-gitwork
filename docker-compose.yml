@@ -1,14 +1,11 @@
 services:
   db:
-    # Must ship the pgvector extension — bootstrap.ts runs CREATE EXTENSION
-    # IF NOT EXISTS vector on every boot for Care's semantic search (CLAUDE.md
-    # §23). Plain postgres:17-alpine never had it, so that call has been
-    # failing on every deploy. No alpine build of pgvector/pgvector exists
-    # (Debian-only), so this crosses musl → glibc under the existing
-    # en_US.utf8-collated data directory — safe, but a `REINDEX DATABASE`
-    # is required once after the image changes to rebuild any collation-
-    # dependent text indexes under the new libc's sort rules.
-    image: pgvector/pgvector:pg17
+    # Postgres 17 with pgvector (the app's vector columns need it). Pinned to the exact pgvector AND
+    # Debian (§496): `pg17` moved to pgvector 1.0 and Debian 13 in December 2026, and a different
+    # Debian sorts text differently, which quietly corrupts text indexes. To change Debian, plan it
+    # and run REINDEX DATABASE straight after. checks.yml and docker-compose-staging.yml use the
+    # same image. The deploy log prints what is running ("Database: ...").
+    image: pgvector/pgvector:0.8.7-pg17-bookworm
     container_name: foundry-db
     restart: unless-stopped
     environment:
