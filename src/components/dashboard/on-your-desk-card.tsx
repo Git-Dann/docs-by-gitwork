@@ -30,6 +30,7 @@ import type { TaskDTO, TaskStatus } from "@/types/tasks";
 import { pushTaskToSlack } from "@/lib/api";
 import { useProposalList } from "@/hooks/use-proposals";
 import { useStaffingAlerts } from "@/hooks/use-backstage";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { LeaveType, StaffingAlert } from "@/types/backstage";
 import { formatDateRange, formatDay } from "@/components/backstage/format";
 import { CalendarDaysIcon, GlobeAltIcon } from "@heroicons/react/24/solid";
@@ -70,7 +71,10 @@ interface OnYourDeskCardProps {
   index: number;
 }
 
-export function OnYourDeskCard({ canApproveLeave, canReviewExpenses, canSeeTasks, canSeeSignoff, index }: OnYourDeskCardProps) {
+export function OnYourDeskCard({ canApproveLeave, canReviewExpenses, canSeeTasks, canSeeSignoff: maySeeSignoff, index }: OnYourDeskCardProps) {
+  // A business without Docs or Backstage is refused those reads for good: not a failure to retry.
+  const { hasModule } = usePermissions();
+  const canSeeSignoff = maySeeSignoff && hasModule("proposals");
   // Tasks — scoped to the current user's assignments. A super admin/admin doesn't
   // want the whole workspace's 242 overdue bleeding into their "On your desk"
   // (that's a Portal-level concern); they want what THEY own.
@@ -201,7 +205,7 @@ export function OnYourDeskCard({ canApproveLeave, canReviewExpenses, canSeeTasks
     { on: canApproveLeave, q: leaveQuery, what: "leave requests" },
     { on: canReviewExpenses, q: expensesQuery, what: "expenses" },
     { on: canSeeSignoff, q: proposalQuery, what: "sign-offs" },
-    { on: true, q: staffingAlerts, what: "who's away" },
+    { on: hasModule("backstage"), q: staffingAlerts, what: "who's away" },
   ].filter((x) => x.on);
   const missing = sources.filter((x) => x.q.isError && !x.q.data);
 
