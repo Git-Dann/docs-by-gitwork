@@ -6,6 +6,9 @@
  * how alike two names are.
  */
 
+/** A value written into a script: JSON, with what could end a tag or a line escaped too. */
+const js = (value: unknown) => JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`);
+
 const LIB = String.raw`
   const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/[‘’‛]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').replace(/^[\s*:]+|[\s*:…]+$/g, '').trim();
   const squash = (s) => norm(s).replace(/[\s\-_.'"!?,&+]/g, '');
@@ -130,7 +133,7 @@ export interface FindResult {
 /** Finds one thing the way a person describes it, and leaves it on window.__pulseFound. */
 export function findScript(q: FindQuery): string {
   return `(() => { ${LIB}
-  const q = ${JSON.stringify(q)};
+  const q = ${js(q)};
   window.__pulseFound = null;
   const out = { score: 0, name: '', noun: '', count: 0, disabled: false, hidden: null, near: [], others: [], badSelector: false };
   const seeText = () => {
@@ -264,7 +267,7 @@ export function chooseScript(option: string): string {
   return `(() => { ${LIB}
   const el = window.__pulseFound; if (!el || el.tagName !== 'SELECT') return { native: false };
   const opts = [...el.options].filter((o) => !o.disabled);
-  let hit = null, top = 0; for (const o of opts) { const s = Math.max(score(o.text, 'text', ${JSON.stringify(option)}), norm(o.value) === norm(${JSON.stringify(option)}) ? 90 : 0); if (s > top) { top = s; hit = o; } }
+  let hit = null, top = 0; for (const o of opts) { const s = Math.max(score(o.text, 'text', ${js(option)}), norm(o.value) === norm(${js(option)}) ? 90 : 0); if (s > top) { top = s; hit = o; } }
   return { native: true, value: hit ? hit.value : null, options: opts.map((o) => o.text.trim()).filter(Boolean).slice(0, 12) };
 })()`;
 }
@@ -272,7 +275,7 @@ export function chooseScript(option: string): string {
 export function findOptionScript(option: string): string {
   return `(() => { ${LIB}
   const pool = (all('[role=option], [role=listbox] li, [role=menuitemradio], [role=menu] li, .select__option') || []).filter(visible);
-  let hit = null, top = 0; for (const o of pool) { const s = score(textOf(o), 'text', ${JSON.stringify(option)}); if (s > top) { top = s; hit = o; } }
+  let hit = null, top = 0; for (const o of pool) { const s = score(textOf(o), 'text', ${js(option)}); if (s > top) { top = s; hit = o; } }
   window.__pulseFound = hit;
   return { found: Boolean(hit), options: pool.map((o) => textOf(o).replace(/\\s+/g, ' ').trim()).filter(Boolean).slice(0, 12) };
 })()`;
@@ -287,7 +290,7 @@ export function textScript(want: string): string {
   let text = document.body ? document.body.innerText : '';
   for (const r of roots().slice(1)) for (const c of r.children) if (visible(c)) text += '\\n' + (c.innerText || '');
   for (const i of (all('input[type=submit], input[type=button], input[type=text], input[type=search], input:not([type]), textarea') || [])) if (visible(i) && i.value && !i.__pulseSecret && !i.__pulseTyped) text += '\\n' + i.value;
-  const flat = norm(text), w = norm(${JSON.stringify(want)});
+  const flat = norm(text), w = norm(${js(want)});
   let near = '', like = 0;
   if (!flat.includes(w)) for (const line of text.split('\\n').slice(0, 1500)) { const l = line.trim(); if (!l || l.length > 160) continue; const a = alike(l, w); if (a > like) { like = a; near = l; } }
   return { has: Boolean(w) && flat.includes(w), near: like >= 0.5 ? near.slice(0, 120) : '', words: flat ? flat.split(' ').length : 0, ready: document.readyState };
@@ -309,7 +312,7 @@ export const HUMAN_CHECK_SCRIPT = `(() => { ${LIB}
  */
 export function maskScript(values: readonly string[]): string {
   return `(() => { ${LIB}
-  const values = ${JSON.stringify(values)}.map((v) => v.toLowerCase()).filter(Boolean);
+  const values = ${js(values)}.map((v) => v.toLowerCase()).filter(Boolean);
   const holds = (s) => { const l = String(s || '').toLowerCase(); return values.some((v) => l.includes(v)); };
   const cover = (el) => { el.style.setProperty('color', 'transparent', 'important'); el.style.setProperty('-webkit-text-fill-color', 'transparent', 'important'); el.style.setProperty('text-shadow', 'none', 'important'); el.style.setProperty('caret-color', 'transparent', 'important'); el.style.setProperty('background', '#cfcfcf', 'important'); el.style.setProperty('transition', 'none', 'important'); };
   for (const r of roots()) {

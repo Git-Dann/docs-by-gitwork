@@ -567,7 +567,7 @@ function resolveJs(ctx: ResolveContext, file: string, spec: string): Resolution 
     }
     if (best) {
       for (const t of best.targets) {
-        const hit = firstExisting(ctx, jsCandidates(joinRel(t.replace("*", best.star))));
+        const hit = firstExisting(ctx, jsCandidates(joinRel(t.split("*").join(best.star))));
         if (hit.length) return internal(hit);
       }
       return internal([]);

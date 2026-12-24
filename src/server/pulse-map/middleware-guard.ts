@@ -5,6 +5,7 @@
  * around its refusals. Where the code is not one of the shapes read here, the answer is "unclear".
  * A matcher is never turned into a regular expression: it is a stranger's input.
  */
+import { escapeRegex } from "@/lib/escape-regex";
 import type { MapRoute } from "@/types/pulse-map";
 import { closing, SourceIndex, textsIn, type ParsedSource } from "./source-index";
 
@@ -63,14 +64,14 @@ function pathsIn(src: ParsedSource, code: string, turns = 3): string[] {
 /** `const isApp = pathname.startsWith("/app")` inside the middleware itself. */
 function localValue(src: ParsedSource, name: string): string | null {
   if (!/public|protect|route|path|api|app|page|auth|private|admin|open|login|allow|skip|is[A-Z]/i.test(name)) return null;
-  const m = new RegExp(`\\b(?:const|let|var)\\s+${name.replace(/\$/g, "\\$")}\\s*=\\s*([^;]{1,1500}?)(?:;|\\n\\s*(?:const|let|if|return|\\}))`).exec(src.code);
+  const m = new RegExp(`\\b(?:const|let|var)\\s+${escapeRegex(name)}\\s*=\\s*([^;]{1,1500}?)(?:;|\\n\\s*(?:const|let|if|return|\\}))`).exec(src.code);
   return m ? m[1] : null;
 }
 
 /** `const t = await getToken({ req }); if (!t)`: the name says nothing, what it was set from does. */
 const setFromWho = (code: string, test: string) => {
   const name = /^\s*!\s*([A-Za-z_$]\w*)\s*$/.exec(test)?.[1];
-  return name !== undefined && ASKS_WHO.test(new RegExp(`\\b(?:const|let|var)\\s+${name.replace(/\$/g, "\\$")}\\s*=\\s*([^;\\n]{1,300})`).exec(code)?.[1] ?? "");
+  return name !== undefined && ASKS_WHO.test(new RegExp(`\\b(?:const|let|var)\\s+${escapeRegex(name)}\\s*=\\s*([^;\\n]{1,300})`).exec(code)?.[1] ?? "");
 };
 
 export function rulesOf(src: ParsedSource, code: string): Rules {

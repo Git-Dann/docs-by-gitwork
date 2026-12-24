@@ -3,7 +3,8 @@
 import { kitDns, kitFiles, STACKS, type FixKit, type ReadyFix } from "./index";
 import { txtQuoted, txtStrings } from "./dns";
 
-const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\n/g, "<br>");
+/** Inside a code span, where only the pipe needs a backslash: a doubled one would be copied into DNS. */
+const cell = (s: string) => s.split("|").join("\\|").replace(/\n/g, "<br>");
 
 /** A fence longer than any run of backticks inside, so nothing a file holds can end it. */
 export function fenced(content: string, language = ""): string {

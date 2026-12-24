@@ -18,10 +18,11 @@
 // report with checks about something the product does not do, which is the defect.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { escapeRegex } from "@/lib/escape-regex";
 import type { ProductFeature } from "./check-relevance";
 
 function hrefTo(lowerHtml: string, paths: readonly string[]): boolean {
-  return paths.some((path) => new RegExp(`href=["'](?:https?://[^"']*)?${path.replace(/\//g, "\\/")}(?:[/?#"']|$)`, "i").test(lowerHtml));
+  return paths.some((path) => new RegExp(`href=["'](?:https?://[^"']*)?${escapeRegex(path)}(?:[/?#"']|$)`, "i").test(lowerHtml));
 }
 
 /**

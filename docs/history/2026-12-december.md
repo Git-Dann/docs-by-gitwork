@@ -10014,5 +10014,7 @@ code. None of it uses AI, and nothing was copied.
 **Safety and truth**
 - ⚠️ A repository is a stranger's input. A file of 400 KB of blank lines held the map for over a
   minute; long runs are cut short before any pattern reads them (`src/lib/pulse-map/squash.ts`).
+  The search for `"use client"` had the same fault on a run of slashes; one safe pattern (`USE_CLIENT`)
+  now serves both places that ask.
 - A key on a minified line is judged by the text beside it. The word "sample" anywhere in the bundle
   used to excuse a live key.

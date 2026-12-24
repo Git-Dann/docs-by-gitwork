@@ -409,22 +409,23 @@ export interface FetchedPage {
 
 function decodeEntities(s: string): string {
   return s
-    .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#0*39;|&apos;/gi, "'")
     .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    // Last, so "&amp;lt;" is the text "&lt;" and not a tag.
+    .replace(/&amp;/gi, "&");
 }
 
 /** Markup with comments, script bodies and style bodies removed (tags kept). */
 function stripNonMarkup(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, "$1</script>")
-    .replace(/(<style\b[^>]*>)[\s\S]*?<\/style>/gi, "$1</style>")
-    .replace(/(<template\b[^>]*>)[\s\S]*?<\/template>/gi, "$1</template>");
+    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script\b[^>]*>/gi, "$1</script>")
+    .replace(/(<style\b[^>]*>)[\s\S]*?<\/style\b[^>]*>/gi, "$1</style>")
+    .replace(/(<template\b[^>]*>)[\s\S]*?<\/template\b[^>]*>/gi, "$1</template>");
 }
 
 function attr(tag: string, name: string): string | null {
@@ -621,8 +622,8 @@ export function isChallengePage(page: Pick<FetchedPage, "status" | "body" | "hea
 function visibleWords(html: string): string[] {
   return norm(
     html
-      .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, " ")
+      .replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, " ")
       .replace(/<!--[\s\S]*?-->/g, " "),
   )
     .toLowerCase()

@@ -102,8 +102,8 @@ const SPA_SKIP_PREFIX =
 /** Visible-text word count of the static HTML, ignoring script/style and tags. */
 export function staticTextWordCount(html: string): number {
   const stripped = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&[a-z]+;/gi, " ");
   return stripped.split(/\s+/).filter((w) => w.length > 1).length;

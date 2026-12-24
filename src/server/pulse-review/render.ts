@@ -1,5 +1,7 @@
 /** How a file is shown to the reviewer: whole when it fits, in excerpts when it does not. PURE. */
 
+import { escapeRegex } from "@/lib/escape-regex";
+
 /** Tokens, erring high: code tokenises worse than prose, and every line gains a number. */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3.3) + text.split("\n").length * 2;
@@ -84,7 +86,7 @@ export function importedNames(text: string): string[] {
 }
 
 export function definitionPattern(names: string[]): RegExp[] {
-  const safe = [...new Set(names)].filter((n) => /^[\w$]+$/.test(n)).map((n) => n.replace(/\$/g, "\\$"));
+  const safe = [...new Set(names)].filter((n) => /^[\w$]+$/.test(n)).map(escapeRegex);
   if (!safe.length) return [];
   const any = safe.join("|");
   return [new RegExp(String.raw`\b(?:function|const|let|var|class|def|func|fun)\s+(?:${any})\b|^\s*(?:async\s+)?(?:${any})\s*[:(]`)];

@@ -117,7 +117,7 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
   // programmatic alternative (WCAG 1.1.1).
   // Markup only: a tag written inside a script's text, a template or a comment is not on the page
   // (techcrunch.com carries an escaped `<img src=\"…">` in a string).
-  const markup = html.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|template|style|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, "");
+  const markup = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|template|style|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, " ");
   const images = markup.match(/<img\b[^>]*>/gi) ?? [];
   // A framework fills these in: `:alt='item.title'` (allbirds.co.uk), `v-bind:alt`, `[alt]`.
   const boundAlt = /\s(?:(?:v-bind|x-bind)?:|\[(?:attr\.)?)alt\]?\s*=/i;

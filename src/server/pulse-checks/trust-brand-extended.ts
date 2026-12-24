@@ -86,7 +86,7 @@ export async function runTrustBrandExtended(ctx: ExtendedCheckContext): Promise<
   // news prose ("Flock's CEO, Nvidia"), role lists ("for CEO, CTO and founders"), job lists
   // ("Senior Software Engineer, Product Designer") and "Our CEO, Jane" bios do not count.
   const visibleText = html
-    .replace(/<script\b[\s\S]*?<\/script>|<style\b[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b[\s\S]*?<\/script\b[^>]*>|<style\b[\s\S]*?<\/style\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ");

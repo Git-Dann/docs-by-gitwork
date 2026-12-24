@@ -65,7 +65,7 @@ function dependencies(pkgs: Manifest[], files: ReadonlyMap<string, string>): Map
 
 /** The README's opening paragraph, if it has one: not a title, badge, image, list or code. */
 export function firstParagraph(readme: string): string | null {
-  const plain = readme.slice(0, 20_000).replace(/<!--[\s\S]*?-->/g, "").replace(/```[\s\S]*?```/g, "").replace(/<[^<>]{1,2000}>/g, "");
+  const plain = readme.slice(0, 20_000).replace(/<!--[\s\S]*?-->/g, " ").replace(/```[\s\S]*?```/g, "").replace(/<[^<>]{1,2000}>/g, " ");
   // Only the introduction: under a second heading it is instructions, not what the product is.
   const body = plain.split(/^##+ /m)[0];
   for (const block of body.split(/\n\s*\n/)) {

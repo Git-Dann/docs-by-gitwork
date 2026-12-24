@@ -351,7 +351,7 @@ function securityTxt(ctx: KitContext): FixDraft | null {
 }
 
 const oneLine = (s: string) => s.replace(/\s+/g, " ").trim();
-const mdText = (s: string) => oneLine(s).replace(/([[\]])/g, "\\$1");
+const mdText = (s: string) => oneLine(s).replace(/[[\]\\]/g, "\\$&");
 
 function llmsTxt(ctx: KitContext): FixDraft | null {
   const site = ctx.facts?.site;

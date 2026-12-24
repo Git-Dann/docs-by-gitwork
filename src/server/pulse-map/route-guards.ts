@@ -6,6 +6,7 @@
  * guard is a helper (`requireUser`) and the thing that makes it a guard is a step or two further in.
  * "No check seen" means exactly that. It is a list to read, not a verdict on any one line.
  */
+import { escapeRegex } from "@/lib/escape-regex";
 import type { MapGuard, MapRoute } from "@/types/pulse-map";
 import { closing, SourceIndex, textsIn, type ParsedSource, type Ref } from "./source-index";
 import { middlewareGuard, type MiddlewareAnswer } from "./middleware-guard";
@@ -80,7 +81,7 @@ const WRITE = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 const READING_NAME = /^(?:get|fetch|list|load|search|find|read|check|is|has|count|query|preview|validate|export|download|calculate|estimate)(?=[A-Z_]|$)/;
 
 /** A function's own name must not vouch for it, only what it does. */
-const unnamed = (body: string, name: string) => body.replace(new RegExp(`(function\\s*\\*?\\s*|(?:const|let|var)\\s+)${name.replace(/\$/g, "\\$")}(?![\\w$])`), "$1_");
+const unnamed = (body: string, name: string) => body.replace(new RegExp(`(function\\s*\\*?\\s*|(?:const|let|var)\\s+)${escapeRegex(name)}(?![\\w$])`), "$1_");
 
 class Reader {
   private memo = new Map<string, Found | null>();

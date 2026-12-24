@@ -1,3 +1,4 @@
+import { escapeRegex } from "@/lib/escape-regex";
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { ExtendedCheckContext } from "./_types";
@@ -14,19 +15,21 @@ const CATEGORY = CATEGORIES.VIBE_HYGIENE;
 /** Detect the AI/no-code builder a prototype was made with, from host + HTML signatures. */
 export function detectAiBuilder(hostname: string, htmlLower: string): string | null {
   const h = hostname.toLowerCase();
+  // The whole host or one under it: "unwix.com" is not Wix.
+  const names = (host: string) => new RegExp(`(?<![a-z0-9-])${escapeRegex(host)}(?![a-z0-9-]|\\.[a-z0-9])`).test(htmlLower);
   const sig: Array<[string, boolean]> = [
-    ["Lovable", h.endsWith(".lovable.app") || h.endsWith(".lovable.dev") || h.endsWith(".lovableproject.com") || htmlLower.includes("lovable-tagger") || htmlLower.includes("gptengineer") || htmlLower.includes("gpteng.co")],
+    ["Lovable", h.endsWith(".lovable.app") || h.endsWith(".lovable.dev") || h.endsWith(".lovableproject.com") || htmlLower.includes("lovable-tagger") || htmlLower.includes("gptengineer") || names("gpteng.co")],
     ["Bolt (StackBlitz)", h.endsWith(".bolt.new") || h.endsWith(".bolt.host") || h.includes("stackblitz")],
     ["v0 (Vercel)", h.endsWith(".v0.dev") || htmlLower.includes("built with v0") || htmlLower.includes("data-v0-")],
     ["Replit", h.endsWith(".repl.co") || h.endsWith(".replit.app") || h.endsWith(".replit.dev")],
-    ["Framer", h.endsWith(".framer.app") || h.endsWith(".framer.website") || htmlLower.includes("framerusercontent.com")],
-    ["Webflow", h.endsWith(".webflow.io") || htmlLower.includes("webflow.com") || htmlLower.includes("data-wf-")],
-    ["Wix", h.endsWith(".wixsite.com") || htmlLower.includes("static.wixstatic.com") || htmlLower.includes("wix.com")],
-    ["Bubble", h.endsWith(".bubbleapps.io") || htmlLower.includes("bubble.io")],
-    ["Softr", h.endsWith(".softr.app") || htmlLower.includes("softr.io")],
+    ["Framer", h.endsWith(".framer.app") || h.endsWith(".framer.website") || names("framerusercontent.com")],
+    ["Webflow", h.endsWith(".webflow.io") || names("webflow.com") || htmlLower.includes("data-wf-")],
+    ["Wix", h.endsWith(".wixsite.com") || names("static.wixstatic.com") || names("wix.com")],
+    ["Bubble", h.endsWith(".bubbleapps.io") || names("bubble.io")],
+    ["Softr", h.endsWith(".softr.app") || names("softr.io")],
     ["Carrd", h.endsWith(".carrd.co")],
-    ["Glide", h.endsWith(".glide.page") || htmlLower.includes("glideapps.com")],
-    ["Squarespace", htmlLower.includes("squarespace.com") || htmlLower.includes("static1.squarespace")],
+    ["Glide", h.endsWith(".glide.page") || names("glideapps.com")],
+    ["Squarespace", names("squarespace.com") || htmlLower.includes("static1.squarespace")],
   ];
   for (const [name, matched] of sig) if (matched) return name;
   return null;
@@ -104,7 +107,7 @@ function pageParts(html: string): PageParts {
       comments.push(c);
       return " ";
     })
-    .replace(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi, (_, attrs: string, body: string) => {
+    .replace(/<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi, (_, attrs: string, body: string) => {
       const src = /\bsrc\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1];
       if (src) assets.push(src);
       if (!/\btype\s*=\s*["']?(?:application\/(?:ld\+)?json|importmap|speculationrules|text\/(?:template|html|x-))/i.test(attrs) && !/^\s*(?:\(?self\.__next_f|self\.__next_f)/.test(body)) {
@@ -112,7 +115,7 @@ function pageParts(html: string): PageParts {
       }
       return " ";
     })
-    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi, (_, body: string) => {
+    .replace(/<style\b[^>]*>([\s\S]*?)<\/style\b[^>]*>/gi, (_, body: string) => {
       styles.push(body);
       return " ";
     });

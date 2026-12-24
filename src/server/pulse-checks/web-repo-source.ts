@@ -303,6 +303,11 @@ function aiRepositoryReadinessChecks(ctx: WebContext): PulseScanCheckInput[] {
 const SERVER_FRAMEWORK_DEPS = /^(?:next|express|fastify|koa|hono|@hapi\/hapi|@nestjs\/core|@remix-run\/(?:node|react)|nuxt|@sveltejs\/kit|astro|@builder\.io\/qwik-city)$/;
 const SPA_BUNDLER_DEPS = /^(?:vite|react-scripts|@vitejs\/plugin-react|parcel)$/;
 
+// The directive, after any comments. Each comment is matched one way only: up to the first `*/`, or
+// to the end of its line. A looser pattern backtracks exponentially on `/**//**/…` or `//////…`
+// with no directive after it, and the file is a stranger's (§435).
+export const USE_CLIENT = /^\s*(?:\/\/[^\n]*\n\s*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*["']use client["']/;
+
 /**
  * Does this file ship to the browser? Only three things establish that from a
  * repo: a `"use client"` directive, a browser-only directory, or a pure SPA
@@ -312,10 +317,7 @@ const SPA_BUNDLER_DEPS = /^(?:vite|react-scripts|@vitejs\/plugin-react|parcel)$/
  */
 export function shipsToBrowser(path: string, text: string, pkg: PackageManifest | null): boolean {
   if (/\.(?:py|rb|php|go|java|cs)$/i.test(path)) return false;
-  // A block comment is matched up to its first `*/` and no further. The old lazy
-  // `\/\*[\s\S]*?\*\/` inside a repeated group could also stretch across several comments,
-  // which backtracked exponentially on a file of `/**//**/…` with no directive after it (§435).
-  if (/^\s*(?:\/\/[^\n]*\n\s*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*["']use client["']/.test(text)) return true;
+  if (USE_CLIENT.test(text)) return true;
   if (/(^|\/)(?:public|static|client|frontend|browser)\//i.test(path)) return true;
   if (/(^|\/)(?:api|server|functions|lambda|backend)\//i.test(path) || /(^|\/)route\.[cm]?[jt]s$/i.test(path)) return false;
   const spa = anyDependency(pkg, SPA_BUNDLER_DEPS) && !anyDependency(pkg, SERVER_FRAMEWORK_DEPS);
@@ -569,7 +571,7 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
   // In a browser-only file ("use client") the code runs in the visitor's page, not on the
   // server, so the worst case is a script running as that visitor.
   const evalPaths = [...ctx.files].filter(([path]) => evalSites.paths.includes(path));
-  const browserOnly = evalPaths.length > 0 && evalPaths.every(([, text]) => /^\s*(?:\/\*[\s\S]*?\*\/\s*|\/\/.*\s*)*["']use client["']/.test(text));
+  const browserOnly = evalPaths.length > 0 && evalPaths.every(([, text]) => USE_CLIENT.test(text));
   // Next.js renders "use client" components on the server as well, so what the page's address
   // carries can reach this code there.
   const isNext = Boolean(ctx.pkg?.dependencies?.next ?? ctx.pkg?.devDependencies?.next);

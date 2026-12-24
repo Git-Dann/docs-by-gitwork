@@ -267,7 +267,7 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
 
   // 4. Structured data VALIDITY — SEO checks which schema types exist; this checks
   //    the JSON-LD actually parses into schema.org objects (answer engines need it valid).
-  const jsonLdRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const jsonLdRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\b[^>]*>/gi;
   let totalBlocks = 0;
   let validBlocks = 0;
   let m: RegExpExecArray | null;
@@ -299,8 +299,8 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   // 4. Content readable without JS — most AI crawlers don't execute JavaScript, so
   //    a client-rendered SPA shell is a near-empty page to them. Measure server-HTML text.
   const strippedText = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&[a-z]+;/gi, " ")
     .replace(/\s+/g, " ")

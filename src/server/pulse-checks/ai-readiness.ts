@@ -225,7 +225,7 @@ const AI_OBSERVABILITY_HOSTS = /\b((?:[a-z0-9-]+\.)*(?:helicone\.ai|langfuse\.co
  * string inside an inline script. A link to the vendor's site in the page text is not use.
  */
 export function aiObservabilityHost(html: string): string | null {
-  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) ?? [];
+  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi) ?? [];
   for (const tag of scripts) {
     const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
     const haystack = src ? src : tag.replace(/^<script\b[^>]*>/i, "");

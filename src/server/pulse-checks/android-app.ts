@@ -25,6 +25,7 @@
 // §34.3 and §34.6.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { escapeRegex } from "@/lib/escape-regex";
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
@@ -1043,7 +1044,7 @@ function securityChecks(ctx: AndroidContext): PulseScanCheckInput[] {
   // finding as the manifest flag. It was never read: no flag + a permissive
   // base-config passed. A debug-only resource of the same name is not the release one.
   const nscFiles = [...releaseManifests.matchAll(/android:networkSecurityConfig\s*=\s*"@xml\/([\w.]+)"/gi)].map((m) => {
-    const re = new RegExp(`(^|/)res/xml/${m[1].replace(/\./g, "\\.")}\\.xml$`);
+    const re = new RegExp(`(^|/)res/xml/${escapeRegex(m[1])}\\.xml$`);
     const shipped = (path: string) => re.test(path) && isReleaseManifest(path);
     const hit = [...ctx.files].find(([path]) => shipped(path));
     return { name: m[1], text: hit?.[1] ?? null, exists: ctx.paths.some(shipped) };

@@ -49,7 +49,7 @@ export function embedSrcs(html: string): string[] {
 /** The code of inline scripts. JSON and JSON-LD blocks are data, not code, and are left out. */
 export function inlineScriptCode(html: string): string {
   const out: string[] = [];
-  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi;
+  const re = /<script\b([^>]*)>([\s\S]*?)<\/script\b[^>]*>/gi;
   let m: RegExpExecArray | null;
   const src = stripComments(html);
   while ((m = re.exec(src)) !== null) {
@@ -481,7 +481,7 @@ export function walletVerdict(html: string): Verdict {
   const srcs = scriptSrcs(html);
   const found = new Set<string>();
   for (const [re, name] of WALLET_SCRIPTS) if (srcs.some((u) => re.test(u))) found.add(name);
-  const code = inlineScriptCode(html) + stripComments(html).replace(/<script\b[\s\S]*?<\/script\s*>/gi, " ");
+  const code = inlineScriptCode(html) + stripComments(html).replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, " ");
   for (const [re, name] of WALLET_CODE) if (re.test(code)) found.add(name);
   if (found.size > 0) {
     const names = [...found].join(", ");
@@ -542,7 +542,7 @@ const SOCIAL_PROFILES: ReadonlyArray<[string, RegExp, RegExp]> = [
 /** `sameAs` URLs in the page's JSON-LD: profiles the site declares as its own. */
 export function jsonLdSameAs(html: string): URL[] {
   const out: URL[] = [];
-  for (const m of stripComments(html).matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\s*>/gi)) {
+  for (const m of stripComments(html).matchAll(/<script\b[^>]*type\s*=\s*["']?application\/ld\+json["']?[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)) {
     for (const block of m[1].matchAll(/"sameAs"\s*:\s*(\[[^\]]*\]|"[^"]*")/g)) {
       for (const u of block[1].matchAll(/"(https?:\/\/[^"\s]+)"/g)) {
         try { out.push(new URL(u[1])); } catch { /* not a URL */ }

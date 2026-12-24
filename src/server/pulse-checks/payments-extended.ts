@@ -12,9 +12,9 @@ export async function runPaymentsExtended(ctx: ExtendedCheckContext): Promise<Pu
   // a price. A tag's alt / aria-label / title text is kept, because a payment-method logo
   // (<img alt="SEPA Direct Debit">) is a claim the visitor sees.
   const text = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<template\b[^>]*>[\s\S]*?<\/template\s*>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template\b[^>]*>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<[^>]+>/g, (tag) => ` ${[...tag.matchAll(/\b(?:alt|aria-label|title)\s*=\s*["']([^"']*)["']/gi)].map((m) => m[1]).join(" ")} `)
     .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
