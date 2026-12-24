@@ -1,6 +1,6 @@
 "use client";
 
-// Super-Admin-only AI spend card for the sidebar footer (sits just above Settings), §159.
+// Super-Admin-only AI spend card for the sidebar footer (just under Handbook), §159.
 //
 // Shows the AI budget: what has been spent this period against the budget set in Settings →
 // Dispatch (default $200), as a figure and a bar that turns amber at 80% and red at 95%, the
@@ -57,7 +57,7 @@ export function AiSpendCard() {
   return (
     <Link
       href={DISPATCH_HOME}
-      className="mb-2 block rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5 transition hover:border-[var(--border-1)]"
+      className="block rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5 transition hover:border-[var(--border-1)]"
       aria-label={`AI spend: ${usd(data.spentUsd)} of ${usd(data.budgetUsd)} budget ${data.period.label}, ${pct}% used${data.hardStopInForce ? ", AI paused" : ""}`}
     >
       <div className="flex items-center justify-between">
