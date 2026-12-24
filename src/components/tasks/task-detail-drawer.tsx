@@ -38,16 +38,16 @@ import {
   useTask,
   useUpdateTask,
   useDeleteTask,
-  useAddTaskComment,
   useCreateTask,
   useCardLinks,
 } from "@/hooks/use-tasks";
 import { TASK_PRIORITY_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type TaskDTO, type TaskDetailDTO, type TaskStatus } from "@/types/tasks";
-import { TaskAvatar, AssigneeStack } from "@/components/tasks/task-avatar";
+import { TaskNotes } from "@/components/tasks/task-notes";
+import { AssigneeStack } from "@/components/tasks/task-avatar";
 import { TaskPriorityDot, TaskLabelBadge } from "@/components/tasks/task-badges";
 import { TaskFormModal } from "@/components/tasks/task-form";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
-import { MentionInput, MentionText, type MentionCandidate } from "@/components/tasks/mention-input";
+import type { MentionCandidate } from "@/components/tasks/mention-input";
 import { useBackstageTeam } from "@/hooks/use-backstage";
 import { useAccount } from "@/hooks/use-account";
 import { getClientMeeting, type ScribeMeeting } from "@/lib/api";
@@ -582,7 +582,6 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
   const { data: task, isPending, isError } = useTask(taskId);
   const update = useUpdateTask();
   const del = useDeleteTask();
-  const addComment = useAddTaskComment();
   const createSub = useCreateTask();
   const team = useBackstageTeam();
   const account = useAccount();
@@ -600,7 +599,6 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
 
   const [editing, setEditing] = useState(false);
   const [editingSubtask, setEditingSubtask] = useState<TaskDTO | null>(null);
-  const [note, setNote] = useState("");
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [copied, setCopied] = useState<"ref" | "md" | null>(null);
@@ -647,9 +645,8 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
     : [];
 
   // §430: synchronous in-flight guards, so a second Enter / Cmd+Enter before the first request
-  // lands can't post the subtask or the note twice (isPending lags a render).
+  // lands can't post the subtask twice (isPending lags a render).
   const addingSubtaskRef = useRef(false);
-  const submittingNoteRef = useRef(false);
 
   async function addSubtask() {
     if (!subtaskTitle.trim() || !task || addingSubtaskRef.current) return;
@@ -682,17 +679,6 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
   async function changeStatus(status: TaskStatus) {
     if (!task) return;
     await update.mutateAsync({ id: task.id, input: { status } });
-  }
-
-  async function submitNote() {
-    if (!note.trim() || !task || submittingNoteRef.current) return;
-    submittingNoteRef.current = true;
-    try {
-      await addComment.mutateAsync({ id: task.id, body: note.trim() });
-      setNote("");
-    } finally {
-      submittingNoteRef.current = false;
-    }
   }
 
   async function handleDelete() {
@@ -957,39 +943,7 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
               {/* Attachments */}
               <TaskAttachments taskId={task.id} attachments={task.attachments} />
 
-              {/* Notes */}
-              <div>
-                <p className="app-eyebrow mb-2">Notes {task.comments.length > 0 ? `· ${task.comments.length}` : ""}</p>
-                <div className="space-y-2.5">
-                  {task.comments.map((c) => (
-                    <div key={c.id} className="flex gap-2.5">
-                      <TaskAvatar user={c.author} size={24} />
-                      <div className="min-w-0 flex-1 rounded-[8px] border border-[var(--border-2)] bg-white px-3 py-2">
-                        <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xs font-medium text-[var(--text-1)]">{c.author?.name ?? "Someone"}</span>
-                          <span className="text-[10px] text-[var(--text-4)]" style={MONO}>{formatDate(c.createdAt)}</span>
-                        </div>
-                        <p className="mt-0.5 whitespace-pre-wrap text-sm text-[var(--text-2)]">
-                          <MentionText body={c.body} selfId={selfId} />
-                        </p>
-                      </div>
-                    </div>
-                  ))}
-                  {task.comments.length === 0 ? <p className="text-xs text-[var(--text-4)]">No notes yet.</p> : null}
-                </div>
-                <div className="mt-3 flex items-end gap-2">
-                  <MentionInput
-                    value={note}
-                    onChange={setNote}
-                    candidates={mentionCandidates}
-                    placeholder="Add a note… (@ to mention)"
-                    onSubmit={submitNote}
-                  />
-                  <Button type="button" variant="secondary" onClick={submitNote} loading={addComment.isPending} disabled={!note.trim()}>
-                    Add
-                  </Button>
-                </div>
-              </div>
+              <TaskNotes key={task.id} task={task} selfId={selfId} candidates={mentionCandidates} />
 
               <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--border-2)] pt-3 text-[11px] text-[var(--text-4)]" style={MONO}>
                 <span className="inline-flex items-center gap-1">

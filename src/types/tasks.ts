@@ -190,6 +190,10 @@ export type TaskCommentDTO = {
   /** User ids @mentioned in the note body (`@[Name](id)` tokens). */
   mentions: string[];
   createdAt: string;
+  /** Written in the client's own tool, and by whom there (§483). Then `author` is null. */
+  from: { tool: string; author: string } | null;
+  /** Ours, and also sent to their tool. Null for a note that's only here, as nearly all are. */
+  sent: { tool: string; state: "sending" | "sent" | "failed"; error: string | null } | null;
 };
 
 export type TaskAttachmentDTO = {

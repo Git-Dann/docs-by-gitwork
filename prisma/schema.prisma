@@ -5675,10 +5675,20 @@ model TaskComment {
   /// notification + highlighted rendering. Additive/nullable — legacy rows stay null.
   mentions  Json?
   createdAt DateTime @default(now())
+  /// A note that is also in the client's tool (§483). Null `via` = Foundry only, as every note is
+  /// unless somebody ticks the box. `externalAuthor` set = the client wrote it there.
+  via            IntegrationProvider?
+  externalId     String?
+  externalAuthor String?
+  /// Ours going out: SENDING, SENT or FAILED, with why, and when it was last tried.
+  sendState      String?
+  sendError      String?   @db.Text
+  sendAt         DateTime?
   task      Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
   author    User?    @relation(fields: [authorId], references: [id], onDelete: SetNull)
 
   @@index([taskId, createdAt])
+  @@index([taskId, externalId])
 }
 
 /// Image/screenshot attached directly to a task (separate from note/comment bodies).
@@ -8054,6 +8064,8 @@ model IntegrationConnection {
   lastSyncError       String?             @db.Text
   /// When a scheduled run last started reading from the tool: what `every` is counted from (§480).
   lastPulledAt        DateTime?
+  /// Comments made in the tool from this moment on are brought across (§483). Set by the first run.
+  commentsFrom        DateTime?
   /// Not to be asked about single items before this (§480).
   waitUntil           DateTime?
   /// Being told of changes at once (§480): the tool's own id for the notification, SHA-256 of the

@@ -194,7 +194,8 @@ export type AuditAction =
   | "integrations.push_address.created"
   | "integrations.statuses.changed"
   | "integrations.columns.changed"
-  | "integrations.card.added";
+  | "integrations.card.added"
+  | "integrations.note.sent";
 
 export interface RecordAuditEntryInput {
   workspaceId: string;

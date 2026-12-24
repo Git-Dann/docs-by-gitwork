@@ -118,6 +118,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
     if (drafts.length + count > MAX_DRAFTS) return error("That's a lot of drafts", "Save or discard some first.");
     setWriting(count);
     const used = drafts.flatMap((d) => [d.text.split("\n")[0], d.slides[0].head]).map((s) => s.slice(0, 200)).slice(0, 60);
+    const batch = new Set<string>();
     let ok = 0;
     let why = "";
     await Promise.all(
@@ -128,7 +129,12 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
           const draft = { ...post, date, key: crypto.randomUUID() };
           // Straight away, so the next one to arrive doesn't take the same day.
           latest.current = { ...latest.current, drafts: [draft, ...latest.current.drafts] };
-          setDrafts((d) => [draft, ...d]);
+          // The newest batch goes on top, in date order: each lands after the last one to arrive.
+          setDrafts((d) => {
+            const at = d.filter((x) => batch.has(x.key)).length;
+            batch.add(draft.key);
+            return [...d.slice(0, at), draft, ...d.slice(at)];
+          });
           ok++;
         } catch (e) {
           why = e instanceof Error ? e.message : "";
@@ -294,7 +300,7 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
               ))}
             </select>
           ) : null}
-          <p className="text-sm text-[var(--text-3)]">Posts and images to copy into LinkedIn.</p>
+          <p className="text-sm text-[var(--text-3)]">Posts and images to copy into LinkedIn.{planner.people.length > 1 ? "" : " Only you and Super Admins can see them."}</p>
         </div>
         <div className="flex flex-wrap gap-2">
           <Button leadingIcon={<AdjustmentsHorizontalIcon className="size-4" />} onClick={() => setSettings(true)}>

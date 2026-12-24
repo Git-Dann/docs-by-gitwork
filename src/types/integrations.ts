@@ -30,6 +30,8 @@ export interface IntegrationSyncStats {
   refused?: number;
   /** Releases made, matched or moved (§448). */
   releases?: number;
+  /** Comments brought across (§483). */
+  comments?: number;
   /** What the tool calls its statuses, where those are only names (§448). */
   statuses?: SeenStatus[];
 }
@@ -107,7 +109,7 @@ export interface ReviewOutcome {
 
 /** What a card is tied to outside Foundry, for the task drawer (§447). */
 export interface CardIntegration {
-  linked: { tool: string; key: string | null; url: string | null; stuck: string[] } | null;
+  linked: { tool: string; key: string | null; url: string | null; stuck: string[]; /** The person looking may send a note there (§483). */ canSendNotes: boolean } | null;
   /** Connections an Admin could add this card to. */
   canAddTo: { id: string; tool: string; name: string }[];
 }

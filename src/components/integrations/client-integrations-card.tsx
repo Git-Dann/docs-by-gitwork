@@ -39,7 +39,7 @@ const STATUS: Record<IntegrationStatusId, { label: string; tone: string; dot: st
 
 /** What a run did, in a few words. */
 export function runSummary(s: Partial<IntegrationSyncStats> | null | undefined): string {
-  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.releases && `${s.releases} ${s.releases === 1 ? "release" : "releases"}`, s?.sent && `${s.sent} sent back`, s?.refused && `${s.refused} not taken`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
+  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.releases && `${s.releases} ${s.releases === 1 ? "release" : "releases"}`, s?.comments && `${s.comments} ${s.comments === 1 ? "comment" : "comments"}`, s?.sent && `${s.sent} sent back`, s?.refused && `${s.refused} not taken`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
   return parts.join(" · ");
 }
 

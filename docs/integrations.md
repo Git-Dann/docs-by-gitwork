@@ -182,8 +182,10 @@ Feeds, automations and the AI collector only feed the board: what's changed in F
 date and release, whoever changed them (the team, the client on their wiki board, Dispatch). In the
 tool's history the change is by whoever connected it, which is why a shared user is a good idea.
 
-**What never does**: notes on a card (Foundry can't mark one as safe for the client to read),
-assignees, subtasks, files, deleting or archiving, a release's own name and dates, and any card
+**What never does by itself**: a note on a card. It goes only when whoever writes it ticks **Also send
+this note to Jira** (or whichever tool): see Comments below.
+
+**What never does**: assignees, subtasks, files, deleting or archiving, a release's own name and dates, and any card
 nobody chose to add. Foundry never makes a list, section, status or label in a client's tool.
 
 | Tool | Status goes to | Priority goes to | Due date | Release |
@@ -212,6 +214,27 @@ nobody chose to add. Foundry never makes a list, section, status or label in a c
 
 ⚠️ ClickUp's rich extras (mentions, banners, colours) don't survive a description edited in Foundry:
 we only get its Markdown. Edit those in ClickUp.
+
+## Comments (§483)
+
+Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp and monday.com. Not Notion or Airtable.
+
+- **In**: what's said on a linked item appears in the card's notes, with their name and the tool's,
+  and the people on the card are told. It starts when the connection is made: older conversations
+  stay in the tool. This happens whether or not Send changes is on.
+- **Out**: only a note somebody ticked the box for. The box is never ticked already and clears after
+  each note. It shows when the card is linked and Send changes is on. Notes from Slack, Dispatch and
+  MCP always stay in Foundry.
+- It's added there by whoever's key is connected, so it opens with who wrote it: "Sam Jones
+  (Gitwork):". People mentioned with @ are named, without tagging anybody there.
+- It's sent once. If that fails the note says why, with **Send again**.
+- **Left out**: Jira comments limited to a role or marked internal, GitLab internal notes, and
+  anything a tool writes by itself. GitLab runs a line that starts with / as a command, so a note
+  with one isn't sent.
+- Editing or deleting a comment on either side doesn't change the other.
+- Asana doesn't count a comment as the task changing, so one there arrives when Asana tells us, or
+  the next time the task changes. That needs Send changes on.
+- A key that can't read comments is said on the connection, and the cards carry on.
 
 | It says | What to do |
 |---|---|

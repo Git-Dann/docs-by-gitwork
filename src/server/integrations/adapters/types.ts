@@ -103,6 +103,28 @@ export interface ProviderHooks {
   shared?(payload: unknown): { ids: string[]; from: string };
 }
 
+/** A comment somebody made in the tool, that anyone who can see the item can read. */
+export interface ExternalComment {
+  id: string;
+  /** Whichever of the two the tool says it by. */
+  item: { id: string } | { key: string };
+  author: string | null;
+  body: string;
+  at: Date;
+}
+
+/**
+ * Comments (§483). ⚠️ `read` leaves out what the tool itself marks as private to some of its
+ * people, and anything it wrote by itself.
+ */
+export interface ProviderComments {
+  /** One question covers the whole scope; otherwise it's asked item by item. */
+  everywhere: boolean;
+  read(ctx: WriteContext, since: Date, item: ItemRef | null): Promise<ExternalComment[]>;
+  /** Its id there. */
+  add(ctx: WriteContext, item: ItemRef, body: string): Promise<string>;
+}
+
 export interface ProviderAdapter {
   provider: IntegrationProviderId;
   /** Items arrive oldest change first, so a run cut short can carry on from where it got to. */
@@ -119,6 +141,7 @@ export interface ProviderAdapter {
   releases?(ctx: FetchContext): Promise<ExternalRelease[]>;
   writer?: ProviderWriter;
   hooks?: ProviderHooks;
+  comments?: ProviderComments;
   /** For a table whose columns are the client's own: what they are now, for the team to match (§481). */
   columns?(ctx: WriteContext): Promise<TableColumns>;
 }

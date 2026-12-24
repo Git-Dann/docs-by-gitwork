@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ completeText: vi.fn(), limit: vi.fn(), posts: vi.fn() }));
+const h = vi.hoisted(() => ({ completeText: vi.fn(), limit: vi.fn(), posts: vi.fn(), clients: vi.fn() }));
 vi.mock("@/auth", () => ({ auth: async () => null }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    workspace: { findUniqueOrThrow: async () => ({ id: "w1" }) },
+    workspace: { findUniqueOrThrow: async () => ({ id: "w1", name: "Acme" }) },
     socialPost: { findMany: (a: unknown) => h.posts(a) },
     socialPhoto: { findFirst: async () => null },
-    workspaceClient: { findMany: async () => [] },
+    workspaceClient: { findMany: () => h.clients() },
   },
 }));
 vi.mock("@/server/ai-provider", () => ({
@@ -35,6 +35,7 @@ const reply = (line: string) =>
 beforeEach(() => {
   h.limit.mockReset();
   h.posts.mockReset().mockResolvedValue([]);
+  h.clients.mockReset().mockResolvedValue([]);
 });
 
 describe("the writer doesn't name anyone the facts don't (§446)", () => {
@@ -128,5 +129,35 @@ describe("everyone on the team can use the writer (§471)", () => {
     await writePost(user, input);
     expect(h.completeText.mock.calls[0][0].user).toContain("- Nobody reads the bulletin.");
     expect(h.posts.mock.calls[1][0].where).toEqual({ workspaceId: "w1", userId: { not: "u1" }, postedAt: { not: null } });
+  });
+});
+
+describe("posts written together are different posts (§473)", () => {
+  const line = (n: number, key: string) => (h.completeText.mock.calls[n][0].user as string).split("\n").find((l) => l.startsWith(key));
+
+  it("gives each its own shape, way in and picture", async () => {
+    h.completeText.mockReset().mockResolvedValue(reply("Who has the claim?"));
+    for (let slot = 0; slot < 5; slot++) await writePost(user, { ...input, slot });
+    for (const key of ["SHAPE:", "WAY IN:", "Use \""]) expect(new Set([0, 1, 2, 3, 4].map((n) => line(n, key))).size).toBe(5);
+  });
+
+  it("carries on from the drafts already there", async () => {
+    h.completeText.mockReset().mockResolvedValue(reply("Who has the claim?"));
+    await writePost(user, { ...input, slot: 1 });
+    await writePost(user, { ...input, used: ["A first line", "Its headline"] });
+    expect(line(1, "SHAPE:")).toBe(line(0, "SHAPE:"));
+  });
+
+  it("asks permission to name a client, never to name ourselves", async () => {
+    h.clients.mockResolvedValue([{ name: "Acme" }, { name: "Beta Homes" }]);
+    h.completeText.mockReset().mockResolvedValue(reply("Acme Desk has the claim."));
+    expect((await writePost(user, input)).check).toBe("");
+  });
+
+  it("asks again when a figure or a story isn't in the facts, then says so", async () => {
+    h.completeText.mockReset().mockResolvedValue(reply("I've seen 40 dealers lose it."));
+    const { check } = await writePost(user, input);
+    expect(h.completeText.mock.calls[1][0].user).toContain('Drop "40 dealers"');
+    expect(check).toContain("Did that happen?");
   });
 });

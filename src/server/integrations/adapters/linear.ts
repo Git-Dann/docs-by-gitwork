@@ -3,9 +3,10 @@
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { chooseStatus, statusLabel } from "@/lib/integrations/write-back";
+import { COMMENT_PAGES, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson } from "@/server/integrations/adapters/http";
 import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
-import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
+import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments, type ExternalComment } from "@/server/integrations/adapters/types";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const ENDPOINT = "https://api.linear.app/graphql";
@@ -128,7 +129,7 @@ const linearWriter = makeWriter<unknown>({
 
 const linearHooks: ProviderHooks = {
   async subscribe({ secrets, scopeKey }, url, secret) {
-    const data = await query(secrets.apiKey, "mutation CreateHook($input: WebhookCreateInput!) { webhookCreate(input: $input) { success webhook { id } } }", { input: { url, teamId: scopeKey, resourceTypes: ["Issue", "Project"], secret, label: "Foundry" } }, true);
+    const data = await query(secrets.apiKey, "mutation CreateHook($input: WebhookCreateInput!) { webhookCreate(input: $input) { success webhook { id } } }", { input: { url, teamId: scopeKey, resourceTypes: ["Issue", "Project", "Comment"], secret, label: "Foundry" } }, true);
     return { id: hookId("Linear", prop(prop(prop(data, "webhookCreate"), "webhook"), "id")) };
   },
   async unsubscribe({ secrets }, id) {
@@ -137,8 +138,39 @@ const linearHooks: ProviderHooks = {
   genuine: ({ headers, body, secret }) => signed(headers.get("linear-signature"), body, secret),
   about(payload) {
     if (prop(payload, "type") === "Project") return "all";
-    const id = prop(payload, "type") === "Issue" ? text(prop(prop(payload, "data"), "id"), 100) : null;
+    const what = prop(payload, "type");
+    const id = what === "Issue" || what === "Comment" ? text(prop(prop(payload, "data"), what === "Issue" ? "id" : "issueId"), 100) : null;
     return id ? [{ id, key: null }] : [];
+  },
+};
+
+const COMMENTS = `query Comments($team: ID!, $since: DateTimeOrDuration, $after: String) {
+  comments(first: 100, after: $after, filter: { issue: { team: { id: { eq: $team } } }, createdAt: { gte: $since } }) {
+    nodes { id body createdAt issueId user { displayName } externalUser { name } botActor { name } }
+    pageInfo { hasNextPage endCursor }
+  }
+}`;
+
+const linearComments: ProviderComments = {
+  everywhere: true,
+  async read({ secrets, scopeKey }, since) {
+    const out: ExternalComment[] = [];
+    let after: string | null = null;
+    for (let page = 0; page < COMMENT_PAGES; page++) {
+      const res: unknown = prop(await query(secrets.apiKey, COMMENTS, { team: scopeKey, since: since.toISOString(), after }), "comments");
+      for (const c of asArray(prop(res, "nodes"))) {
+        const author = prop(prop(c, "user"), "displayName") ?? prop(prop(c, "externalUser"), "name") ?? prop(prop(c, "botActor"), "name");
+        out.push(...externalComment(since, { id: prop(c, "id"), item: { id: prop(c, "issueId") }, author, body: prop(c, "body"), at: prop(c, "createdAt") }));
+      }
+      const info = prop(res, "pageInfo");
+      after = prop(info, "hasNextPage") === true ? text(prop(info, "endCursor"), 500) : null;
+      if (!after) break;
+    }
+    return out;
+  },
+  async add({ secrets }, item, body) {
+    const data = await query(secrets.apiKey, "mutation CreateComment($input: CommentCreateInput!) { commentCreate(input: $input) { success comment { id } } }", { input: { issueId: item.id, body } }, true);
+    return madeComment("Linear", prop(prop(prop(data, "commentCreate"), "comment"), "id"));
   },
 };
 
@@ -146,6 +178,7 @@ export const linearAdapter: ProviderAdapter = {
   provider: "LINEAR",
   writer: linearWriter,
   hooks: linearHooks,
+  comments: linearComments,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await query(secrets.apiKey, "{ viewer { name } }"), "viewer"), "name"), 200);

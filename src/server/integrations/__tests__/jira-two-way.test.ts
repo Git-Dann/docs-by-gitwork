@@ -305,7 +305,7 @@ describe("what Jira won't take", () => {
     expect(notes()).toEqual([`This was changed here but not in Jira (ABC-1):\n- ${why}`]);
     expect(cards()[0].status).toBe("DONE");
     expect(await stuck()).toMatchObject({ stuckCount: 1, stuck: [{ key: "ABC-1", title: "Issue 1", reasons: [why] }] });
-    expect((await cardIntegration(user, cards()[0].id as string)).linked).toEqual({ tool: "Jira", key: "ABC-1", url: "https://acme.atlassian.net/browse/ABC-1", stuck: [why] });
+    expect((await cardIntegration(user, cards()[0].id as string)).linked).toEqual({ tool: "Jira", key: "ABC-1", url: "https://acme.atlassian.net/browse/ABC-1", stuck: [why], canSendNotes: true });
 
     // Another edit to the card doesn't ask again; Sync now does, without saying it twice.
     await edit({ priority: "HIGH" });
@@ -448,7 +448,7 @@ describe("Add to Jira", () => {
     const t = await task({ title: "New page", description: "With *care*", status: "DOING", priority: "HIGH", metadata: { other: 1 } });
     expect((await cardIntegration(user, t.id as string)).canAddTo).toEqual([{ id: "conn1", tool: "Jira", name: "Acme web" }]);
     const r = await addCardToTool(user, t.id as string, "conn1");
-    expect(r).toEqual({ linked: { tool: "Jira", key: "ABC-100", url: "https://acme.atlassian.net/browse/ABC-100", stuck: [] }, canAddTo: [] });
+    expect(r).toEqual({ linked: { tool: "Jira", key: "ABC-100", url: "https://acme.atlassian.net/browse/ABC-100", stuck: [], canSendNotes: true }, canAddTo: [] });
     expect(issue("100")).toMatchObject({ summary: "New page", status: DOING, priority: PRIORITIES[0] });
     expect(cards()[0].metadata).toMatchObject({ other: 1, jira: { key: "ABC-100" } });
     expect(conn().syncLockedUntil).toBeNull();

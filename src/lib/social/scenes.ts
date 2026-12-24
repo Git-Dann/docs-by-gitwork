@@ -47,7 +47,7 @@ export const SCENES = define({
     sample: ["80%", "Testing", "Security", "Support"],
     lines: "Line 1: the number. The rest: what's still missing.",
     brief:
-      'a huge number that isn\'t finished, over unticked boxes. ONLY for posts about something unfinished. items = ["80%", then 4 to 6 single words still missing]',
+      'a huge number that isn\'t finished, over unticked boxes. ONLY for posts about something unfinished. head = a few words, never the number. items = ["80%", then 4 to 6 single words still missing]',
   },
   prompt: {
     label: "Chat with an AI builder",

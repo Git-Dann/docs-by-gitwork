@@ -1236,6 +1236,8 @@ export const boardColumnsSchema = z.object({
 
 export const taskCommentSchema = z.object({
   body: z.string().min(1).max(5000),
+  /** Also add it to the client's own tool, where they'll read it (§483). Never assumed. */
+  toClientTool: z.boolean().optional(),
 });
 
 export const taskListQuerySchema = z.object({

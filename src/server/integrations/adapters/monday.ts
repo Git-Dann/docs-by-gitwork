@@ -7,9 +7,10 @@
 import { parseChoices, settled, unclaimed, type Choices } from "@/lib/integrations/columns";
 import { asArray, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { columnFor, named, otherDate, rowItem, withBlankReleases } from "@/lib/integrations/feed-map";
+import { COMMENT_PAGES, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson } from "@/server/integrations/adapters/http";
 import { hookId } from "@/server/integrations/adapters/hook-parts";
-import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
+import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments, type ExternalComment } from "@/server/integrations/adapters/types";
 import { merged, offered, shiftDays, tableCells, tableLacks, type Column, type Fallbacks } from "@/server/integrations/adapters/table";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
@@ -186,7 +187,7 @@ const mondayWriter = makeWriter<MondayRow>({
 });
 
 /** Each is a subscription of its own there. */
-const MONDAY_EVENTS = ["create_item", "change_column_value", "change_name", "item_moved_to_any_group", "item_restored"];
+const MONDAY_EVENTS = ["create_item", "change_column_value", "change_name", "item_moved_to_any_group", "item_restored", "create_update"];
 const dropMonday = (key: string, id: string) => query(key, "mutation Drop($id: ID!) { delete_webhook(id: $id) { id } }", { id }, true);
 
 const mondayHooks: ProviderHooks = {
@@ -214,10 +215,34 @@ const mondayHooks: ProviderHooks = {
   },
 };
 
+const html = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/\n/g, "<br>");
+
+/** monday.com calls them updates. */
+const mondayComments: ProviderComments = {
+  everywhere: true,
+  async read({ secrets, scopeKey }, since) {
+    const out: ExternalComment[] = [];
+    for (let page = 1; page <= COMMENT_PAGES; page++) {
+      const board = asArray(prop(await query(secrets.apiKey, "query ($board: [ID!], $page: Int!) { boards(ids: $board) { updates(limit: 100, page: $page) { id item_id text_body created_at creator { name } } } }", { board: [scopeKey], page }), "boards"))[0];
+      const list = asArray(prop(board, "updates"));
+      const recent = list.flatMap((u) => externalComment(since, { id: prop(u, "id"), item: { id: prop(u, "item_id") }, author: prop(prop(u, "creator"), "name"), body: prop(u, "text_body"), at: prop(u, "created_at") }));
+      out.push(...recent);
+      // Newest first, and it can't be asked for "since".
+      if (list.length < 100 || !recent.length) break;
+    }
+    return out;
+  },
+  async add({ secrets }, item, body) {
+    const made = await query(secrets.apiKey, "mutation CreateUpdate($item: ID!, $body: String!) { create_update(item_id: $item, body: $body) { id } }", { item: item.id, body: html(body) }, true);
+    return madeComment("monday.com", prop(prop(made, "create_update"), "id"));
+  },
+};
+
 export const mondayAdapter: ProviderAdapter = {
   provider: "MONDAY",
   writer: mondayWriter,
   hooks: mondayHooks,
+  comments: mondayComments,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await query(secrets.apiKey, "query { me { id name } }"), "me"), "name"), 200);

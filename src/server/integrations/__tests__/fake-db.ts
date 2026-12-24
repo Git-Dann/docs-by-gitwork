@@ -106,7 +106,7 @@ export function fakeDb() {
     clientRelease: table("releases", () => ({ version: "", name: null, startDate: null, endDate: null, orderKey: 0, changelogVersion: null, client: { releasesUseChangelog: false } })),
     taskComment: table("comments"),
     integrationNudge: { ...table("nudges"), createMany: async ({ data }: { data: Row[] }) => void data.forEach((d) => tables.nudges.push({ id: `nudges-${++n}`, createdAt: new Date(), ...d })) },
-    workspace: { findUniqueOrThrow: async () => ({ id: "ws1" }) },
+    workspace: { findUniqueOrThrow: async () => ({ id: "ws1", name: "Gitwork" }) },
     $executeRaw: async () => 1,
     /** The engine's one raw read: links whose card has moved on since they last looked. */
     $queryRaw: async (_sql: TemplateStringsArray, connectionId: string, retry: boolean) =>

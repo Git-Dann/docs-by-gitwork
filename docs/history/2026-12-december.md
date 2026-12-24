@@ -9518,6 +9518,27 @@ whichever tool each one plans in.
   labels didn't fit beside the sidebar on a tablet.
 - Schema: nothing.
 
+## §483 — Integrations: comments, both ways
+
+What a client says on a card in their tool now shows in the card's notes, and one note at a time can
+go back.
+
+- **In** (`src/server/integrations/comments.ts`): eight tools, through `ProviderComments` on the
+  adapter. Linked cards only, from the first run after connecting (`commentsFrom`), once each by the
+  tool's id. Whoever's on the card is told. ⚠️ An adapter's `read` must leave out what the tool marks
+  as private: Jira's role-limited and internal comments, GitLab's internal notes.
+- **Out** (`comment-send.ts`): ⚠️ only from the drawer's tick box, one note at a time, never ticked
+  for anyone. No sync sends one. Notes are the team's own working, and nothing in the words says which
+  a client could read. Slack, Dispatch and MCP notes stay here.
+- It opens with who wrote it and the business, as the key is often the client's own. The connection is
+  held while it's sent, so a sync can't meet it there first and take it for theirs. Tried once; a
+  failure is on the note, with Send again. One whose answer was lost is recognised by its exact words.
+- Reading comments never fails a sync. A refusal is said once; a bad moment is come back for.
+- Not Notion, Airtable, feeds, automations or the AI collector. Edits and deletions aren't synced.
+- The drawer's notes are their own component, `src/components/tasks/task-notes.tsx`.
+- Schema, all additive: `TaskComment.via`, `externalId`, `externalAuthor`, `sendState`, `sendError`,
+  `sendAt`, an index, and `IntegrationConnection.commentsFrom`.
+
 ## §465 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces
@@ -9820,6 +9841,25 @@ the writer, and a new person landed on an empty page set up with the company's f
 - The list of people says how many posts each has waiting, and **Studio has a Social planner button**
   (not in the demo, which has no planner).
 - HQ's row of places shares its width between the cards someone has; with four, "Dashboard" was cut short.
+
+## §473 — Social: posts that differ, no promises the facts don't make, and planners only Super Admins can open
+
+Dan: "is this something you would be proud of putting in front of someone?" Five posts written live
+for one planner said no: the same pitch, price and closing question five times, a picture promising
+"4 weeks" for work that takes "4 to 6 weeks", "heard that a lot lately" on behalf of someone who
+hadn't said so, and "This names Gitwork. Are they happy to be in a post?" on nearly all of them.
+
+- **Posts written together are different posts.** They're written side by side and can't see each
+  other, so each is now given its own shape (`SHAPES`: useful, a moment, an opinion, how it works, a
+  myth), way in, picture and starting fact, moved on by how many posts and drafts came before. Most
+  sell nothing: a price or an offer only where the shape or subject is about one.
+- **`src/lib/social/claims.ts`** finds prices, percentages and counts the facts don't have, the short
+  end of a range on its own, and stories put in someone's mouth. Like an unknown name (§446), it gets
+  one rewrite, then a note on the post. ⚠️ It reads patterns, so it can miss a claim put another way.
+- **Planners are private.** Only the owner and **Super Admins** can open one (`canOpenOthers`); it was
+  any Admin. The page says so.
+- A business that keeps itself as a client isn't asked for its own permission; the 80% picture no
+  longer prints the number twice; a new batch shows in date order; a long post in Up next fades out.
 
 ## §472 — Profiles: a photo picker that doesn't freeze, skills for everyone, and one profile
 

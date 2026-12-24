@@ -263,7 +263,7 @@ export async function disconnectConnection(input: { workspaceId: string; clientI
   const res = await prisma.integrationConnection.updateMany({
     where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId },
     // Keys are dropped; links are kept so reconnecting later doesn't duplicate any card.
-    data: { status: "DISCONNECTED", credentials: null, connectTokenHash: null, connectExpiresAt: null, oauthStateHash: null, pendingSites: [], pushKeyHash: null },
+    data: { status: "DISCONNECTED", credentials: null, connectTokenHash: null, connectExpiresAt: null, oauthStateHash: null, pendingSites: [], pushKeyHash: null, commentsFrom: null },
   });
   if (res.count === 0) throw new IntegrationError("Connection not found.", 404);
   await recordAuditEntry({

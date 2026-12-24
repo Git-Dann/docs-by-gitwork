@@ -3386,12 +3386,17 @@ export function listTaskComments(id: string): Promise<TaskCommentDTO[]> {
   return apiFetch(`/api/tasks/${id}/comments`);
 }
 
-export function addTaskComment(id: string, body: string): Promise<TaskCommentDTO> {
+export function addTaskComment(id: string, body: string, toClientTool = false): Promise<TaskCommentDTO> {
   return apiFetch(`/api/tasks/${id}/comments`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ body }),
+    body: JSON.stringify({ body, ...(toClientTool ? { toClientTool } : {}) }),
   });
+}
+
+/** Try again with a note that didn't reach the client's tool (§483). */
+export function resendTaskComment(id: string, commentId: string): Promise<TaskCommentDTO | null> {
+  return apiFetch(`/api/tasks/${id}/comments/${commentId}/send`, { method: "POST" });
 }
 
 export function getClientTaskSummary(clientId: string): Promise<ClientTaskSummary> {
