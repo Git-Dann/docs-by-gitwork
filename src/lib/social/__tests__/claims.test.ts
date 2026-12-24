@@ -7,7 +7,7 @@ const facts = GITWORK_PROFILE.facts;
 const art = (o: Partial<SocialArt> = {}): SocialArt => ({ kind: "say", brand: "house", tone: 0, head: "Ready?", items: [], ...o });
 const said = (text: string, slide = art(), f = facts) => claimsIn({ text, comment: "", slides: [slide] }, f).map((c) => c.said);
 
-describe("what a post says that its facts don't (§472)", () => {
+describe("what a post says that its facts don't (§473)", () => {
   it("catches the short end of a range, in words, numbers or the picture", () => {
     expect(claimsIn({ text: "Hello", comment: "", slides: [art({ head: "How long to a real MVP?", items: ["4 weeks.", "Fixed price."] })] }, facts)).toEqual([{ said: "4 weeks", facts: "4 to 6 weeks" }]);
     expect(said("Your MVP, live in four weeks.")).toEqual(["4 weeks"]);

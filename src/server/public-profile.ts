@@ -23,8 +23,12 @@ import {
   suggestSlug,
   type ProfileAchievement,
   type ProfileLink,
+  type ProfileCompleteness,
 } from "@/lib/public-profile";
+import { cleanSkills, splitSkills } from "@/lib/profile-skills";
+import { AVATAR_INITIALS } from "@/lib/avatar";
 import { readCard, type ProfileCard } from "@/lib/profile-card";
+import { isDeveloperRecord } from "@/server/codeclear-archived";
 import { getOwnStaffRecordId, StaffInputError } from "@/server/staff";
 import { canEditPublicPage } from "@/lib/hr";
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -57,6 +61,7 @@ export interface MyPublicProfile {
   enabled: boolean;
   slug: string;
   suggestedSlug: string;
+  pronouns: string;
   headline: string;
   bio: string;
   summary: string;
@@ -65,12 +70,17 @@ export interface MyPublicProfile {
   portfolioUrl: string;
   achievements: ProfileAchievement[];
   links: ProfileLink[];
+  /** Anyone's, whatever their job. A developer's are their stack, main one first. */
+  skills: string[];
+  yearsExperience: number | null;
   card: ProfileCard | null;
   bookingUrl: string;
   extras: ProfileExtras;
+  /** The page exactly as a visitor gets it, so the profile inside Foundry draws the same thing. */
+  page: PublicProfile;
   /** What the card editor's preview draws: the same name, company and photo the page shows. */
   preview: { name: string; company: string; avatarUrl: string | null };
-  completeness: { percent: number; missing: string[] };
+  completeness: ProfileCompleteness;
 }
 
 const SELECT = {
@@ -85,6 +95,7 @@ const SELECT = {
   linkedinUrl: true,
   portfolioUrl: true,
   githubHandle: true,
+  isDeveloper: true,
   primaryStack: true,
   techStacks: true,
   yearsExperience: true,
@@ -99,23 +110,16 @@ const SELECT = {
   profileBookingUrl: true,
   profileExtras: true,
   workspace: { select: { name: true } },
-  member: { select: { archivedAt: true, userId: true, user: { select: { avatarUrl: true, avatarPosition: true } } } },
+  member: { select: { archivedAt: true, userId: true, user: { select: { name: true, avatarUrl: true, avatarPosition: true } } } },
 } as const satisfies Prisma.CandidateSelect;
 
 type Row = Prisma.CandidateGetPayload<{ select: typeof SELECT }>;
 
-/** Primary stack first, then the rest, without repeats (case-insensitive), at most 12. */
-function skillsOf(r: Row): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const s of [r.primaryStack, ...r.techStacks]) {
-    const v = s?.trim();
-    if (!v || seen.has(v.toLowerCase())) continue;
-    seen.add(v.toLowerCase());
-    out.push(v);
-  }
-  return out.slice(0, 12);
-}
+/** A developer's main stack first, then the rest, without repeats. */
+const skillsOf = (r: Row): string[] => cleanSkills([r.primaryStack, ...r.techStacks]);
+
+/** The name their profile inside Foundry shows (server/hr/profile.ts), so the two agree. */
+const nameOf = (r: Row): string => (r.preferredName?.trim() || r.member?.user?.name?.trim() || r.name).trim();
 
 function linksOf(r: Row): ProfileLink[] {
   const out: ProfileLink[] = [];
@@ -127,15 +131,27 @@ function linksOf(r: Row): ProfileLink[] {
   return [...out, ...readLinks(r.profileLinks)];
 }
 
+/** The photo on their login, if they have one. "Use my initials" is a choice, not a picture. */
+function loginPhoto(r: Row): string | null {
+  const url = r.member?.user?.avatarUrl?.trim();
+  return url && url !== AVATAR_INITIALS ? url : null;
+}
+
+/** A web address on the Staff record. A path on Foundry (an old copy of a login's photo) isn't one. */
+function recordPhoto(r: Row): string | null {
+  if (r.member?.user?.avatarUrl === AVATAR_INITIALS) return null;
+  return /^https?:\/\//i.test(r.avatarUrl?.trim() ?? "") ? safeProfileUrl(r.avatarUrl) : null;
+}
+
 function avatarOf(r: Row, slug: string): string | null {
   // A login's photo is served by the profile's own route, public only while the page is.
   // `?v=` changes whenever the photo or its crop does: browsers keep the image for 5 minutes, so
   // a fixed address showed the old photo after someone changed theirs.
-  if (r.member?.userId && r.member.user?.avatarUrl) {
+  if (r.member?.userId && loginPhoto(r)) {
     const v = createHash("sha1").update(`${r.member.user.avatarUrl}|${r.member.user.avatarPosition ?? ""}`).digest("hex").slice(0, 10);
     return `/api/u/${encodeURIComponent(slug)}/avatar?v=${v}`;
   }
-  return safeProfileUrl(r.avatarUrl);
+  return recordPhoto(r);
 }
 
 function isLive(r: Row): boolean {
@@ -146,10 +162,15 @@ function isLive(r: Row): boolean {
 export async function loadPublicProfile(slug: string): Promise<PublicProfile | null> {
   if (slugProblem(slug)) return null;
   const r = await prisma.candidate.findFirst({ where: { profileSlug: slug, profilePublic: true }, select: SELECT });
-  if (!r || !isLive(r)) return null;
+  return r && isLive(r) ? pageOf(r, slug) : null;
+}
+
+/** What the page shows. The one place it's worked out: the page itself and the profile inside
+ *  Foundry both draw this, so what someone sees of theirs is what a visitor sees. */
+function pageOf(r: Row, slug: string): PublicProfile {
   return {
     slug,
-    name: (r.preferredName?.trim() || r.name).trim(),
+    name: nameOf(r),
     pronouns: r.pronouns?.trim() || null,
     headline: r.profileHeadline?.trim() || r.jobTitle?.trim() || null,
     position: r.jobTitle?.trim() || null,
@@ -178,10 +199,13 @@ export async function publicAvatarUserId(slug: string): Promise<string | null> {
 function toMine(r: Row): MyPublicProfile {
   const achievements = readAchievements(r.profileAchievements);
   const links = readLinks(r.profileLinks);
+  const suggestedSlug = suggestSlug(nameOf(r));
+  const photo = loginPhoto(r) ?? recordPhoto(r);
   return {
     enabled: r.profilePublic,
     slug: r.profileSlug ?? "",
-    suggestedSlug: suggestSlug(r.preferredName?.trim() || r.name),
+    suggestedSlug,
+    pronouns: r.pronouns ?? "",
     headline: r.profileHeadline ?? "",
     bio: r.bio ?? "",
     summary: r.profileSummary ?? "",
@@ -190,16 +214,19 @@ function toMine(r: Row): MyPublicProfile {
     portfolioUrl: r.portfolioUrl ?? "",
     achievements,
     links,
+    skills: skillsOf(r),
+    yearsExperience: r.yearsExperience,
     card: r.profileCard ? readCard(r.profileCard) : null,
     bookingUrl: r.profileBookingUrl ?? "",
     extras: readExtras(r.profileExtras),
+    page: pageOf(r, r.profileSlug || suggestedSlug),
     preview: {
-      name: (r.preferredName?.trim() || r.name).trim(),
+      name: nameOf(r),
       company: r.workspace.name,
-      avatarUrl: r.member?.user?.avatarUrl ?? safeProfileUrl(r.avatarUrl),
+      avatarUrl: photo,
     },
     completeness: profileCompleteness({
-      avatar: Boolean(r.member?.user?.avatarUrl || safeProfileUrl(r.avatarUrl)),
+      avatar: Boolean(photo),
       headline: Boolean(r.profileHeadline?.trim() || r.jobTitle?.trim()),
       bio: Boolean(r.bio?.trim()),
       summary: Boolean(r.profileSummary?.trim()),
@@ -225,6 +252,7 @@ export async function getMyPublicProfile(workspaceId: string, membershipId: stri
 export interface MyPublicProfileInput {
   enabled?: boolean;
   slug?: string;
+  pronouns?: string;
   headline?: string;
   bio?: string;
   summary?: string;
@@ -233,6 +261,8 @@ export interface MyPublicProfileInput {
   portfolioUrl?: string;
   achievements?: ProfileAchievement[];
   links?: ProfileLink[];
+  skills?: string[];
+  yearsExperience?: number | null;
   /** null switches the card off and goes back to the plain header. */
   card?: Partial<Record<keyof ProfileCard, string>> | null;
   bookingUrl?: string;
@@ -299,6 +329,8 @@ async function applySave(r: Row, input: MyPublicProfileInput, opts: { mayPublish
     if (taken) throw Object.assign(new Error("That handle is taken. Try another."), { status: 409 });
     data.profileSlug = slug;
   }
+  const pronouns = text(input.pronouns, PROFILE_LIMITS.pronouns);
+  if (pronouns !== undefined) data.pronouns = pronouns;
   const headline = text(input.headline, PROFILE_LIMITS.headline);
   if (headline !== undefined) data.profileHeadline = headline;
   const bio = text(input.bio, PROFILE_LIMITS.bio);
@@ -320,6 +352,12 @@ async function applySave(r: Row, input: MyPublicProfileInput, opts: { mayPublish
     }
     data.profileLinks = readLinks(input.links) as unknown as Prisma.InputJsonValue;
   }
+  if (input.skills !== undefined) {
+    const s = splitSkills(input.skills, { primaryStack: r.primaryStack, isDeveloper: isDeveloperRecord(r) });
+    data.primaryStack = s.primaryStack;
+    data.techStacks = s.techStacks;
+  }
+  if (input.yearsExperience !== undefined) data.yearsExperience = input.yearsExperience;
   const booking = urlField(input.bookingUrl, "Booking link");
   if (booking !== undefined) data.profileBookingUrl = booking;
   if (input.extras !== undefined) {

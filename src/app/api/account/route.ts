@@ -13,7 +13,7 @@ import { z } from "zod";
 import { auth } from "@/auth";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { splitAvatarInput } from "@/lib/avatar";
+import { isOwnServedAvatar, splitAvatarInput } from "@/lib/avatar";
 import { findHomeMembership } from "@/server/auth/home-membership";
 import { isPasswordLoginAllowed, isSuperAdmin } from "@/types/auth";
 import { billingBannerFor } from "@/server/billing/workspace-billing";
@@ -172,8 +172,11 @@ export async function PATCH(request: NextRequest) {
     // A `data:` avatar must never land in `avatarUrl` (it would be inlined per
     // row into every list that embeds an avatar). Split it: the blob goes to the
     // private `avatarImage` column, and `avatarUrl` gets the short served path.
+    //
+    // ⚠️ Their own served path coming back means "keep my photo". Storing it as an address would
+    // clear `avatarImage` and leave them with no photo at all.
     const avatarData =
-      parsed.data.avatarUrl !== undefined
+      parsed.data.avatarUrl !== undefined && !isOwnServedAvatar(parsed.data.avatarUrl, session.user.id)
         ? splitAvatarInput(parsed.data.avatarUrl, session.user.id, Date.now())
         : null;
 

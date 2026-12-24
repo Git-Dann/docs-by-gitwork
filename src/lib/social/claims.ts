@@ -1,5 +1,5 @@
 /**
- * Things a post says as fact that its facts don't (§472). A real run promised "4 weeks" for work
+ * Things a post says as fact that its facts don't (§473). A real run promised "4 weeks" for work
  * that takes "4 to 6 weeks", and said "heard that a lot lately" on behalf of someone who hadn't
  * said so. The prompt forbids both; this is what notices when it happens anyway. Pure.
  */

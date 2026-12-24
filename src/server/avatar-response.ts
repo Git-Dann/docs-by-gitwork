@@ -8,13 +8,13 @@ import { prisma } from "@/lib/prisma";
 import { SAFE_AVATAR_MIME, focusPoint, isDataUrl, squareCrop } from "@/lib/avatar";
 
 /**
- * Avatars are drawn at 24–96px, but they are stored as uploaded — a phone photo is
+ * Avatars are drawn at 24–96px (152px on a profile page), but they are stored as uploaded — a phone photo is
  * megabytes. Sent as stored, a client on a slow connection spent 85 seconds on ONE
  * 1.9 MB avatar while the page's own scripts were cut off, and the wiki failed to load
  * ("Application error: a client-side exception", Big Wedge, 22 Oct 2026). So the image
  * is shrunk on the way out to at most AVATAR_PX square, as WebP: a few KB.
  */
-export const AVATAR_PX = 256;
+export const AVATAR_PX = 320;
 
 /** Raster formats sharp can safely shrink. Anything else (SVG, GIF) goes out as stored. */
 const RESIZABLE = /^image\/(jpe?g|png|webp|avif|heic|heif)$/i;
@@ -76,8 +76,29 @@ export function decodeDataUrl(dataUrl: string): { mime: string; body: Buffer } |
   }
 }
 
-/** The uploaded image, or a redirect to an external photo URL, or 404. */
-export async function avatarResponse(userId: string, req?: Request): Promise<Response> {
+/** Long side of the copy sent for re-framing a photo. */
+const EDIT_PX = 1200;
+
+/** The stored photo whole and upright, for its owner to re-frame. The usual copy is a small
+ *  square, which leaves nothing to drag or zoom. */
+async function photoForEditing(mime: string, body: Buffer): Promise<{ mime: string; body: Buffer }> {
+  if (!RESIZABLE.test(mime)) return { mime, body };
+  try {
+    const sharp = (await import("sharp")).default;
+    const out = await sharp(body, { failOn: "none" })
+      .rotate()
+      .resize(EDIT_PX, EDIT_PX, { fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 90 })
+      .toBuffer();
+    return { mime: "image/webp", body: out };
+  } catch {
+    return { mime, body };
+  }
+}
+
+/** The uploaded image, or a redirect to an external photo URL, or 404. `whole` is the owner's
+ *  own request to re-frame it; the caller has checked it's them. */
+export async function avatarResponse(userId: string, req?: Request, opts: { whole?: boolean } = {}): Promise<Response> {
   const user = await prisma.user.findUnique({
     where: { id: userId },
     select: { avatarImage: true, avatarUrl: true, avatarPosition: true },
@@ -88,7 +109,9 @@ export async function avatarResponse(userId: string, req?: Request): Promise<Res
     const decoded = decodeDataUrl(user.avatarImage);
     // Only a real image is served: one stored before uploads were checked could be HTML or SVG.
     if (decoded && SAFE_AVATAR_MIME.test(decoded.mime)) {
-      const served = await shrinkAvatar(decoded.mime, decoded.body, user.avatarPosition);
+      const served = opts.whole
+        ? await photoForEditing(decoded.mime, decoded.body)
+        : await shrinkAvatar(decoded.mime, decoded.body, user.avatarPosition);
       const etag = `"${createHash("sha1").update(served.body).digest("hex").slice(0, 20)}"`;
       const headers = {
         "Content-Type": served.mime,

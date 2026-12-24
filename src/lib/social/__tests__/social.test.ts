@@ -95,7 +95,7 @@ describe("what the writer returns is tidied, not trusted", () => {
     expect(strangersIn("With Acme Desk it's done by Monday, and I mean it. Your DMS stays.\n\n#Trade #Zephyr", facts)).toEqual([]);
   });
 
-  it("doesn't print the big number twice (§472)", () => {
+  it("doesn't print the big number twice (§473)", () => {
     const head = (h: string) => post({ kind: "eighty", brand: "house", tone: 0, head: h, items: ["80%", "Testing"] }, {}, { covers: ["say", "eighty"] })!.slides[0].head;
     expect(head("*80%*.")).toBe("What's *still missing*?");
     expect(head("Nearly *there*")).toBe("Nearly *there*");

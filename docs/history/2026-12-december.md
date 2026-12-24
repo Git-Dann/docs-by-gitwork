@@ -9801,7 +9801,30 @@ the writer, and a new person landed on an empty page set up with the company's f
   (not in the demo, which has no planner).
 - HQ's row of places shares its width between the cards someone has; with four, "Dashboard" was cut short.
 
-## §472 — Social: posts that differ, no promises the facts don't make, and planners only Super Admins can open
+## §472 — Profiles: a photo picker that doesn't freeze, skills for everyone, and one profile
+
+Reported by the team: changing a profile photo froze the page, someone in QA could find nowhere to
+add skills, and "View" opened a page that didn't look like the profile.
+
+- **The freeze.** The photo dialog read the original file into the page as text and drew it twice,
+  again on every slider move. `src/lib/photo-prepare.ts` now makes a small copy first, off the main
+  thread. A 22MB, 48-megapixel photo shows a progress bar at once and a preview in under half a
+  second. Drag to move it, zoom with the slider, wheel or a pinch; drop or paste a photo in. What's
+  saved is the framed square, always under 100KB (`SAVED_BYTES`: quality first, then size). ⚠️ Never put a chosen file on the page as it is.
+- **A Google photo is saved as its address.** It used to be saved as "nothing", so only the person
+  themselves saw it. Your own stored photo sent back unchanged now means "keep it"; it used to wipe it.
+- **Skills are for everyone** (`src/lib/profile-skills.ts`), in the profile editor's own Skills
+  section, with ideas that suit the job. They're the same columns as a developer's stack, so a
+  developer has one list. The Code module's stack filter reads developers only.
+- **One profile.** `profile-sections.tsx` draws About, Experience, Skills and the rest for both the
+  public page and the Profile tab inside Foundry, from one read (`pageOf`). The HR and work cards
+  are on the Work details tab. Your own opens on Profile; someone else's opens on Work details.
+- **Every part has an Edit, every gap an Add**, and each opens the editor at that part. On the public
+  page they link to `/app/backstage?area=me&edit=<part>`; only the owner sees them.
+- An experience entry with no title is asked for, not dropped. Choosing initials no longer leaves a
+  broken picture on the public page. `/demo/staff/me` is your own profile in the demo.
+
+## §473 — Social: posts that differ, no promises the facts don't make, and planners only Super Admins can open
 
 Dan: "is this something you would be proud of putting in front of someone?" Five posts written live
 for one planner said no: the same pitch, price and closing question five times, a picture promising

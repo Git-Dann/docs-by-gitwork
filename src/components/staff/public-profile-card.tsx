@@ -9,14 +9,16 @@
  * (staff/profile-banner.tsx), which shows the status, link and completeness. Inline, the editor
  * made the profile page several screens long.
  */
-import { useState } from "react";
-import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { useEffect, useRef, useState } from "react";
+import { CheckIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { ProfileCardDesigner } from "@/components/staff/profile-card-designer";
+import { SkillsInput } from "@/components/staff/skills-input";
+import { cleanSkills, parseSkills } from "@/lib/profile-skills";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/format";
 import { useToast } from "@/components/ui/toast";
 import { useSavePublicProfile } from "@/hooks/use-staff";
-import { ACHIEVEMENT_KINDS, EXTRAS_LIMITS, PROFILE_LIMITS, slugProblem, type ProfileAchievement, type ProfileFeatured, type ProfileHighlight, type ProfileLink, type ProfileTestimonial } from "@/lib/public-profile";
+import { ACHIEVEMENT_KINDS, EXTRAS_LIMITS, PROFILE_LIMITS, PROFILE_SECTIONS, slugProblem, type ProfileAchievement, type ProfileFeatured, type ProfileHighlight, type ProfileLink, type ProfileSectionId, type ProfileTestimonial } from "@/lib/public-profile";
 import type { MyPublicProfile } from "@/server/public-profile";
 import { WIKI_ABOUT_FITS } from "@/lib/wiki-team-profile";
 
@@ -24,10 +26,11 @@ const label = "block text-[12px] font-medium text-[var(--text-2)]";
 /** 16px on a phone, so iOS doesn't zoom the page when a field takes focus. */
 const input = "app-input mt-1 w-full text-base sm:text-[14px]";
 
-type Draft = Omit<MyPublicProfile, "enabled" | "suggestedSlug" | "completeness" | "preview">;
+type Draft = Omit<MyPublicProfile, "enabled" | "suggestedSlug" | "completeness" | "preview" | "page">;
 
 export const toDraft = (p: MyPublicProfile): Draft => ({
   slug: p.slug || p.suggestedSlug,
+  pronouns: p.pronouns,
   headline: p.headline,
   bio: p.bio,
   summary: p.summary,
@@ -36,49 +39,70 @@ export const toDraft = (p: MyPublicProfile): Draft => ({
   portfolioUrl: p.portfolioUrl,
   achievements: p.achievements,
   links: p.links,
+  skills: p.skills,
+  yearsExperience: p.yearsExperience,
   card: p.card,
   bookingUrl: p.bookingUrl,
   extras: p.extras,
 });
 
-const SECTIONS = [
-  { id: "page", label: "Page and card" },
-  { id: "about", label: "About and links" },
-  { id: "experience", label: "Experience" },
-  { id: "numbers", label: "Headline numbers" },
-  { id: "work", label: "Work and clients" },
-  { id: "recommendations", label: "Recommendations" },
-] as const;
-type SectionId = (typeof SECTIONS)[number]["id"];
+/** Which sections have something in them, for the ticks on the rail. */
+function filled(d: Draft): Record<ProfileSectionId, boolean> {
+  return {
+    intro: Boolean(d.headline.trim() || d.bio.trim() || d.location.trim()),
+    about: Boolean(d.summary.trim()),
+    skills: d.skills.length > 0,
+    experience: d.achievements.some((a) => a.title.trim()),
+    numbers: d.extras.highlights.length > 0,
+    work: d.extras.featured.length > 0 || d.extras.clients.length > 0,
+    recommendations: d.extras.testimonials.length > 0,
+    links: Boolean(d.linkedinUrl.trim() || d.portfolioUrl.trim() || d.bookingUrl.trim() || d.links.length),
+    page: d.card !== null,
+  };
+}
 
 export const pageUrl = (slug: string) => (typeof window === "undefined" ? `/u/${slug}` : `${window.location.origin}/u/${slug}`);
 
 export function PublicProfileEditor({
   profile: p,
   recordId,
+  staffRecordId,
   theirs,
   first,
+  section: opensOn = "intro",
   onClose,
 }: {
   profile: MyPublicProfile;
   recordId: string | null;
+  /** Their Staff record, so the page around the editor shows what was saved. */
+  staffRecordId: string;
   theirs: boolean;
   first: string;
+  /** The section it opens on: the one whose Edit or Add was pressed. */
+  section?: ProfileSectionId;
   onClose: () => void;
 }) {
-  const save = useSavePublicProfile(recordId);
+  const save = useSavePublicProfile(recordId, staffRecordId);
+  // On a phone the sections are a sideways strip: bring the open one into view.
+  const current = useRef<HTMLButtonElement | null>(null);
   const toast = useToast();
-  const [section, setSection] = useState<SectionId>("page");
-  const [saved, setSaved] = useState<Draft>(() => toDraft(p));
+  const [section, setSection] = useState<ProfileSectionId>(opensOn);
+  const [saved] = useState<Draft>(() => toDraft(p));
   const [draft, setDraft] = useState<Draft>(() => toDraft(p));
   const [error, setError] = useState<string | null>(null);
   // Kept as typed, so a trailing comma or space isn't swallowed mid-edit.
+  const [skillText, setSkillText] = useState("");
   const [clientsText, setClientsText] = useState(() => p.extras.clients.join(", "));
 
   const url = pageUrl(draft.slug);
   const slugError = slugProblem(draft.slug);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved) || Boolean(skillText.trim());
+  const has = filled(draft);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setDraft((d) => ({ ...d, [k]: v }));
+
+  useEffect(() => {
+    current.current?.scrollIntoView?.({ block: "nearest", inline: "center" });
+  }, [section]);
 
   function close() {
     if (dirty && !window.confirm("Discard the changes you haven't saved?")) return;
@@ -87,17 +111,26 @@ export function PublicProfileEditor({
 
   async function persist(extra: { enabled?: boolean } = {}) {
     setError(null);
+    // An entry with details but no title would be left off the page, so it's asked for, not dropped.
+    if (draft.achievements.some((a) => !a.title.trim() && Object.entries(a).some(([k, v]) => k !== "kind" && k !== "title" && Boolean(v)))) {
+      setSection("experience");
+      setError("Give each entry a role or title first.");
+      return;
+    }
     try {
+      // A skill still in the box counts. An untouched list isn't sent at all.
+      const { skills: listed, ...rest } = draft;
+      const skills = cleanSkills([...listed, ...parseSkills(skillText)]);
       const result = await save.mutateAsync({
-        ...draft,
+        ...rest,
+        ...(JSON.stringify(skills) !== JSON.stringify(saved.skills) ? { skills } : {}),
         achievements: draft.achievements.filter((a) => a.title.trim()),
         links: draft.links.filter((l) => l.url.trim() || l.label.trim()),
         ...extra,
       });
-      const next = toDraft(result);
-      setDraft(next);
-      setSaved(next);
-      toast.success(extra.enabled ? "Your profile is live" : "Profile saved");
+      toast.success(result.enabled && extra.enabled ? "Your profile is live" : "Profile saved");
+      // Closes onto the profile, where what was just added is already showing.
+      onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't save. Try again.");
     }
@@ -111,54 +144,55 @@ export function PublicProfileEditor({
     );
 
   return (
-    <Modal open onClose={close} title={theirs ? `${first.toUpperCase()}'S PUBLIC PROFILE` : "YOUR PUBLIC PROFILE"} panelClassName="app-dialog-fixed w-full max-w-4xl">
+    <Modal open onClose={close} title={theirs ? `EDIT ${first.toUpperCase()}'S PROFILE` : "EDIT YOUR PROFILE"} panelClassName="app-dialog-fixed w-full max-w-4xl">
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-[auto_minmax(0,1fr)] sm:grid-cols-[200px_minmax(0,1fr)] sm:grid-rows-1">
         <nav
           aria-label="Profile sections"
           className="flex min-h-0 gap-1 overflow-x-auto border-b border-[var(--border-1)] p-2 sm:flex-col sm:overflow-x-visible sm:overflow-y-auto sm:border-b-0 sm:border-r"
         >
-          {SECTIONS.map((s) => (
-            <button key={s.id} type="button" aria-current={section === s.id ? "page" : undefined} className={rail(section === s.id)} onClick={() => setSection(s.id)}>
-              <span className="truncate">{s.label}</span>
+          {PROFILE_SECTIONS.map((s) => (
+            <button key={s.id} ref={section === s.id ? current : undefined} type="button" aria-current={section === s.id ? "page" : undefined} className={rail(section === s.id)} onClick={() => setSection(s.id)}>
+              <span className="min-w-0 truncate sm:flex-1">{s.label}</span>
+              {has[s.id] ? <CheckIcon aria-label="Filled in" className="h-3.5 w-3.5 shrink-0 text-[var(--success-text)]" /> : null}
             </button>
           ))}
         </nav>
 
         <div className="min-h-0 space-y-5 overflow-y-auto p-4 sm:p-5">
-          {section === "page" ? (
+          {section === "intro" ? (
             <>
               <div>
-                <label className={label} htmlFor="pp-slug">
-                  {theirs ? "Page address" : "Your page address"}
-                </label>
-                <div className="mt-1 flex items-stretch overflow-hidden rounded-[6px] border border-[var(--border-2)] focus-within:border-[var(--brand-500)]">
-                  <span className="flex items-center bg-[var(--surface-1)] px-2.5 text-[13px] text-[var(--text-4)]">/u/</span>
-                  <input
-                    id="pp-slug"
-                    className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-base outline-none sm:text-[14px]"
-                    style={{ outline: "none" }}
-                    value={draft.slug}
-                    maxLength={PROFILE_LIMITS.slugMax}
-                    onChange={(e) => set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
-                  />
-                </div>
-                {draft.slug && slugError ? <p className="mt-1 text-[12px] text-[var(--danger-500)]">{slugError}</p> : null}
-              </div>
-              <div>
                 <label className={label} htmlFor="pp-headline">Headline</label>
-                <input id="pp-headline" className={input} placeholder="e.g. Senior Product Engineer" value={draft.headline} maxLength={PROFILE_LIMITS.headline} onChange={(e) => set("headline", e.target.value)} />
+                <input id="pp-headline" className={input} placeholder={p.page.position ?? "e.g. Senior QA Engineer"} value={draft.headline} maxLength={PROFILE_LIMITS.headline} onChange={(e) => set("headline", e.target.value)} />
+                {!draft.headline.trim() && p.page.position ? <p className="mt-1 text-[12px] text-[var(--text-4)]">Left empty, the page shows {theirs ? "their" : "your"} job title.</p> : null}
               </div>
               <div>
                 <label className={label} htmlFor="pp-bio">Short bio</label>
                 <textarea id="pp-bio" className={`${input} min-h-[72px] py-2`} placeholder="One or two lines about you." value={draft.bio} maxLength={PROFILE_LIMITS.bio} onChange={(e) => set("bio", e.target.value)} />
               </div>
-              <div className="border-t border-[var(--border-1)] pt-4">
-                <ProfileCardDesigner
-                  card={draft.card}
-                  url={url}
-                  person={{ name: p.preview.name, company: p.preview.company, avatarUrl: p.preview.avatarUrl, headline: draft.headline || null, location: draft.location || null }}
-                  onChange={(card) => set("card", card)}
-                />
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <label className={label} htmlFor="pp-location">Location</label>
+                  <input id="pp-location" className={input} placeholder="e.g. Manchester, UK" value={draft.location} maxLength={120} onChange={(e) => set("location", e.target.value)} />
+                </div>
+                <div>
+                  <label className={label} htmlFor="pp-years">Years of experience</label>
+                  <input
+                    id="pp-years"
+                    className={input}
+                    inputMode="numeric"
+                    placeholder="e.g. 6"
+                    value={draft.yearsExperience ?? ""}
+                    onChange={(e) => {
+                      const n = e.target.value.replace(/\D/g, "").slice(0, 2);
+                      set("yearsExperience", n ? Math.min(70, Number(n)) : null);
+                    }}
+                  />
+                </div>
+                <div>
+                  <label className={label} htmlFor="pp-pronouns">Pronouns (optional)</label>
+                  <input id="pp-pronouns" className={input} placeholder="e.g. they/them" value={draft.pronouns} maxLength={PROFILE_LIMITS.pronouns} onChange={(e) => set("pronouns", e.target.value)} />
+                </div>
               </div>
             </>
           ) : null}
@@ -176,46 +210,23 @@ export function PublicProfileEditor({
                   </span>
                 </p>
               </div>
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className={label} htmlFor="pp-location">Location</label>
-                  <input id="pp-location" className={input} placeholder="e.g. Manchester, UK" value={draft.location} onChange={(e) => set("location", e.target.value)} />
-                </div>
-                <div>
-                  <label className={label} htmlFor="pp-linkedin">LinkedIn</label>
-                  <input id="pp-linkedin" className={input} placeholder="linkedin.com/in/…" value={draft.linkedinUrl} onChange={(e) => set("linkedinUrl", e.target.value)} />
-                </div>
-                <div>
-                  <label className={label} htmlFor="pp-booking">Booking link</label>
-                  <input id="pp-booking" className={input} placeholder="Cal.com, Calendly or Google" value={draft.bookingUrl} onChange={(e) => set("bookingUrl", e.target.value)} />
-                  <p className="mt-1 text-[12px] text-[var(--text-4)]">Shows a Book a call button on {theirs ? "the" : "your"} page.</p>
-                </div>
-                <div>
-                  <label className={label} htmlFor="pp-portfolio">Portfolio or website</label>
-                  <input id="pp-portfolio" className={input} placeholder="https://…" value={draft.portfolioUrl} onChange={(e) => set("portfolioUrl", e.target.value)} />
-                </div>
-              </div>
-              <ListEditor
-                title="More links"
-                addLabel="Add link"
-                max={PROFILE_LIMITS.links}
-                items={draft.links}
-                blank={{ label: "", url: "" } as ProfileLink}
-                onChange={(v) => set("links", v)}
-                render={(l, update) => (
-                  <>
-                    <input className="app-input w-full text-base sm:w-40 sm:text-[14px]" placeholder="Label" value={l.label} maxLength={PROFILE_LIMITS.linkLabel} onChange={(e) => update({ ...l, label: e.target.value })} />
-                    <input className="app-input w-full min-w-0 flex-1 text-base sm:text-[14px]" placeholder="https://…" value={l.url} onChange={(e) => update({ ...l, url: e.target.value })} />
-                  </>
-                )}
-              />
             </>
+          ) : null}
+
+          {section === "skills" ? (
+            <SkillsInput
+              skills={draft.skills}
+              text={skillText}
+              job={`${draft.headline} ${p.page.position ?? ""}`}
+              onChange={(v) => set("skills", v)}
+              onText={setSkillText}
+            />
           ) : null}
 
           {section === "experience" ? (
             <ListEditor
               title="Roles, education and achievements"
-              addLabel="Add achievement"
+              addLabel="Add experience"
               max={PROFILE_LIMITS.achievements}
               items={draft.achievements}
               blank={{ title: "", year: null, detail: null, kind: "role" } as ProfileAchievement}
@@ -319,16 +330,79 @@ export function PublicProfileEditor({
               )}
             />
           ) : null}
+          {section === "links" ? (
+            <>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className={label} htmlFor="pp-linkedin">LinkedIn</label>
+                  <input id="pp-linkedin" className={input} placeholder="linkedin.com/in/…" value={draft.linkedinUrl} onChange={(e) => set("linkedinUrl", e.target.value)} />
+                </div>
+                <div>
+                  <label className={label} htmlFor="pp-booking">Booking link</label>
+                  <input id="pp-booking" className={input} placeholder="Cal.com, Calendly or Google" value={draft.bookingUrl} onChange={(e) => set("bookingUrl", e.target.value)} />
+                  <p className="mt-1 text-[12px] text-[var(--text-4)]">Shows a Book a call button on {theirs ? "the" : "your"} page.</p>
+                </div>
+                <div>
+                  <label className={label} htmlFor="pp-portfolio">Portfolio or website</label>
+                  <input id="pp-portfolio" className={input} placeholder="https://…" value={draft.portfolioUrl} onChange={(e) => set("portfolioUrl", e.target.value)} />
+                </div>
+              </div>
+              <ListEditor
+                title="More links"
+                addLabel="Add link"
+                max={PROFILE_LIMITS.links}
+                items={draft.links}
+                blank={{ label: "", url: "" } as ProfileLink}
+                onChange={(v) => set("links", v)}
+                render={(l, update) => (
+                  <>
+                    <input className="app-input w-full text-base sm:w-40 sm:text-[14px]" placeholder="Label" value={l.label} maxLength={PROFILE_LIMITS.linkLabel} onChange={(e) => update({ ...l, label: e.target.value })} />
+                    <input className="app-input w-full min-w-0 flex-1 text-base sm:text-[14px]" placeholder="https://…" value={l.url} onChange={(e) => update({ ...l, url: e.target.value })} />
+                  </>
+                )}
+              />
+            </>
+          ) : null}
+
+          {section === "page" ? (
+            <>
+              <div>
+                <label className={label} htmlFor="pp-slug">
+                  {theirs ? "Page address" : "Your page address"}
+                </label>
+                <div className="mt-1 flex items-stretch overflow-hidden rounded-[6px] border border-[var(--border-2)] focus-within:border-[var(--brand-500)]">
+                  <span className="flex items-center bg-[var(--surface-1)] px-2.5 text-[13px] text-[var(--text-4)]">/u/</span>
+                  <input
+                    id="pp-slug"
+                    className="min-w-0 flex-1 bg-transparent px-2.5 py-2 text-base outline-none sm:text-[14px]"
+                    style={{ outline: "none" }}
+                    value={draft.slug}
+                    maxLength={PROFILE_LIMITS.slugMax}
+                    onChange={(e) => set("slug", e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""))}
+                  />
+                </div>
+                {draft.slug && slugError ? <p className="mt-1 text-[12px] text-[var(--danger-500)]">{slugError}</p> : null}
+              </div>
+              <div className="border-t border-[var(--border-1)] pt-4">
+                <ProfileCardDesigner
+                  card={draft.card}
+                  url={url}
+                  person={{ name: p.preview.name, company: p.preview.company, avatarUrl: p.preview.avatarUrl, headline: draft.headline || null, location: draft.location || null }}
+                  onChange={(card) => set("card", card)}
+                />
+              </div>
+            </>
+          ) : null}
         </div>
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-[var(--border-1)] px-4 py-3 sm:px-5">
-        <p className={cn("min-w-0 flex-1 basis-[220px] text-[12px]", error ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")}>
+        <p role={error ? "alert" : undefined} className={cn("min-w-0 flex-1 basis-[220px] text-[12px]", error ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")}>
           {error ?? (dirty ? "Unsaved changes." : "Rates, clients and HR details never appear on the page.")}
         </p>
         <div className="flex items-center gap-2">
-          <button type="button" className="app-button app-button-secondary app-button-sm" onClick={close}>
-            Close
+          <button type="button" className="app-button app-button-secondary app-button-sm" onClick={close} disabled={save.isPending}>
+            Cancel
           </button>
           {/* Publishing is offered here; hiding isn't. Hiding sits in the banner's menu behind a
               confirm, so a live page is never one stray click from going dark. */}
@@ -382,7 +456,13 @@ function ListEditor<T>({
         ))}
       </ul>
       {items.length < max ? (
-        <button type="button" className="mt-2 inline-flex items-center gap-1 text-[13px] text-[var(--brand-700)] hover:underline" onClick={() => onChange([...items, blank])}>
+        <button type="button" className={
+            items.length
+              ? "mt-2 inline-flex items-center gap-1 text-[13px] text-[var(--brand-700)] hover:underline"
+              : "flex min-h-[72px] w-full items-center justify-center gap-1.5 rounded-[8px] border border-dashed border-[var(--border-3)] text-[14px] font-medium text-[var(--text-2)] transition hover:border-[var(--brand-500)] hover:text-[var(--brand-700)]"
+          }
+          onClick={() => onChange([...items, blank])}
+        >
           <PlusIcon aria-hidden className="h-4 w-4" />
           {addLabel}
         </button>

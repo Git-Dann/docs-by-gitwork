@@ -132,7 +132,7 @@ describe("everyone on the team can use the writer (§471)", () => {
   });
 });
 
-describe("posts written together are different posts (§472)", () => {
+describe("posts written together are different posts (§473)", () => {
   const line = (n: number, key: string) => (h.completeText.mock.calls[n][0].user as string).split("\n").find((l) => l.startsWith(key));
 
   it("gives each its own shape, way in and picture", async () => {

@@ -54,7 +54,7 @@ const WAYS_IN = [
 ];
 
 /**
- * What sort of post each one is (§472). Posts are written side by side and can't see each other, so
+ * What sort of post each one is (§473). Posts are written side by side and can't see each other, so
  * without this five of them made the same pitch, with the same price and the same last question.
  */
 const SHAPES = [
@@ -178,7 +178,7 @@ Return only a JSON object: {"about":string (the subject, 1 to 4 words),"strength
 
 type Written = Omit<SocialPostFields, "date">;
 
-/** A business often keeps itself as a client, and nobody needs its permission to name it (§472). */
+/** A business often keeps itself as a client, and nobody needs its permission to name it (§473). */
 const notUs = (clients: { name: string }[], us: string) => clients.map((c) => c.name).filter((n) => n.trim().toLowerCase() !== us.trim().toLowerCase());
 
 /** Everything a name in a post may have come from. */
@@ -187,7 +187,7 @@ const vouchedBy = (owner: { name: string }, p: SocialProfileDTO, ...more: string
 
 /**
  * Ask once; if the answer names someone nothing vouched for (§446), or states a figure or a story
- * the facts don't (§472), ask once more and say what to fix. Whatever survives is flagged on the
+ * the facts don't (§473), ask once more and say what to fix. Whatever survives is flagged on the
  * post for the person to decide.
  */
 async function honest(ask: (extra: string) => Promise<Written | null>, vouched: string): Promise<Written> {

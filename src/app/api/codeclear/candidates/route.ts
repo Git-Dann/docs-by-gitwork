@@ -1,6 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
-import { MISSING_DEVELOPER_DETAILS, archivedTeamEmails } from "@/server/codeclear-archived";
+import { DEVELOPER_RECORD, MISSING_DEVELOPER_DETAILS, archivedTeamEmails } from "@/server/codeclear-archived";
 import { buildCandidateWhere } from "@/server/codeclear-candidate-where";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
@@ -80,8 +80,11 @@ export async function GET(request: NextRequest) {
       }),
       prisma.candidate.count({ where }),
       prisma.candidate.findMany({
+        // Developers only: anyone can list skills on their profile, and a tester's or an office
+        // manager's don't belong in the stack filter.
         where: {
           workspaceId: workspace.id,
+          ...DEVELOPER_RECORD,
         },
         orderBy: {
           primaryStack: "asc",

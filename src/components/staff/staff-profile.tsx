@@ -36,11 +36,14 @@ import { DetailsDialog } from "@/components/staff/staff-roster";
 import { DocumentsCard } from "@/components/staff/staff-documents";
 import { DeveloperCard, DeveloperNotesCard } from "@/components/staff/developer-card";
 import { MyDeveloperCard } from "@/components/staff/my-developer-card";
-import { ProfileBanner } from "@/components/staff/profile-banner";
+import { ProfileBanner, useProfileEditing } from "@/components/staff/profile-banner";
+import { ProfilePageContent } from "@/components/staff/profile-page-content";
+import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
+import type { ProfileEditTarget } from "@/lib/public-profile";
 import { DateWithAttention, Field, HeaderAction, formatDate, label, today } from "@/components/staff/profile-parts";
 import { ActivityHeatmap } from "@/components/ui/easyui/activity-heatmap";
 import { DatePicker } from "@/components/ui/date-picker";
-import { useStaffRoster } from "@/hooks/use-staff";
+import { usePublicProfile, useStaffRoster } from "@/hooks/use-staff";
 import { useSetLeaveAllowance } from "@/hooks/use-backstage";
 import { formatLeaveYear } from "@/lib/leave-year";
 import {
@@ -518,11 +521,27 @@ function usePersonActions(profile: StaffProfile, basePath: string): { menu: Bann
 }
 
 /** The banner on Staff, with the record's own actions (Me has none: you don't archive yourself). */
-function StaffBanner({ profile, displayName, self, basePath }: { profile: StaffProfile; displayName: string; self: boolean; basePath: string }) {
+function StaffBanner({
+  profile,
+  displayName,
+  self,
+  basePath,
+  editing,
+  onEditing,
+  gapsBelow,
+}: {
+  profile: StaffProfile;
+  displayName: string;
+  self: boolean;
+  basePath: string;
+  editing: ProfileEditTarget | null;
+  onEditing: (target: ProfileEditTarget | null) => void;
+  gapsBelow: boolean;
+}) {
   const actions = usePersonActions(profile, basePath);
   return (
     <>
-      <ProfileBanner profile={profile} displayName={displayName} self={self} actions={actions.buttons} extraMenu={actions.menu} />
+      <ProfileBanner profile={profile} displayName={displayName} self={self} actions={actions.buttons} extraMenu={actions.menu} editing={editing} onEditing={onEditing} gapsBelow={gapsBelow} />
       {actions.dialogs}
     </>
   );
@@ -786,6 +805,14 @@ export function StaffProfileView({
   const activity = useStaffActivity(recordId);
   const roster = useStaffRoster();
   const [editingDirectory, setEditingDirectory] = useState(false);
+  const [editing, setEditing] = useProfileEditing({ fromLink: mode === "me" });
+  const [tab, setTab] = useState<"profile" | "details" | null>(null);
+  // Your own page, or one you may edit: the same rule, and the same cached read, as the banner's.
+  const loaded = profile.data;
+  const isSelf = mode === "me" || loaded?.relation === "self";
+  const page = usePublicProfile(isSelf ? null : recordId, {
+    enabled: Boolean(loaded) && (isSelf || Boolean(loaded?.canEditPublicProfile && loaded.memberId)),
+  }).data?.page;
 
   if (profile.isPending) return <p className="text-sm text-[var(--text-3)]">Loading…</p>;
   if (profile.isError || !profile.data) {
@@ -864,7 +891,9 @@ export function StaffProfileView({
   );
   // Your own profile is the one place you manage yourself (Me and your page on Staff are the
   // same view). Your photo, name, password and public page are all reached from the banner.
-  const self = mode === "me" || p.relation === "self";
+  const self = isSelf;
+  // You open on your profile, as a visitor sees it. Someone running the team opens on the record.
+  const shown = page ? (tab ?? (self ? "profile" : "details")) : "details";
   const developer = (num: string) => showDeveloper ? <DeveloperCard recordId={p.recordId} number={num} /> : null;
   // In Me, a developer fills in what only they know (handle, stack, links).
   // Your own achievements, on your own page only: they're never shown to anyone else.
@@ -909,9 +938,9 @@ export function StaffProfileView({
       ) : null}
 
       {mode === "staff" ? (
-        <StaffBanner profile={p} displayName={displayName} self={self} basePath={basePath} />
+        <StaffBanner profile={p} displayName={displayName} self={self} basePath={basePath} editing={editing} onEditing={setEditing} gapsBelow={shown === "profile"} />
       ) : (
-        <ProfileBanner profile={p} displayName={displayName} self={self} />
+        <ProfileBanner profile={p} displayName={displayName} self={self} editing={editing} onEditing={setEditing} gapsBelow={shown === "profile"} />
       )}
 
       {p.lifecycle.archived ? (
@@ -925,13 +954,29 @@ export function StaffProfileView({
         </p>
       ) : null}
 
-      {/* Each card goes in whichever column is shorter, so both columns end level for every
+      {page ? (
+        <div className={segmentedTabsClass} role="group" aria-label="Show">
+          <button type="button" aria-pressed={shown === "profile"} className={segmentedTabClass(shown === "profile")} onClick={() => setTab("profile")}>
+            Profile
+          </button>
+          <button type="button" aria-pressed={shown === "details"} className={segmentedTabClass(shown === "details")} onClick={() => setTab("details")}>
+            Work details
+          </button>
+        </div>
+      ) : null}
+
+      {page && shown === "profile" ? <ProfilePageContent page={page} self={self} onEdit={setEditing} /> : null}
+
+      {/* Hidden, not removed, behind the Profile tab: a half-filled form keeps what was typed.
+          Each card goes in whichever column is shorter, so both columns end level for every
           viewer, whichever cards they can see. Listed in reading order. */}
-      <BalancedColumns>
-        {cards.map(([key, render], i) => (
-          <Fragment key={key}>{render(String(i + 1).padStart(2, "0"))}</Fragment>
-        ))}
-      </BalancedColumns>
+      <div hidden={shown !== "details"}>
+        <BalancedColumns>
+          {cards.map(([key, render], i) => (
+            <Fragment key={key}>{render(String(i + 1).padStart(2, "0"))}</Fragment>
+          ))}
+        </BalancedColumns>
+      </div>
     </div>
   );
 }
