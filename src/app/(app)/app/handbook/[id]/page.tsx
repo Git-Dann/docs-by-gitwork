@@ -8,7 +8,7 @@ export default async function HandbookArticlePage({
 }) {
   const { id } = await params;
   return (
-    <AppShell title="Handbook" subtitle="Developer knowledgebase.">
+    <AppShell title="Handbook" subtitle="How the business works, written down.">
       <HandbookArticleView articleId={id} />
     </AppShell>
   );

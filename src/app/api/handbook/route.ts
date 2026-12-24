@@ -6,22 +6,26 @@ import {
   createHandbookArticle,
 } from "@/server/handbook";
 import { handbookCreateSchema } from "@/server/validators";
-import { assertCan, canManageHandbook, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canManageHandbook, canReadHandbook, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
 
-// The Handbook is Admin + Super Admin only — view and write alike.
+// Everyone inside the business reads what's published. Drafts, archived articles and every write
+// are for Admins and Super Admins.
 export async function GET(request: NextRequest) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageHandbook, "view the handbook");
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canReadHandbook, "view the handbook");
+    const publishedOnly = Boolean(user && !canManageHandbook(user));
+    const workspaceId = await workspaceIdForRequest(request);
     const url = new URL(request.url);
     const q = url.searchParams.get("q") ?? undefined;
     const category = url.searchParams.get("category") ?? undefined;
     const includeArchived = url.searchParams.get("includeArchived") === "true";
     const [articles, categories] = await Promise.all([
-      listHandbookArticles(await workspaceIdForRequest(request), { q, category, includeArchived }),
-      listHandbookCategories(await workspaceIdForRequest(request)),
+      listHandbookArticles(workspaceId, { q, category, includeArchived, publishedOnly }),
+      listHandbookCategories(workspaceId, { publishedOnly }),
     ]);
     return apiOk({ articles, categories });
   } catch (error) {

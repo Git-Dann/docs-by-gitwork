@@ -4,6 +4,7 @@ import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
 import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
 import { SuiteItemsSchema } from "@/lib/press-billing";
 import { z } from "zod";
+import { HANDBOOK_LIMITS } from "@/lib/handbook";
 import { COLLECT_LIMITS } from "@/lib/integrations/collect";
 import { LINKED_PROVIDERS } from "@/lib/integrations/providers";
 import { RELEASE_LIMITS, safeReleaseDocUrl } from "@/lib/tasks/releases";
@@ -1818,9 +1819,9 @@ export const foremanFindingActionSchema = z.object({
 export const handbookStatusSchema = z.enum(["DRAFT", "PUBLISHED", "ARCHIVED"]);
 
 export const handbookCreateSchema = z.object({
-  title: z.string().trim().min(1, "Title is required").max(160),
-  summary: z.string().max(400).nullish(),
-  category: z.string().trim().max(60).nullish(),
+  title: z.string().trim().min(1, "Title is required").max(HANDBOOK_LIMITS.title),
+  summary: z.string().max(HANDBOOK_LIMITS.summary).nullish(),
+  category: z.string().trim().max(HANDBOOK_LIMITS.category).nullish(),
   content: z.string().max(200000).nullish(),
   tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   keywords: z.array(z.string().trim().min(1).max(60)).max(60).optional(),
@@ -1828,9 +1829,9 @@ export const handbookCreateSchema = z.object({
 });
 
 export const handbookUpdateSchema = z.object({
-  title: z.string().trim().min(1).max(160).optional(),
-  summary: z.string().max(400).nullish(),
-  category: z.string().trim().max(60).nullish(),
+  title: z.string().trim().min(1).max(HANDBOOK_LIMITS.title).optional(),
+  summary: z.string().max(HANDBOOK_LIMITS.summary).nullish(),
+  category: z.string().trim().max(HANDBOOK_LIMITS.category).nullish(),
   content: z.string().max(200000).nullish(),
   tags: z.array(z.string().trim().min(1).max(40)).max(30).optional(),
   keywords: z.array(z.string().trim().min(1).max(60)).max(60).optional(),

@@ -10119,3 +10119,40 @@ whoever can open the client in Portal gets the player. That is everyone on staff
 - Renaming, naming speakers, refiling and deleting are still only for whoever made it.
 - The client never hears it: a wiki share is the summary, not the recording.
 - ⚠️ It applies to recordings filed before this too.
+
+## §486 — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
+
+Dan asked for a review with fixes rather than features, then for the articles to be brought up to
+date and filled out. All 31 are rewritten, nine are new (testing, UI copy, accessibility, web
+performance, webhooks, data protection, dependencies, monitoring and backups, AI coding tools), and
+Using Pulse (§476) is unchanged.
+
+**The articles.** Figures come from a source named at the foot of the article, checked in December
+2026, and what they say about Foundry was checked against the code. Wrong before: advice to run
+`db push --accept-data-loss` on production during an incident, commands and CSS tokens that no longer
+exist, and route examples that forgot `workspaceId`.
+
+**Who reads it.** Dan chose everyone inside the business. Staff and developers read what's published;
+drafts, archived articles and every change stay with Admins, and guests are refused. The rule is
+`canReadHandbook` / `canManageHandbook`, and the API leaves drafts out of the list, the section
+counts and the article itself (404).
+
+**A new version no longer overwrites edits.** `handbook-shipped.json` holds a fingerprint of every
+article each seed version shipped. An article that still matches one is refreshed; an edited one keeps
+its text, and a deleted one stays deleted. This replaces the `since` field added with Using Pulse, and
+the inline copies in `handbook-catalog.ts` that nothing read. After editing a built-in article, bump
+`HANDBOOK_SEED_VERSION` and run `npm run handbook:shipped`; a test fails if you forget.
+⚠️ Fingerprints start at version 4, so an article somebody edited before this keeps its old text,
+the incident advice above included. Check those by hand.
+
+**Fixed.**
+
+- A line starting `:::` that wasn't a known block, or a code fence such as ` ```c++ `, froze the tab,
+  in the editor as well.
+- Links between articles went to the library. They open the article, in the same tab, by its slug.
+- Opening an article marked it "Updated today", and pinning one made you its author.
+- An author's search words were expanded on every save, until the article was refused as too long.
+- Failed loads and saves say so. Section counts follow the search. Leaving with unsaved changes asks.
+- Delete is on the article page, behind a confirmation, and off the cards.
+- `.nvmrc` and `.node-version` said Node 22 while the install needs 26, and the README's setup steps
+  missed `.env` and the `vector` extension.

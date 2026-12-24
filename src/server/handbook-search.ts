@@ -112,10 +112,27 @@ export function expandQuery(q: string): string[] {
   return [...terms].filter((t) => t.length > 1);
 }
 
+const STOP = new Set(["the", "and", "for", "our", "how", "you", "your", "with", "get", "when", "what"]);
+
+/** The search terms an article gets for free from its title, section and tags, related terms included. */
+function automaticKeywords(input: { title: string; category: string; tags: string[] }): Set<string> {
+  const seed = new Set<string>([
+    ...input.tags.map((t) => t.toLowerCase()),
+    ...tokenize(input.category),
+    ...tokenize(input.title),
+  ]);
+  const enriched = new Set<string>(seed);
+  for (const term of seed) {
+    for (const r of relatedTerms(term)) enriched.add(r);
+  }
+  return new Set([...enriched].filter((t) => t.length > 1 && !STOP.has(t)));
+}
+
 /**
- * Derive hidden search keywords for an article from its title, category and visible tags, enriched
- * via the concept map. Used at seed/save time so every article carries related-term "hidden tags"
- * even when the author didn't write any. Returns a deduped, lowercased list.
+ * Every hidden search keyword to store for an article: the automatic ones plus the author's own.
+ * The author's are stored as typed, never expanded: the editor hands them back on every save, so
+ * expanding them grew the list each time until it was refused as too long (§486). The query is
+ * expanded when someone searches, so their relations are still found.
  */
 export function deriveKeywords(input: {
   title: string;
@@ -123,17 +140,29 @@ export function deriveKeywords(input: {
   tags: string[];
   explicit?: string[];
 }): string[] {
-  const seed = new Set<string>();
-  for (const t of input.explicit ?? []) seed.add(t.toLowerCase());
-  for (const t of input.tags) seed.add(t.toLowerCase());
-  for (const tok of tokenize(input.category)) seed.add(tok);
-  for (const tok of tokenize(input.title)) seed.add(tok);
+  const all = automaticKeywords(input);
+  for (const t of input.explicit ?? []) if (t.trim().length > 1) all.add(t.trim().toLowerCase());
+  return [...all].sort();
+}
 
-  const enriched = new Set<string>(seed);
-  for (const term of seed) {
-    for (const r of relatedTerms(term)) enriched.add(r);
-  }
-  // Drop noise words that add no search value.
-  const STOP = new Set(["the", "and", "for", "our", "how", "you", "your", "with", "get", "when", "what"]);
-  return [...enriched].filter((t) => t.length > 1 && !STOP.has(t)).sort();
+/** The author's own keywords: what's stored, less what the title, section and tags give anyway. */
+export function authorKeywords(article: {
+  title: string;
+  category: string;
+  tags: string[];
+  keywords: string[];
+}): string[] {
+  const automatic = automaticKeywords(article);
+  return article.keywords.filter((k) => !automatic.has(k));
+}
+
+/** How well an article answers a search, for ordering: its title, then its labels, then the rest. */
+export function searchRank(
+  q: string,
+  article: { title: string; summary: string; category: string; tags: string[] },
+): number {
+  const query = q.toLowerCase().trim();
+  if (article.title.toLowerCase().includes(query)) return 3;
+  if ([article.category, ...article.tags].some((t) => t.toLowerCase().includes(query))) return 2;
+  return article.summary.toLowerCase().includes(query) ? 1 : 0;
 }

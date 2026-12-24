@@ -69,6 +69,8 @@ export interface InlineRenderOptions {
    * the backslashes. `false` exists only for a caller drawing text that isn't Markdown.
    */
   backslashEscapes?: boolean;
+  /** Open links to our own pages ("/…", "#…") in this tab. Default false: every link opens a new one. */
+  internalLinksInPlace?: boolean;
 }
 
 const ESCAPE_SOURCE = "(\\\\[!-/:-@\\[-`{-~])";
@@ -92,6 +94,7 @@ export function renderInline(
     strongClassName = DEFAULT_STRONG_CLASS,
     underscoreItalic = true,
     backslashEscapes = true,
+    internalLinksInPlace = false,
   } = options;
   const re = backslashEscapes ? INLINE_WITH_ESCAPES_RE : INLINE_RE;
   // Inside a mark's text, an escape is still just the character it escapes.
@@ -127,13 +130,13 @@ export function renderInline(
     if (token.startsWith("[")) {
       const lm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(token);
       const href = lm ? safeUrl(lm[2]) : null;
+      const inPlace = internalLinksInPlace && /^[/#]/.test(href ?? "");
       out.push(
         lm && href ? (
           <a
             key={key}
             href={href}
-            target="_blank"
-            rel="noopener noreferrer nofollow"
+            {...(inPlace ? {} : { target: "_blank", rel: "noopener noreferrer nofollow" })}
             className={linkClassName}
           >
             {lit(lm[1])}

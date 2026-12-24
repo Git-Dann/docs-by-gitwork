@@ -1,30 +1,16 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { expandQuery, deriveKeywords } from "@/server/handbook-search";
+import { DEFAULT_HANDBOOK_CATEGORY, estimateReadMinutes } from "@/lib/handbook";
 import { trimChars } from "@/lib/linear-text";
+import { authorKeywords, deriveKeywords, expandQuery, searchRank } from "@/server/handbook-search";
 
-// ── Handbook (internal developer knowledgebase) ──────────────────────────────────
-// A global, workspace-level, searchable library of developer standards, playbooks and process —
-// the canonical "how Gitwork builds". Super-Admin-only for now (role-gated in effective-user.ts /
-// use-permissions.ts / middleware). Articles are free-form markdown, grouped by a lightweight
-// string `category`. Mirrors the Starter catalog shape, minus the per-scan adoption bits.
+// ── Handbook (internal knowledgebase) ─────────────────────────────────────────────
+// A searchable library of standards, playbooks and process for one business. Everyone inside reads
+// what's published; Admins and Super Admins write, and are the only ones who see drafts and
+// archived articles (canReadHandbook / canManageHandbook in effective-user.ts). Articles are
+// markdown, grouped by a free-text `category`.
 
 export type HandbookStatus = "DRAFT" | "PUBLISHED" | "ARCHIVED";
-
-// Suggested categories — surfaced in the form's picker. Not enforced: `category` is a free string,
-// so the Handbook can grow new sections without a schema change. The library rail lists whatever
-// categories are actually in use.
-export const HANDBOOK_CATEGORY_SUGGESTIONS: readonly string[] = [
-  "Getting Started",
-  "Standards",
-  "Process",
-  "Release & Deploys",
-  "Frontend",
-  "Backend",
-  "Security",
-  "Git & Workflow",
-  "Design System",
-  "Playbooks",
-];
 
 // ── Serialization ─────────────────────────────────────────────────────────────
 
@@ -55,28 +41,28 @@ export interface HandbookRecord extends HandbookListItem {
   publishedAt: string | null;
 }
 
-type HandbookRow = {
-  id: string;
-  title: string;
-  slug: string;
-  summary: string;
-  category: string;
-  content: string;
-  tags: string[];
-  keywords: string[];
-  status: HandbookStatus;
-  featured: boolean;
-  readMinutes: number | null;
-  viewCount: number;
-  publishedAt: Date | null;
-  createdAt: Date;
-  updatedAt: Date;
-  author: { id: string; name: string | null } | null;
-};
-
 const AUTHOR_SELECT = { select: { id: true, name: true } } as const;
 
-function serializeListItem(a: HandbookRow): HandbookListItem {
+// The library never shows the body, so the list doesn't load it.
+const LIST_SELECT = {
+  id: true,
+  title: true,
+  slug: true,
+  summary: true,
+  category: true,
+  tags: true,
+  status: true,
+  featured: true,
+  readMinutes: true,
+  updatedAt: true,
+  createdAt: true,
+  author: AUTHOR_SELECT,
+} satisfies Prisma.HandbookArticleSelect;
+
+type HandbookListRow = Prisma.HandbookArticleGetPayload<{ select: typeof LIST_SELECT }>;
+type HandbookRow = Prisma.HandbookArticleGetPayload<{ include: { author: typeof AUTHOR_SELECT } }>;
+
+function serializeListItem(a: HandbookListRow): HandbookListItem {
   return {
     id: a.id,
     title: a.title,
@@ -97,7 +83,8 @@ function serializeArticle(a: HandbookRow): HandbookRecord {
   return {
     ...serializeListItem(a),
     content: a.content,
-    keywords: a.keywords,
+    // Only the author's own: the automatic ones are worked out again on every save.
+    keywords: authorKeywords(a),
     viewCount: a.viewCount,
     publishedAt: a.publishedAt ? a.publishedAt.toISOString() : null,
   };
@@ -105,12 +92,11 @@ function serializeArticle(a: HandbookRow): HandbookRecord {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-
 function slugify(value: string): string {
   return trimChars(value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-"), "-") || "article";
 }
 
-async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
+async function uniqueSlug(base: string): Promise<string> {
   const root = slugify(base);
   let candidate = root;
   let n = 1;
@@ -119,22 +105,16 @@ async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
       where: { slug: candidate },
       select: { id: true },
     });
-    if (!existing || existing.id === excludeId) return candidate;
+    // "new" is the New article page's address.
+    if (!existing && candidate !== "new") return candidate;
     n += 1;
     candidate = `${root}-${n}`;
   }
 }
 
-/** ~200 words/minute reading estimate, floored at 1 minute for any non-empty body. */
-function estimateReadMinutes(content: string): number | null {
-  const words = content.trim().split(/\s+/).filter(Boolean).length;
-  if (words === 0) return null;
-  return Math.max(1, Math.round(words / 200));
-}
-
 function normalizeCategory(category?: string | null): string {
   const trimmed = (category ?? "").trim();
-  return trimmed.length > 0 ? trimmed : "General";
+  return trimmed.length > 0 ? trimmed : DEFAULT_HANDBOOK_CATEGORY;
 }
 
 // ── CRUD ────────────────────────────────────────────────────────────────────────
@@ -143,54 +123,59 @@ export async function listHandbookArticles(workspaceId: string, filters?: {
   q?: string;
   category?: string;
   includeArchived?: boolean;
-  includeDrafts?: boolean;
+  /** For readers: no drafts, nothing archived. */
+  publishedOnly?: boolean;
 }): Promise<HandbookListItem[]> {
-  const workspace = { id: workspaceId };
   const q = filters?.q?.trim();
-  // Smart search: expand the query into related terms (concept map) and match the raw phrase across
-  // the text fields plus any expanded term against the hidden `keywords` / visible `tags` arrays. So
-  // "ship" surfaces the deploy article, "auth" the security baseline, etc. — not just literal hits.
+  // Smart search: the phrase itself across the text, plus related terms (concept map) against the
+  // labels and hidden keywords, so "ship" finds the deploy article. Short related terms ("ci",
+  // "ui") only match a whole keyword: inside a title they're in "principles" and "building".
   const terms = q ? expandQuery(q) : [];
-  const searchOr = q
+  const words = terms.filter((t) => t.length > 3);
+  const searchOr: Prisma.HandbookArticleWhereInput[] | undefined = q
     ? [
-        { title: { contains: q, mode: "insensitive" as const } },
-        { summary: { contains: q, mode: "insensitive" as const } },
-        { content: { contains: q, mode: "insensitive" as const } },
-        { category: { contains: q, mode: "insensitive" as const } },
-        ...terms.map((t) => ({ title: { contains: t, mode: "insensitive" as const } })),
-        ...terms.map((t) => ({ summary: { contains: t, mode: "insensitive" as const } })),
-        { keywords: { hasSome: terms.length ? terms : [q] } },
-        { tags: { hasSome: terms.length ? terms : [q] } },
+        { title: { contains: q, mode: "insensitive" } },
+        { summary: { contains: q, mode: "insensitive" } },
+        { content: { contains: q, mode: "insensitive" } },
+        { category: { contains: q, mode: "insensitive" } },
+        ...words.map((t) => ({ title: { contains: t, mode: "insensitive" as const } })),
+        ...words.map((t) => ({ summary: { contains: t, mode: "insensitive" as const } })),
+        { keywords: { hasSome: terms } },
+        { tags: { hasSome: terms } },
       ]
     : undefined;
 
   const rows = await prisma.handbookArticle.findMany({
     where: {
-      workspaceId: workspace.id,
+      workspaceId,
       ...(filters?.category ? { category: filters.category } : {}),
-      ...(filters?.includeArchived ? {} : { status: { not: "ARCHIVED" } }),
-      ...(filters?.includeDrafts === false ? { status: "PUBLISHED" } : {}),
+      ...(filters?.publishedOnly
+        ? { status: "PUBLISHED" }
+        : filters?.includeArchived
+          ? {}
+          : { status: { not: "ARCHIVED" } }),
       ...(searchOr ? { OR: searchOr } : {}),
     },
     orderBy: [{ featured: "desc" }, { orderKey: "asc" }, { updatedAt: "desc" }],
-    include: { author: AUTHOR_SELECT },
+    select: LIST_SELECT,
   });
+  // Best answer first; the sort is stable, so the library's own order settles ties.
+  if (q) rows.sort((a, b) => searchRank(q, b) - searchRank(q, a));
   return rows.map(serializeListItem);
 }
 
-export async function getHandbookArticle(workspaceId: string, id: string): Promise<HandbookRecord | null> {
-  const workspace = { id: workspaceId };
+/** One article, by id or by slug: articles link to each other by slug. */
+export async function getHandbookArticle(
+  workspaceId: string,
+  idOrSlug: string,
+  options?: { publishedOnly?: boolean },
+): Promise<HandbookRecord | null> {
   const row = await prisma.handbookArticle.findFirst({
-    where: { id, workspaceId: workspace.id },
-    include: { author: AUTHOR_SELECT },
-  });
-  return row ? serializeArticle(row) : null;
-}
-
-export async function getHandbookArticleBySlug(workspaceId: string, slug: string): Promise<HandbookRecord | null> {
-  const workspace = { id: workspaceId };
-  const row = await prisma.handbookArticle.findFirst({
-    where: { slug, workspaceId: workspace.id },
+    where: {
+      workspaceId,
+      OR: [{ id: idOrSlug }, { slug: idOrSlug }],
+      ...(options?.publishedOnly ? { status: "PUBLISHED" } : {}),
+    },
     include: { author: AUTHOR_SELECT },
   });
   return row ? serializeArticle(row) : null;
@@ -206,7 +191,6 @@ export async function createHandbookArticle(workspaceId: string, data: {
   status?: HandbookStatus;
   authorId?: string | null;
 }): Promise<HandbookRecord> {
-  const workspace = { id: workspaceId };
   const slug = await uniqueSlug(data.title);
   const content = data.content ?? "";
   const status = data.status ?? "PUBLISHED";
@@ -214,7 +198,7 @@ export async function createHandbookArticle(workspaceId: string, data: {
   const category = normalizeCategory(data.category);
   const row = await prisma.handbookArticle.create({
     data: {
-      workspaceId: workspace.id,
+      workspaceId,
       authorId: data.authorId ?? null,
       title: data.title,
       slug,
@@ -232,7 +216,8 @@ export async function createHandbookArticle(workspaceId: string, data: {
   return serializeArticle(row);
 }
 
-export async function updateHandbookArticle(workspaceId: string, 
+export async function updateHandbookArticle(
+  workspaceId: string,
   id: string,
   data: {
     title?: string;
@@ -246,12 +231,20 @@ export async function updateHandbookArticle(workspaceId: string,
     authorId?: string | null;
   },
 ): Promise<HandbookRecord | null> {
-  const workspace = { id: workspaceId };
   const existing = await prisma.handbookArticle.findFirst({
-    where: { id, workspaceId: workspace.id },
-    select: { id: true, status: true, publishedAt: true, title: true, category: true, tags: true },
+    where: { id, workspaceId },
   });
   if (!existing) return null;
+
+  // Whoever changes the text is its author. Pinning and publishing aren't writing, so they leave
+  // the name alone, and pinning isn't an update, so it leaves the date alone too (§486).
+  const textChanged =
+    (data.title !== undefined && data.title !== existing.title) ||
+    (data.summary !== undefined && (data.summary ?? "").trim() !== existing.summary) ||
+    (data.category !== undefined && normalizeCategory(data.category) !== existing.category) ||
+    (data.content !== undefined && (data.content ?? "") !== existing.content) ||
+    (data.tags !== undefined && data.tags.join("\n") !== existing.tags.join("\n"));
+  const statusChanged = data.status !== undefined && data.status !== existing.status;
 
   // Stamp publishedAt the first time an article goes live.
   const goingLive = data.status === "PUBLISHED" && existing.status !== "PUBLISHED";
@@ -264,7 +257,7 @@ export async function updateHandbookArticle(workspaceId: string,
         title: data.title ?? existing.title,
         category: normalizeCategory(data.category ?? existing.category),
         tags: data.tags ?? existing.tags,
-        explicit: data.keywords,
+        explicit: data.keywords ?? authorKeywords(existing),
       })
     : undefined;
 
@@ -282,7 +275,8 @@ export async function updateHandbookArticle(workspaceId: string,
       ...(nextKeywords !== undefined && { keywords: nextKeywords }),
       ...(data.status !== undefined && { status: data.status }),
       ...(data.featured !== undefined && { featured: data.featured }),
-      ...(data.authorId !== undefined && { authorId: data.authorId }),
+      ...(textChanged && data.authorId !== undefined && { authorId: data.authorId }),
+      ...(!textChanged && !statusChanged && { updatedAt: existing.updatedAt }),
       ...(goingLive && existing.publishedAt === null ? { publishedAt: new Date() } : {}),
     },
     include: { author: AUTHOR_SELECT },
@@ -291,9 +285,8 @@ export async function updateHandbookArticle(workspaceId: string,
 }
 
 export async function deleteHandbookArticle(workspaceId: string, id: string): Promise<boolean> {
-  const workspace = { id: workspaceId };
   const existing = await prisma.handbookArticle.findFirst({
-    where: { id, workspaceId: workspace.id },
+    where: { id, workspaceId },
     select: { id: true },
   });
   if (!existing) return false;
@@ -301,29 +294,30 @@ export async function deleteHandbookArticle(workspaceId: string, id: string): Pr
   return true;
 }
 
-/** Best-effort read counter — never blocks or throws into the read path. */
+/**
+ * Best-effort read counter — never blocks or throws into the read path. Raw SQL because any Prisma
+ * update also sets `updatedAt`, so opening an article used to mark it "Updated" today (§486).
+ */
 export async function recordHandbookView(workspaceId: string, id: string): Promise<void> {
-  const workspace = { id: workspaceId };
   try {
-    await prisma.handbookArticle.updateMany({
-      where: { id, workspaceId: workspace.id },
-      data: { viewCount: { increment: 1 } },
-    });
+    await prisma.$executeRaw`UPDATE "HandbookArticle" SET "viewCount" = "viewCount" + 1 WHERE "id" = ${id} AND "workspaceId" = ${workspaceId}`;
   } catch {
     /* view counting is non-critical */
   }
 }
 
 /** Distinct categories in use (for the library rail), each with its article count. */
-export async function listHandbookCategories(workspaceId: string): Promise<{ category: string; count: number }[]> {
-  const workspace = { id: workspaceId };
+export async function listHandbookCategories(
+  workspaceId: string,
+  options?: { publishedOnly?: boolean },
+): Promise<{ category: string; count: number }[]> {
   const grouped = await prisma.handbookArticle.groupBy({
     by: ["category"],
-    where: { workspaceId: workspace.id, status: { not: "ARCHIVED" } },
+    where: { workspaceId, status: options?.publishedOnly ? "PUBLISHED" : { not: "ARCHIVED" } },
     _count: { _all: true },
     orderBy: { category: "asc" },
   });
-  return grouped.map((g: { category: string; _count: { _all: number } }) => ({
+  return grouped.map((g) => ({
     category: g.category,
     count: g._count._all,
   }));
