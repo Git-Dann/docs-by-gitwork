@@ -6148,6 +6148,14 @@ export async function setIntegrationColumns(slug: string, id: string, columns: i
   return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ columns }) });
 }
 
+export async function getIntegrationPeople(slug: string, id: string): Promise<import("@/lib/integrations/people").PeopleResponse> {
+  return apiFetch(`${integrationsPath(slug, id)}/people`);
+}
+
+export async function setIntegrationPeople(slug: string, id: string, people: { userId: string; id: string | null }[]): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {
+  return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ people }) });
+}
+
 export async function setIntegrationSending(slug: string, id: string, sendChanges: boolean): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO }> {
   return apiFetch(integrationsPath(slug, id), { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sendChanges }) });
 }

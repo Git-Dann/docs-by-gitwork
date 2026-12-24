@@ -213,6 +213,18 @@ export class JiraApi {
     return r.id;
   }
 
+  /** Everybody an issue in the project can be given to (§484). */
+  async assignable(projectKey: string): Promise<unknown[]> {
+    const out: unknown[] = [];
+    // Fewer than asked for doesn't mean the end: Jira drops the ones it won't show after counting them.
+    for (let startAt = 0; startAt < 1000; startAt += 100) {
+      const page = asArray(await this.request<unknown>(`/user/assignable/search?project=${encodeURIComponent(projectKey)}&startAt=${startAt}&maxResults=100`));
+      out.push(...page);
+      if (!page.length) break;
+    }
+    return out;
+  }
+
   /** The newest first (§483). */
   async comments(id: string, max: number): Promise<unknown[]> {
     return asArray((await this.request<{ comments?: unknown }>(`/issue/${encodeURIComponent(id)}/comment?orderBy=-created&maxResults=${max}`)).comments);

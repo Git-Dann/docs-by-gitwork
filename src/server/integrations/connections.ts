@@ -26,6 +26,8 @@ import { hashToken, looksLikeToken, newToken } from "@/server/integrations/token
 import { openSecrets, sealSecrets, sealTokens } from "@/server/integrations/credentials";
 import { ADAPTERS } from "@/server/integrations/adapters";
 import { parseChoices, settled, type Choices, type ColumnsResponse } from "@/lib/integrations/columns";
+import { samePeople, type PeopleResponse, type PersonMatch } from "@/lib/integrations/people";
+import { forgetPeople, readPeople, teamPeople } from "@/server/integrations/people";
 import { contextFor, stopBeingTold } from "@/server/integrations/hooks";
 import { whyStuck } from "@/server/integrations/engine";
 import type { ProviderScope, ProviderSource } from "@/server/integrations/adapters/types";
@@ -89,6 +91,7 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCou
     ...stuck,
     statuses: namedStatuses(c),
     ownColumns: providerInfo(c.provider).ownColumns === true,
+    ownPeople: providerInfo(c.provider).assigns !== undefined,
     createdAt: c.createdAt.toISOString(),
   };
 }
@@ -312,15 +315,19 @@ async function ownConnection(input: Where): Promise<ConnectionRow> {
 }
 
 /** Save an answer about how the tool is read, and have everything read again with it. */
-async function saveConfig(c: ConnectionRow, input: Where & { actorId: string }, answer: Prisma.InputJsonObject, action: AuditAction): Promise<IntegrationConnectionDTO> {
+async function saveConfig(c: ConnectionRow, input: Where & { actorId: string }, answer: Prisma.InputJsonObject, action: AuditAction, also?: (tx: Prisma.TransactionClient) => Promise<void>): Promise<IntegrationConnectionDTO> {
   const where = { id: c.id, workspaceId: input.workspaceId, clientId: input.clientId };
   const config = c.config && typeof c.config === "object" && !Array.isArray(c.config) ? c.config : {};
   // Not during a run: it has the old answers, and would then say it was up to date.
-  const saved = await prisma.integrationConnection.updateMany({
-    where: { ...where, OR: [{ syncLockedUntil: null }, { syncLockedUntil: { lt: new Date() } }] },
-    data: { config: { ...config, ...answer }, ...(isPush(c.provider) ? {} : { lastSyncedAt: null }) },
+  const saved = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.integrationConnection.updateMany({
+      where: { ...where, OR: [{ syncLockedUntil: null }, { syncLockedUntil: { lt: new Date() } }] },
+      data: { config: { ...config, ...answer }, ...(isPush(c.provider) ? {} : { lastSyncedAt: null }) },
+    });
+    if (count) await also?.(tx);
+    return count;
   });
-  if (!saved.count) throw new IntegrationError("It's syncing right now. Try again in a minute.", 409);
+  if (!saved) throw new IntegrationError("It's syncing right now. Try again in a minute.", 409);
   await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action, target: input.clientId, metadata: { connectionId: c.id, provider: c.provider } });
   return toDTO(await prisma.integrationConnection.findFirstOrThrow({ where }));
 }
@@ -353,6 +360,44 @@ export async function setColumns(input: Where & { actorId: string; columns: Choi
   const c = await ownConnection(input);
   if (!providerInfo(c.provider).ownColumns) throw NO_COLUMNS(providerInfo(c.provider).label);
   return saveConfig(c, input, { columns: input.columns }, "integrations.columns.changed");
+}
+
+async function peopleThere(c: ConnectionRow) {
+  const { assigns, label } = providerInfo(c.provider);
+  if (!assigns) throw new IntegrationError(`${label}'s people can't be matched to the team.`, 409);
+  if (c.status !== "CONNECTED" || !c.scopeKey) throw new IntegrationError("Connect it first, then match its people.", 409);
+  const team = await teamPeople(c.workspaceId);
+  return { team, ...(await readPeople(c.provider, contextFor(c), team)) };
+}
+
+/** Everybody in the tool as it is now, and who in the team they are (§484). */
+export async function listPeople(input: Where): Promise<PeopleResponse> {
+  const { team, there, matches } = await peopleThere(await ownConnection(input));
+  const known = new Set(there.map((p) => p.id));
+  // Matched, but out of its list for now: still offered, or saving would quietly drop them.
+  const gone = matches.flatMap((m) => (m.id && !known.has(m.id) ? [{ id: m.id, name: m.name ?? m.id }] : []));
+  return {
+    people: [...there.map(({ id, name }) => ({ id, name })), ...gone],
+    team: team.map((t) => ({ userId: t.id, name: t.name ?? t.email ?? "Somebody", id: matches.find((m) => m.userId === t.id)?.id ?? null })),
+  };
+}
+
+/** Who each of the team is in the tool. One left as it was worked out goes on being worked out. */
+export async function setPeople(input: Where & { actorId: string; people: { userId: string; id: string | null }[] }): Promise<IntegrationConnectionDTO> {
+  const c = await ownConnection(input);
+  const { team, there, matches } = await peopleThere(c);
+  const people = team.flatMap((t): PersonMatch[] => {
+    const now = matches.find((m) => m.userId === t.id);
+    const said = input.people.find((p) => p.userId === t.id);
+    if (!said || said.id === (now?.id ?? null)) return now ? [now] : [];
+    const name = there.find((p) => p.id === said.id)?.name ?? null;
+    if (said.id && !name) throw new IntegrationError(`Somebody chosen isn't in ${providerInfo(c.provider).label} any more. Open this again.`, 409);
+    return [{ userId: t.id, id: said.id, name, set: true }];
+  });
+  const used = people.flatMap((p) => p.id ?? []);
+  if (new Set(used).size !== used.length) throw new IntegrationError("Each person there can only be one of the team.", 400);
+  const moved = !samePeople(c.config, { people });
+  return saveConfig(c, input, { people: people as unknown as Prisma.InputJsonArray }, "integrations.people.changed", moved ? (tx) => forgetPeople(tx, c.id) : undefined);
 }
 
 // ── The client's side: the connect link ─────────────────────────────────────────────────────────

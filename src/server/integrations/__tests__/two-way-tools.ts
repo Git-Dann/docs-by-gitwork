@@ -28,6 +28,9 @@ export interface FakeTool {
   see(id: string): Seen;
   /** The client changing something there. */
   client(id: string, change: Partial<Pick<Seen, "title" | "description" | "status">>): void;
+  /** Who's on it, and the client changing that. Only where people can be matched (§484). */
+  on?(id: string): string[];
+  give?(id: string, people: string[]): void;
   remove(id: string): void;
   count(): number;
   handle(method: string, url: URL, body: Record<string, unknown>): Response;
@@ -38,6 +41,13 @@ export interface FakeTool {
 }
 
 type Rec = Record<string, unknown>;
+/** Everybody in each tool. Ana is the client's; the ids are numbers where a tool's are. */
+export const PEOPLE = [
+  { id: "11", name: "Ana Client", email: "ana@acme.test" },
+  { id: "12", name: "Sam Jones", email: "sam@gitwork.test" },
+  { id: "13", name: "Kit Moss", email: "kit@gitwork.test" },
+];
+const person = (id: unknown) => PEOPLE.find((p) => p.id === String(id))!;
 export const json = (v: unknown, status = 200) => new Response(status === 204 ? null : JSON.stringify(v), { status });
 let clock = 0;
 export const stamp = () => new Date(Date.parse("2026-12-02T00:00:00.000Z") + ++clock * 1000).toISOString();
@@ -63,7 +73,7 @@ export function github(): FakeTool & { issues: Map<string, Rec>; labels: string[
       t.mute = [];
     },
     put(id: string, title = `Item ${id}`) {
-      t.issues.set(id, { id: 5000 + Number(id), number: Number(id), title, body: null, state: "open", state_reason: null, labels: [] as Rec[], milestone: null, html_url: `https://github.com/acme/web/issues/${id}`, updated_at: stamp() });
+      t.issues.set(id, { id: 5000 + Number(id), number: Number(id), title, body: null, state: "open", state_reason: null, labels: [] as Rec[], assignees: [] as Rec[], milestone: null, html_url: `https://github.com/acme/web/issues/${id}`, updated_at: stamp() });
     },
     see(id: string) {
       const i = t.issues.get(id)!;
@@ -74,12 +84,17 @@ export function github(): FakeTool & { issues: Map<string, Rec>; labels: string[
     client(id: string, c: Partial<Seen>) {
       Object.assign(t.issues.get(id)!, { ...(c.title ? { title: c.title } : {}), ...("description" in c ? { body: c.description } : {}), ...(c.status ? { state: c.status.split(":")[0] } : {}), updated_at: stamp() });
     },
+    on: (id: string) => (t.issues.get(id)!.assignees as Rec[]).map((a) => String(a.login)),
+    give(id: string, people: string[]) {
+      Object.assign(t.issues.get(id)!, { assignees: people.map((login) => ({ login })) }, { updated_at: stamp() });
+    },
     remove: (id: string) => void t.issues.delete(id),
     count: () => t.issues.size,
     writes: rest,
     denied: () => json({ message: "Resource not accessible by personal access token" }, 403),
     handle(m: string, url: URL, body: Rec) {
       const p = url.pathname.replace("/repos/acme/web", "");
+      if (p === "/assignees") return json(PEOPLE.map((x) => ({ login: x.id })));
       if (p === "/labels") return json(t.labels.map((name) => ({ name })));
       if (p === "/milestones") return json(t.milestones);
       if (p === "/issues" && m === "POST") {
@@ -89,9 +104,16 @@ export function github(): FakeTool & { issues: Map<string, Rec>; labels: string[
         return json(t.issues.get(id), 201);
       }
       if (p === "/issues") return json([...t.issues.values()]);
-      const [, n, sub, name] = /^\/issues\/(\d+)(?:\/(labels)(?:\/(.+))?)?$/.exec(p) ?? [];
+      const [, n, sub, name] = /^\/issues\/(\d+)(?:\/(labels|assignees)(?:\/(.+))?)?$/.exec(p) ?? [];
       const i = t.issues.get(n);
       if (!i) return json({ message: "Not Found" }, 404);
+      if (sub === "assignees") {
+        const who = body.assignees as string[];
+        const rest = (i.assignees as Rec[]).filter((a) => !who.includes(String(a.login)));
+        // Somebody it doesn't know is dropped without a word.
+        Object.assign(i, { assignees: m === "POST" ? [...rest, ...who.filter((x) => PEOPLE.some((q) => q.id === x)).map((login) => ({ login }))] : rest, updated_at: stamp() });
+        return json(i, m === "POST" ? 201 : 200);
+      }
       const on = i.labels as Rec[];
       if (sub && m === "POST") {
         for (const l of body.labels as string[]) if (!on.some((o) => o.name === l)) on.push({ name: l });
@@ -139,7 +161,7 @@ export function gitlab(): FakeTool & { issues: Map<string, Rec>; labels: string[
       t.mute = [];
     },
     put(id: string, title = `Item ${id}`) {
-      t.issues.set(id, { id: 9000 + Number(id), iid: Number(id), title, description: null, state: "opened", labels: [] as string[], due_date: null, milestone: null, web_url: `https://gitlab.com/acme/web/-/issues/${id}`, updated_at: stamp() });
+      t.issues.set(id, { id: 9000 + Number(id), iid: Number(id), title, description: null, state: "opened", labels: [] as string[], assignees: [] as Rec[], due_date: null, milestone: null, web_url: `https://gitlab.com/acme/web/-/issues/${id}`, updated_at: stamp() });
     },
     see(id: string) {
       const i = t.issues.get(id)!;
@@ -149,12 +171,17 @@ export function gitlab(): FakeTool & { issues: Map<string, Rec>; labels: string[
     client(id: string, c: Partial<Seen>) {
       Object.assign(t.issues.get(id)!, { ...(c.title ? { title: c.title } : {}), ...("description" in c ? { description: c.description } : {}), ...(c.status ? { state: c.status.split(":")[0] } : {}), updated_at: stamp() });
     },
+    on: (id: string) => (t.issues.get(id)!.assignees as Rec[]).map((a) => String(a.id)),
+    give(id: string, people: string[]) {
+      Object.assign(t.issues.get(id)!, { assignees: people.map((x) => ({ id: Number(x), name: person(x).name })) }, { updated_at: stamp() });
+    },
     remove: (id: string) => void t.issues.delete(id),
     count: () => t.issues.size,
     writes: rest,
     denied: () => json({ error: "insufficient_scope", error_description: "The request requires higher privileges than provided by the access token.", scope: "api" }, 403),
     handle(m: string, url: URL, body: Rec) {
       const p = url.pathname.replace("/api/v4/projects/77", "");
+      if (p === "/members/all") return json(PEOPLE.map((x) => ({ id: Number(x.id), name: x.name, state: "active" })));
       if (p === "/labels") return json(t.labels.map((name) => ({ name })));
       if (p === "/milestones") return json(MILESTONES);
       const text = String(body.description ?? "");
@@ -174,6 +201,8 @@ export function gitlab(): FakeTool & { issues: Map<string, Rec>; labels: string[
         if (b.description !== undefined) i.description = b.description;
         if (b.due_date !== undefined) i.due_date = b.due_date || null;
         if (b.milestone_id !== undefined) i.milestone = MILESTONES.find((x) => x.id === b.milestone_id) ?? null;
+        // Only the first is kept without a paid plan.
+        if (b.assignee_ids) i.assignees = (b.assignee_ids as number[]).filter(Boolean).slice(0, 1).map((x) => ({ id: x, name: person(x).name }));
         if (b.state_event) i.state = b.state_event === "close" ? "closed" : "opened";
         const add = String(b.add_labels ?? "").split(",").filter(Boolean);
         t.labels.push(...add.filter((l) => !t.labels.includes(l)));
@@ -221,6 +250,10 @@ export function linear(): FakeTool & { issues: Map<string, Rec>; states: Rec[] }
     client(id: string, c: Partial<Seen>) {
       Object.assign(t.issues.get(id)!, { ...(c.title ? { title: c.title } : {}), ...("description" in c ? { description: c.description } : {}), ...(c.status ? { state: t.states.find((s) => s.name === c.status) } : {}), updatedAt: stamp() });
     },
+    on: (id: string) => (t.issues.get(id)!.assignee ? [String((t.issues.get(id)!.assignee as Rec).id)] : []),
+    give(id: string, people: string[]) {
+      Object.assign(t.issues.get(id)!, { assignee: people[0] ? { id: people[0], displayName: person(people[0]).name } : null }, { updatedAt: stamp() });
+    },
     remove: (id: string) => void t.issues.delete(id),
     count: () => t.issues.size,
     writes: (_m: string, _u: URL, b: Rec) => String(b.query).startsWith("mutation"),
@@ -233,6 +266,7 @@ export function linear(): FakeTool & { issues: Map<string, Rec>; states: Rec[] }
       if (q.startsWith("query Issue(")) return data({ issues: { nodes: v.team === "team1" && t.issues.has(v.id) ? [t.issues.get(v.id)] : [] } });
       if (q.startsWith("query Issues(")) return data({ issues: page([...t.issues.values()]) });
       if (q.startsWith("query Projects(")) return data({ team: { projects: page(PROJECTS) } });
+      if (q.startsWith("query People(")) return data({ team: { members: { nodes: PEOPLE.map((x) => ({ ...x, active: true })) } } });
       if (q.startsWith("query States(")) return data({ team: { states: { nodes: t.states } } });
       const input = v.input as Rec;
       const bad = (userPresentableMessage: string) => json({ errors: [{ message: "Argument Validation Error", extensions: { code: "INVALID_INPUT", userPresentableMessage } }] }, 400);
@@ -250,6 +284,7 @@ export function linear(): FakeTool & { issues: Map<string, Rec>; states: Rec[] }
       if (typeof input.description === "string") i.description = input.description || null;
       if (input.stateId) i.state = t.states.find((s) => s.id === input.stateId);
       if ("priority" in input) i.priority = input.priority;
+      if ("assigneeId" in input) i.assignee = input.assigneeId ? { id: input.assigneeId, displayName: person(input.assigneeId).name } : null;
       if ("dueDate" in input) i.dueDate = input.dueDate;
       if ("projectId" in input) i.project = PROJECTS.find((p) => p.id === input.projectId) ?? null;
       i.updatedAt = stamp();
@@ -277,7 +312,7 @@ export function trello(): FakeTool & { cards: Map<string, Rec>; lists: Rec[]; la
       t.labels = [{ id: "x1", name: "" }, { id: "x2", name: "High priority" }, { id: "x3", name: "Low" }];
     },
     put(id: string, title = `Item ${id}`) {
-      t.cards.set(id, { id, idShort: Number(id), name: title, desc: "", due: null, dueComplete: false, closed: false, idList: "l1", idBoard: "board1", labels: [] as Rec[], dateLastActivity: stamp(), shortUrl: `https://trello.com/c/${id}` });
+      t.cards.set(id, { id, idShort: Number(id), name: title, desc: "", due: null, dueComplete: false, closed: false, idList: "l1", idBoard: "board1", labels: [] as Rec[], idMembers: [] as string[], dateLastActivity: stamp(), shortUrl: `https://trello.com/c/${id}` });
     },
     see(id: string) {
       const c = t.cards.get(id)!;
@@ -285,6 +320,10 @@ export function trello(): FakeTool & { cards: Map<string, Rec>; lists: Rec[]; la
     },
     client(id: string, c: Partial<Seen>) {
       Object.assign(t.cards.get(id)!, { ...(c.title ? { name: c.title } : {}), ...("description" in c ? { desc: c.description } : {}), ...(c.status ? { idList: t.lists.find((l) => l.name === c.status)!.id } : {}), dateLastActivity: stamp() });
+    },
+    on: (id: string) => t.cards.get(id)!.idMembers as string[],
+    give(id: string, people: string[]) {
+      Object.assign(t.cards.get(id)!, { idMembers: people }, { dateLastActivity: stamp() });
     },
     remove: (id: string) => void t.cards.delete(id),
     count: () => t.cards.size,
@@ -296,6 +335,7 @@ export function trello(): FakeTool & { cards: Map<string, Rec>; lists: Rec[]; la
       if (p === "/boards/board1/cards") return json([...t.cards.values()]);
       // Fifty unless it's asked for more.
       if (p === "/boards/board1/labels") return json(url.searchParams.get("limit") === "1000" ? t.labels : []);
+      if (p === "/boards/board1/members") return json(PEOPLE.map((x) => ({ id: x.id, fullName: x.name })));
       if (p === "/cards" && m === "POST") {
         if (!body.idList) return new Response("invalid value for idList", { status: 400 });
         const id = String(t.cards.size + 100);
@@ -303,10 +343,14 @@ export function trello(): FakeTool & { cards: Map<string, Rec>; lists: Rec[]; la
         Object.assign(t.cards.get(id)!, { desc: body.desc ?? "", idList: body.idList });
         return json(t.cards.get(id));
       }
-      const [, id, sub, label] = /^\/cards\/(\w+)(?:\/(idLabels)(?:\/(\w+))?)?$/.exec(p) ?? [];
+      const [, id, sub, label] = /^\/cards\/(\w+)(?:\/(idLabels|idMembers)(?:\/(\w+))?)?$/.exec(p) ?? [];
       const c = t.cards.get(id);
       if (!c) return new Response("The requested resource was not found.", { status: 404 });
-      if (sub && m === "POST") c.labels = [...(c.labels as Rec[]), t.labels.find((l) => l.id === url.searchParams.get("value"))!];
+      if (sub === "idMembers") {
+        const who = label ?? url.searchParams.get("value")!;
+        const rest = (c.idMembers as string[]).filter((x) => x !== who);
+        c.idMembers = m === "POST" ? [...rest, who] : rest;
+      } else if (sub && m === "POST") c.labels = [...(c.labels as Rec[]), t.labels.find((l) => l.id === url.searchParams.get("value"))!];
       else if (sub) c.labels = (c.labels as Rec[]).filter((l) => l.id !== label);
       else if (m === "PUT") {
         if (String(body.desc ?? "").length > 16_384) return new Response("invalid value for desc", { status: 400 });
@@ -349,6 +393,10 @@ export function asana(): FakeTool & { tasks: Map<string, Rec>; sections: Rec[] }
         (i.memberships as Rec[])[1].section = t.sections.find((s) => c.status!.startsWith(String(s.name)));
       }
     },
+    on: (id: string) => (t.tasks.get(id)!.assignee ? [String((t.tasks.get(id)!.assignee as Rec).gid)] : []),
+    give(id: string, people: string[]) {
+      Object.assign(t.tasks.get(id)!, { assignee: people[0] ? { gid: people[0], name: person(people[0]).name } : null }, { modified_at: stamp() });
+    },
     remove: (id: string) => void t.tasks.delete(id),
     count: () => t.tasks.size,
     writes: rest,
@@ -356,6 +404,7 @@ export function asana(): FakeTool & { tasks: Map<string, Rec>; sections: Rec[] }
     handle(m: string, url: URL, body: Rec) {
       const p = url.pathname.replace("/api/1.0", "");
       const data = (body.data ?? {}) as Rec;
+      if (p === "/projects/proj1") return json({ data: { members: PEOPLE.map((x) => ({ gid: x.id, name: x.name, email: x.email })) } });
       if (p === "/projects/proj1/sections") return json({ data: t.sections });
       if (p === "/tasks" && m === "POST") {
         const id = String(t.tasks.size + 100);
@@ -373,6 +422,7 @@ export function asana(): FakeTool & { tasks: Map<string, Rec>; sections: Rec[] }
       }
       const i = t.tasks.get(p.replace("/tasks/", ""));
       if (!i) return json({ errors: [{ message: "task: Unknown object" }] }, 404);
+      if (data.assignee) data.assignee = { gid: data.assignee, name: person(data.assignee).name };
       if (m === "PUT" && data.due_at) data.due_on = String(data.due_at).slice(0, 10);
       if (m === "PUT") Object.assign(i, data, "notes" in data ? { html_notes: `<body>${data.notes}</body>` } : {}, { modified_at: stamp() });
       return json({ data: i });
@@ -398,7 +448,7 @@ export function clickup(): FakeTool & { tasks: Map<string, Rec>; statuses: Rec[]
       t.statuses = [{ status: "to do", type: "open" }, { status: "in progress", type: "custom" }, { status: "complete", type: "closed" }];
     },
     put(id: string, title = `Item ${id}`) {
-      t.tasks.set(id, { id, custom_id: null, name: title, markdown_description: "", url: `https://app.clickup.com/t/${id}`, date_updated: String(Date.parse(stamp())), status: t.statuses[0], priority: null, due_date: null, parent: null, archived: false, list: { id: "home" }, locations: [{ id: "list1" }], assignees: [] });
+      t.tasks.set(id, { id, custom_id: null, name: title, markdown_description: "", url: `https://app.clickup.com/t/${id}`, date_updated: String(Date.parse(stamp())), status: t.statuses[0], assignees: [] as Rec[], priority: null, due_date: null, parent: null, archived: false, list: { id: "home" }, locations: [{ id: "list1" }] });
     },
     see(id: string) {
       const i = t.tasks.get(id)!;
@@ -407,12 +457,17 @@ export function clickup(): FakeTool & { tasks: Map<string, Rec>; statuses: Rec[]
     client(id: string, c: Partial<Seen>) {
       Object.assign(t.tasks.get(id)!, { ...(c.title ? { name: c.title } : {}), ...("description" in c ? { markdown_description: c.description } : {}), ...(c.status ? { status: t.statuses.find((s) => s.status === c.status) } : {}), date_updated: String(Date.parse(stamp())) });
     },
+    on: (id: string) => (t.tasks.get(id)!.assignees as Rec[]).map((a) => String(a.id)),
+    give(id: string, people: string[]) {
+      Object.assign(t.tasks.get(id)!, { assignees: people.map((x) => ({ id: Number(x), username: person(x).name })) }, { date_updated: String(Date.parse(stamp())) });
+    },
     remove: (id: string) => void t.tasks.delete(id),
     count: () => t.tasks.size,
     writes: rest,
     denied: () => json({ err: "You do not have access to this task", ECODE: "ACCESS_083" }, 401),
     handle(m: string, url: URL, body: Rec) {
       const p = url.pathname.replace("/api/v2", "");
+      if (p === "/list/list1/member") return json({ members: PEOPLE.map((x) => ({ id: Number(x.id), username: x.name, email: x.email })) });
       if (p === "/list/home") return json({ id: "home", statuses: t.statuses });
       if (p === "/list/list1/task" && m === "POST") {
         const id = String(t.tasks.size + 100);
@@ -433,6 +488,10 @@ export function clickup(): FakeTool & { tasks: Map<string, Rec>; statuses: Rec[]
         // Empty text changes nothing, and it adds lines of its own.
         if (body.markdown_content) i.markdown_description = `${body.markdown_content}\n`;
         if ("priority" in body) i.priority = { id: String(body.priority), priority: P[body.priority as number] };
+        if (body.assignees) {
+          const { add, rem } = body.assignees as { add: number[]; rem: number[] };
+          i.assignees = [...(i.assignees as Rec[]).filter((a) => !rem.includes(Number(a.id))), ...add.map((x) => ({ id: x, username: person(x).name }))];
+        }
         if ("due_date" in body) i.due_date = body.due_date === null ? null : String(body.due_date);
         i.date_updated = String(Date.parse(stamp()));
       }

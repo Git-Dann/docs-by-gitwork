@@ -1,11 +1,12 @@
 /** ClickUp: a list's tasks, with a personal API token (CLAUDE.md §445). */
 
+import { itemPeople, toolPerson } from "@/lib/integrations/people";
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
 import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments } from "@/server/integrations/adapters/types";
-import { makeWriter, placeFor, placeStatus } from "@/server/integrations/adapters/writer";
+import { peopleFor, makeWriter, placeFor, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.clickup.com/api/v2";
 const headers = (key: string) => ({ Authorization: key });
@@ -40,6 +41,7 @@ export function clickupItem(task: unknown): ExternalItem | null {
       dueDate: prop(task, "due_date"),
     }),
     parentId: text(prop(task, "parent"), 100),
+    people: itemPeople(false, asArray(prop(task, "assignees")).map((a) => ({ id: prop(a, "id"), name: prop(a, "username") }))),
     archived: prop(task, "archived") === true,
     meta: { key, status: text(prop(prop(task, "status"), "status"), 200), assignee: text(prop(asArray(prop(task, "assignees"))[0], "username"), 200) },
   };
@@ -65,6 +67,8 @@ const clickupWriter = makeWriter<unknown>({
     // A space is how ClickUp takes "nothing".
     if (wants("description")) body.markdown_content = changes.description ?? " ";
     if (wants("priority")) body.priority = PRIORITY[String(changes.priority)] ?? 3;
+    const people = peopleFor(job, "ClickUp");
+    if (people) body.assignees = { add: people.add.map(Number), rem: people.remove.map(Number) };
     if (wants("dueDate")) {
       const was = moment(prop(raw, "due_date"));
       // The time of day the client set stays.
@@ -103,7 +107,7 @@ const clickupHooks: ProviderHooks = {
       if (team) break;
     }
     if (!team) throw new RefusedError("ClickUp", "that list's workspace can't be found");
-    const events = ["taskCreated", "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskDueDateUpdated", "taskMoved", "taskCommentPosted"];
+    const events = ["taskCreated", "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskDueDateUpdated", "taskMoved", "taskAssigneeUpdated", "taskCommentPosted"];
     const made = await send(secrets.apiKey, "POST", `/team/${encodeURIComponent(team)}/webhook`, { endpoint: url, events, list_id: Number(scopeKey) });
     const hook = prop(made, "webhook");
     const secret = text(prop(hook, "secret"), 500);
@@ -137,6 +141,10 @@ export const clickupAdapter: ProviderAdapter = {
   writer: clickupWriter,
   hooks: clickupHooks,
   comments: clickupComments,
+  async people({ secrets, scopeKey }) {
+    const list = asArray(prop(await get(secrets.apiKey, `/list/${encodeURIComponent(scopeKey)}/member`), "members"));
+    return list.flatMap((m) => toolPerson({ id: prop(m, "id"), name: prop(m, "username"), email: prop(m, "email") }));
+  },
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await get(secrets.apiKey, "/user"), "user"), "username"), 200);

@@ -1,6 +1,7 @@
 /** Jira as an adapter (CLAUDE.md §193, §445): its own OAuth and REST client, mapped to plain items. */
 
 import { adfToText, isJiraEpic, jiraIssueFields, jiraReleaseId, jiraVersionIds, jiraIssueMeta, jiraParentId, mapJiraStatus, parseJiraConfig, type JiraIssue, type JiraMappingConfig } from "@/lib/integrations/jira-map";
+import { itemPeople, matchedPeople, peopleChange, toolPerson, withPeople } from "@/lib/integrations/people";
 import { pickPriority, planStatus } from "@/lib/integrations/jira-write";
 import { markdownToAdf, wouldLose } from "@/lib/integrations/markdown-adf";
 import type { FieldMap, FieldValue } from "@/lib/integrations/three-way";
@@ -14,6 +15,7 @@ import { ProviderError, type ProviderAdapter, type ProviderHooks, type ProviderS
 export function jiraItem(issue: JiraIssue, config: unknown, siteUrl: string | null): ExternalItem {
   const fields = issue.fields ?? {};
   const subtask = prop(prop(fields, "issuetype"), "subtask") === true;
+  const assignee = prop(fields, "assignee");
   return {
     id: issue.id,
     key: issue.key,
@@ -25,6 +27,7 @@ export function jiraItem(issue: JiraIssue, config: unknown, siteUrl: string | nu
     // A sub-task ships with its parent and belongs to its parent's epic.
     ...(subtask ? {} : { releaseId: jiraReleaseId(issue), epicId: isJiraEpic(issue) ? null : jiraParentId(issue) }),
     isEpic: isJiraEpic(issue),
+    people: itemPeople(true, assignee ? [{ id: prop(assignee, "accountId"), name: prop(assignee, "displayName") }] : []),
     archived: false,
     meta: jiraIssueMeta(issue),
   };
@@ -82,7 +85,7 @@ const JIRA_FIELD: Record<string, string> = { title: "summary", description: "des
 const jiraWriter: ProviderWriter = {
   async read(ctx, { id }) {
     const issue = await issueInScope(open(ctx), ctx, id);
-    return issue ? jiraItem(issue, ctx.config, ctx.sites.find((s) => s.id === ctx.siteId)?.url ?? null) : null;
+    return issue ? withPeople(jiraItem(issue, ctx.config, ctx.sites.find((s) => s.id === ctx.siteId)?.url ?? null), ctx.config) : null;
   },
 
   async send(ctx, { id }, changes) {
@@ -93,14 +96,26 @@ const jiraWriter: ProviderWriter = {
     const current = prop(issue?.fields, "status");
     if (!issue) return { sent: {}, refused: Object.fromEntries(Object.keys(changes).map((f) => [f, "It isn't in the connected Jira project any more."])) };
 
+    /** One person, and never in place of somebody of theirs. */
+    const person = (value: FieldValue): Turned => {
+      const change = peopleChange(withPeople(jiraItem(issue, ctx.config, null), ctx.config), value, "Jira");
+      return "why" in change ? change : { value: typeof value === "string" ? { accountId: value } : null, reads: value };
+    };
+
     const sendFields = async () => {
       const wanted = Object.keys(changes).filter((f) => Object.hasOwn(JIRA_FIELD, f));
+      // Somebody of theirs has it already, and ours was only to come off.
+      const theirs = prop(prop(issue.fields, "assignee"), "accountId");
+      if (Object.hasOwn(changes, "assignee")) {
+        if (changes.assignee === null && theirs && !matchedPeople(ctx.config).has(String(theirs))) out.sent.assignee = null;
+        else wanted.push("assignee");
+      }
       if (!wanted.length) return;
       const editable = await api.editable(id);
       const fields: Record<string, unknown> = {};
       const reads: FieldMap = {};
       for (const f of wanted) {
-        const name = JIRA_FIELD[f];
+        const name = JIRA_FIELD[f] ?? f;
         const versions = f === "release" ? jiraVersionIds(issue).length : 0;
         const lost = f === "description" ? wouldLose(prop(issue.fields, "description")) : null;
         const t: Turned = !Object.hasOwn(editable, name)
@@ -109,6 +124,8 @@ const jiraWriter: ProviderWriter = {
             ? { why: `In Jira this is in ${versions} versions, and ours would replace them all. Change it in Jira.` }
             : lost
             ? { why: `Jira's version has ${lost}, which ours would delete. Change it in Jira.` }
+            : f === "assignee"
+            ? person(changes[f])
             : turn(f, changes[f], editable[name], config);
         if ("why" in t) out.refused[f] = t.why;
         else {
@@ -254,4 +271,6 @@ export const jiraAdapter: ProviderAdapter = {
   writer: jiraWriter,
   hooks: jiraHooks,
   comments: jiraComments,
+  people: async (ctx) =>
+    (await open(ctx).assignable(ctx.scopeKey)).flatMap((u) => (prop(u, "active") === false || (prop(u, "accountType") ?? "atlassian") !== "atlassian" ? [] : toolPerson({ id: prop(u, "accountId"), name: prop(u, "displayName"), email: prop(u, "emailAddress") }))),
 };

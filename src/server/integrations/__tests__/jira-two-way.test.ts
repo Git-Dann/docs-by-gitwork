@@ -74,6 +74,10 @@ async function fakeJira(url: string, init: RequestInit): Promise<Response> {
   if (failed) return failed;
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, never>) : ({} as Record<string, never>);
   if (path === "/search/jql") return answer({ issues: structuredClone(jira.searchLag ?? [...jira.issues.values()].filter((i) => (i.fields.project as Row).key === "ABC")), isLast: true });
+  // What it won't show is left out after counting, so a short page isn't the last.
+  if (path.startsWith("/user/assignable/search?project=ABC&startAt=0&")) return answer([{ accountId: "a-ana", displayName: "Ana Client", active: true, accountType: "atlassian" }, { accountId: "a-bot", displayName: "Kit Moss", active: true, accountType: "app" }]);
+  if (path.startsWith("/user/assignable/search?project=ABC&startAt=100&")) return answer([{ accountId: "a-sam", displayName: "Sam Jones", active: true, accountType: "atlassian" }]);
+  if (path.startsWith("/user/assignable/search")) return answer([]);
   if (path === "/project/ABC/versions") return answer(jira.versions);
   if (path.startsWith("/issue/createmeta/ABC/issuetypes?")) return answer({ issueTypes: [{ id: "9", name: "Epic", hierarchyLevel: 1 }, { id: "8", name: "Sub-task", subtask: true }, { id: "7", name: "Bug", hierarchyLevel: 0 }, { id: "10", name: "Task", hierarchyLevel: 0 }] });
   if (path.startsWith("/issue/createmeta/ABC/issuetypes/10")) {
@@ -644,5 +648,43 @@ describe("fix versions (§448)", () => {
     const [epic, child] = cards().slice(-2);
     expect(epic.itemType).toBe("feature");
     expect(child).toMatchObject({ itemType: null, productCardId: epic.id, parentId: null });
+  });
+});
+
+describe("who's on it (§484)", () => {
+  const ana = { accountId: "a-ana", displayName: "Ana Client" };
+  const sam = { accountId: "a-sam", displayName: "Sam Jones" };
+  const assign = (...ids: string[]) => edit({ assignees: ids.map((id) => ({ id })), updatedAt: new Date() });
+  beforeEach(() => {
+    jira.editable.push("assignee");
+    for (const [id, name] of [["sam", "Sam Jones"], ["kit", "Kit Moss"]]) T().members.push({ workspaceId: "ws1", role: "ADMIN", user: { id, name, email: null } });
+  });
+
+  it("follows both ways, and never matches an app", async () => {
+    put("1", { assignee: sam });
+    await sync();
+    expect(cards()[0].assignees).toEqual([{ id: "sam" }]);
+    expect(conn().config).toMatchObject({ people: [{ userId: "sam", id: "a-sam" }] });
+    await assign("kit");
+    expect(await sync()).toMatchObject({ sent: 1 });
+    expect(issue().assignee).toBeNull();
+    await assign("sam", "kit");
+    await sync();
+    expect(issue().assignee).toEqual({ accountId: "a-sam" });
+  });
+
+  it("leaves an issue with the client's own person, and says so once", async () => {
+    put("1", { assignee: ana });
+    await sync();
+    await assign("sam");
+    expect(await sync()).toMatchObject({ sent: 0, refused: 1 });
+    expect(await sync()).toMatchObject({ sent: 0, refused: 0 });
+    expect(issue().assignee).toEqual(ana);
+    expect(notes()).toHaveLength(1);
+    expect(notes()[0]).toContain("Who's on it: In Jira this is with Ana Client, who isn't matched to anyone here.");
+    // Taking ours off again asks nothing of Jira.
+    await assign();
+    expect(await sync()).toMatchObject({ refused: 0 });
+    expect(writes()).toEqual([]);
   });
 });

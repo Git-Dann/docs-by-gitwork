@@ -9,7 +9,7 @@ import { prisma } from "@/lib/prisma";
 import type { MatchCandidate } from "@/lib/integrations/board-match";
 import type { FieldMap } from "@/lib/integrations/three-way";
 import { recordAuditEntry } from "@/server/audit-log";
-import { createLinkedTask, linkExistingTask, nextOrderKey } from "@/server/integrations/engine";
+import { createLinkedTask, linkExistingTask, nextOrderKey, peopleOf } from "@/server/integrations/engine";
 import { IntegrationError } from "@/server/integrations/connections";
 import type { IntegrationReviewDTO, IntegrationReviewPage, ReviewDecision, ReviewOutcome } from "@/types/integrations";
 
@@ -26,7 +26,7 @@ const object = (v: unknown): Prisma.JsonObject => (v && typeof v === "object" &&
 async function requireConnection(scope: ReviewScope) {
   const c = await prisma.integrationConnection.findFirst({
     where: { id: scope.connectionId, workspaceId: scope.workspaceId, clientId: scope.clientId },
-    select: { id: true, provider: true },
+    select: { id: true, provider: true, config: true },
   });
   if (!c) throw new IntegrationError("Connection not found.", 404);
   return c;
@@ -72,6 +72,7 @@ async function usableCards(scope: ReviewScope, ids: string[]): Promise<{ id: str
 /** Carry out decisions one by one: one that can't be done is reported, and the rest still happen. */
 export async function decideReviews(scope: ReviewScope, decisions: readonly ReviewDecision[], actorId: string): Promise<ReviewOutcome> {
   const connection = await requireConnection(scope);
+  const people = peopleOf(connection.provider, connection.config);
   const out: ReviewOutcome = { linked: 0, created: 0, skipped: 0, failed: [] };
   for (const d of decisions) {
     const review = await prisma.integrationReview.findFirst({ where: { id: d.id, connectionId: scope.connectionId } });
@@ -98,8 +99,8 @@ export async function decideReviews(scope: ReviewScope, decisions: readonly Revi
         if (await tx.integrationLink.findFirst({ where: { connectionId: scope.connectionId, entityType: "TASK", externalId: item.id }, select: { id: true } })) {
           throw new IntegrationError("A sync has already put this on the board.", 409);
         }
-        if (d.action === "link") await linkExistingTask(tx, scope, d.taskId, item);
-        else await createLinkedTask(tx, { ...scope, provider: connection.provider, actorId }, item, orderKey);
+        if (d.action === "link") await linkExistingTask(tx, { ...scope, people }, d.taskId, item);
+        else await createLinkedTask(tx, { ...scope, provider: connection.provider, actorId, people }, item, orderKey);
       });
       if (d.action === "link") out.linked++;
       else if (d.action === "create") out.created++;

@@ -35,9 +35,11 @@ import { currentHolds, holdDifferences, isHeld, isStuck, parseHolds, toSend, typ
 import { mapStatus, noteStatus, parseSeen, parseStatusMap, statusKey, type SeenStatus } from "@/lib/integrations/status-map";
 import { mergeFields, type FieldMap, type FieldValue } from "@/lib/integrations/three-way";
 import { taskFields } from "@/lib/integrations/jira-map";
+import { cardPeople, matchedPeople, parsePeople, peopleIds, stillMatched, takePeople, withPeople } from "@/lib/integrations/people";
 import { providerInfo, type IntegrationProviderId } from "@/lib/integrations/providers";
 import { ADAPTERS } from "@/server/integrations/adapters";
 import { ProviderError, ReadOnlyKeyError, type FetchContext, type ItemRef, type ProviderWriter, type WriteContext } from "@/server/integrations/adapters/types";
+import { settlePeople } from "@/server/integrations/people";
 import { commentReader } from "@/server/integrations/comments";
 import { markNeedsReconnect, openSecrets } from "@/server/integrations/credentials";
 import { emptyReleaseRun, externalReleaseId, localReleaseId, onlyInFoundry, releaseWords, syncReleases, withRelease, type ReleaseRun } from "@/server/integrations/releases";
@@ -52,7 +54,7 @@ const OVERLAP_MS = 10 * 60_000;
 /** A board bigger than this is matched on its most recently touched cards. */
 const MATCH_CARDS_MAX = 5_000;
 
-const TASK_FIELDS = { id: true, title: true, description: true, status: true, priority: true, dueDate: true, parentId: true, startedAt: true, completedAt: true, metadata: true, updatedAt: true, releaseId: true, itemType: true, productCardId: true } as const satisfies Prisma.TaskSelect;
+const TASK_FIELDS = { id: true, title: true, description: true, status: true, priority: true, dueDate: true, parentId: true, startedAt: true, completedAt: true, metadata: true, updatedAt: true, releaseId: true, itemType: true, productCardId: true, assigneeId: true, assignees: { select: { id: true } } } as const satisfies Prisma.TaskSelect;
 
 export type SyncOutcome = { status: "synced"; stats: IntegrationSyncStats } | { status: "busy" } | { status: "skipped"; reason: string };
 
@@ -111,7 +113,17 @@ export interface BoardTarget {
   workspaceId: string;
   clientId: string;
   actorId: string | null;
+  /** The tool's people who are somebody here, and whether its items have room for only one (§484). */
+  people?: { matched: ReadonlyMap<string, string>; names: ReadonlyMap<string, string>; one: boolean };
 }
+
+export function peopleOf(provider: IntegrationProviderId, config: unknown): BoardTarget["people"] {
+  const matched = matchedPeople(config);
+  return matched.size ? { matched, names: new Map(parsePeople(config).flatMap((p) => (p.id ? [[p.id, p.name ?? "somebody"] as const] : []))), one: providerInfo(provider).assigns === "one" } : undefined;
+}
+
+/** Whoever is on a card. The older single field only counts when the list is empty. */
+const onCard = (t: { assigneeId: string | null; assignees: { id: string }[] }): string[] => (t.assignees.length ? t.assignees.map((a) => a.id) : t.assigneeId ? [t.assigneeId] : []);
 
 type Tx = Prisma.TransactionClient;
 
@@ -130,6 +142,10 @@ export async function createLinkedTask(
   const releaseId = await localReleaseId(tx, target, fields.release);
   if (fields.release && !releaseId) delete fields.release;
   const status = String(fields.status);
+  // It may have waited for an answer, and the matches may have changed meanwhile.
+  if (!target.people) delete fields.assignee;
+  else if (fields.assignee) fields.assignee = stillMatched(fields.assignee, target.people.matched);
+  const people = target.people ? takePeople([], target.people.matched, target.people.one, null, fields.assignee) : [];
   const task = await tx.task.create({
     data: {
       workspaceId: target.workspaceId,
@@ -141,6 +157,7 @@ export async function createLinkedTask(
       priority: String(fields.priority) as never,
       dueDate: toDate(fields.dueDate),
       releaseId,
+      ...(people.length ? { assignees: { connect: people.map((id) => ({ id })) } } : {}),
       // Only ever on a card made here from the tool's own words: a product card's description is
       // shown to the client, and one that was already on the board may hold ours.
       itemType: item.meta.card === "feature" ? "feature" : null,
@@ -158,9 +175,10 @@ export async function createLinkedTask(
   return task.id;
 }
 
-/** The card's side of the compare, with its release as the tool knows it (§448). */
-async function localFields(db: Tx | typeof prisma, connectionId: string, task: Parameters<typeof taskFields>[0] & { releaseId: string | null }): Promise<FieldMap> {
-  return { ...taskFields(task), release: await externalReleaseId(db, connectionId, task.releaseId) };
+/** The card's side of the compare, with its release and its people as the tool knows them (§448, §484). `was`: who the two last agreed on. */
+async function localFields(db: Tx | typeof prisma, target: Pick<BoardTarget, "connectionId" | "people">, task: Parameters<typeof taskFields>[0] & Parameters<typeof onCard>[0] & { releaseId: string | null }, was: FieldValue | undefined): Promise<FieldMap> {
+  const { people } = target;
+  return { ...taskFields(task), release: await externalReleaseId(db, target.connectionId, task.releaseId), ...(people ? { assignee: cardPeople(onCard(task), people.matched, people.one, was) } : {}) };
 }
 
 /**
@@ -169,7 +187,7 @@ async function localFields(db: Tx | typeof prisma, connectionId: string, task: P
  * differ Foundry's stays, and only what the tool changes from here on comes across. The same goes
  * the other way: what differs today isn't sent (§447).
  */
-export async function linkExistingTask(tx: Tx, target: Pick<BoardTarget, "connectionId" | "clientId">, taskId: string, item: { id: string; key: string | null; fields: FieldMap; updatedAt: Date | null }): Promise<void> {
+export async function linkExistingTask(tx: Tx, target: Pick<BoardTarget, "connectionId" | "clientId" | "people">, taskId: string, item: { id: string; key: string | null; fields: FieldMap; updatedAt: Date | null }): Promise<void> {
   const { connectionId } = target;
   // Two people, or a person and a sync, can reach for the same card at once: one at a time.
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`integration-card:${taskId}`}))`;
@@ -181,6 +199,12 @@ export async function linkExistingTask(tx: Tx, target: Pick<BoardTarget, "connec
   const releaseId = await localReleaseId(tx, target, fields.release);
   if (fields.release && !releaseId) delete fields.release;
   if (releaseId && !task.releaseId) task = await tx.task.update({ where: { id: taskId }, data: { releaseId }, select: TASK_FIELDS });
+  if (!target.people) delete fields.assignee;
+  else if (fields.assignee) fields.assignee = stillMatched(fields.assignee, target.people.matched);
+  if (target.people && fields.assignee && !onCard(task).length) {
+    const people = takePeople([], target.people.matched, target.people.one, null, fields.assignee);
+    task = await tx.task.update({ where: { id: taskId }, data: { assignees: { set: people.map((id) => ({ id })) } }, select: TASK_FIELDS });
+  }
   await tx.integrationLink.create({
     data: {
       connectionId,
@@ -190,7 +214,7 @@ export async function linkExistingTask(tx: Tx, target: Pick<BoardTarget, "connec
       externalKey: item.key,
       base: fields as Prisma.InputJsonObject,
       externalUpdatedAt: item.updatedAt,
-      holds: holdDifferences(await localFields(tx, connectionId, task), fields) as unknown as Prisma.InputJsonObject,
+      holds: holdDifferences(await localFields(tx, target, task, fields.assignee), fields) as unknown as Prisma.InputJsonObject,
       localSeenAt: task.updatedAt,
     },
   });
@@ -233,6 +257,9 @@ interface SyncContext extends BoardTarget {
   sendBlocked: string | null;
   /** The tool asked us to slow down. */
   toldToWait: boolean;
+  config: unknown;
+  /** Its first run, or everything being read again: nobody is told they've been given work. */
+  quiet: boolean;
   /** We have asked, and the key can see what's connected. */
   scopeSeen: boolean;
   /** The item just synced is in one of those: come back for it. */
@@ -251,7 +278,7 @@ async function placed(ctx: SyncContext, item: ExternalItem): Promise<ExternalIte
   const r = await withRelease(ctx, item, ctx.now);
   if (r.made) countReleases(ctx, r.made);
   if (r.unknown && ctx.releasesFailed) ctx.unplaced = true;
-  return r.item;
+  return withPeople(r.item, ctx.config);
 }
 
 async function orderKeyFor(ctx: SyncContext, status: string): Promise<number> {
@@ -260,12 +287,37 @@ async function orderKeyFor(ctx: SyncContext, status: string): Promise<number> {
   return n;
 }
 
+/** Somebody has been given work in the client's tool, which is as good as being given it here. */
+async function tellPeople(ctx: SyncContext, taskId: string, userIds: string[]): Promise<void> {
+  if (ctx.quiet || !userIds.length) return;
+  try {
+    const task = await prisma.task.findUniqueOrThrow({ where: { id: taskId }, select: { title: true, client: { select: { slug: true } } } });
+    const { dispatchNotification } = await import("@/server/notifications");
+    const title = (n: number) => (n === 1 ? `A task was assigned to you in ${ctx.label}` : `${n} tasks were assigned to you in ${ctx.label}`);
+    dispatchNotification({
+      event: "tasks.assigned",
+      workspaceId: ctx.workspaceId,
+      target: { kind: "users", userIds },
+      clientId: ctx.clientId,
+      title: title(1),
+      titleForCount: title,
+      body: task.title,
+      actionUrl: `/app/portal/${task.client.slug}/tasks?task=${taskId}`,
+      groupKey: `tasks.assigned:${ctx.clientId}`,
+      metadata: { taskIds: [taskId] },
+    });
+  } catch (err) {
+    console.warn("[integrations] couldn't tell somebody about a task", { taskId, error: (err as Error).message });
+  }
+}
+
 const NO_TITLE = "It isn't on the board yet, so it needs a title.";
 
 async function create(ctx: SyncContext, item: ExternalItem, existingLinkId: string | null): Promise<void> {
   const orderKey = await orderKeyFor(ctx, String(item.fields.status ?? "TODO"));
-  await prisma.$transaction((tx) => createLinkedTask(tx, ctx, { ...item, meta: itemMeta(item) }, orderKey, existingLinkId));
+  const taskId = await prisma.$transaction((tx) => createLinkedTask(tx, ctx, { ...item, meta: itemMeta(item) }, orderKey, existingLinkId));
   ctx.stats.created++;
+  if (ctx.people && item.fields.assignee) await tellPeople(ctx, taskId, takePeople([], ctx.people.matched, ctx.people.one, null, item.fields.assignee));
 }
 
 /** An item seen for the first time: match it, ask about it, or make a card. */
@@ -332,17 +384,19 @@ async function placeNew(ctx: SyncContext, given: ExternalItem): Promise<void> {
 }
 
 /**
- * What the two last agreed on, as far as releases go (§448).
- *   - Linked before releases came across: an empty release here is there to be filled, and one
- *     somebody has chosen stays.
- *   - The release was deleted here: nothing to compare, and nothing to undo in the tool.
+ * What the two last agreed on, as far as releases (§448) and people (§484) go.
+ *   - Linked before either came across: an empty one here is there to be filled, and one somebody
+ *     has chosen stays.
+ *   - The release was deleted here, or nobody is matched any more: nothing to compare, and nothing
+ *     to undo in the tool.
  */
-async function releaseBase(ctx: SyncContext, stored: FieldMap | null, external: FieldMap, local: FieldMap): Promise<{ base: FieldMap | null; first: boolean }> {
-  if (!stored) return { base: stored, first: false };
+async function agreedBase(ctx: SyncContext, stored: FieldMap | null, external: FieldMap, local: FieldMap): Promise<{ base: FieldMap | null; first: string[] }> {
+  if (!stored) return { base: stored, first: [] };
   const base = { ...stored };
   if (typeof base.release === "string" && (await localReleaseId(prisma, ctx, base.release)) === null) delete base.release;
-  const first = !Object.hasOwn(base, "release") && Object.hasOwn(external, "release");
-  if (first) base.release = local.release === null ? null : external.release;
+  if (!Object.hasOwn(local, "assignee")) delete base.assignee;
+  const first = ["release", "assignee"].filter((f) => !Object.hasOwn(base, f) && Object.hasOwn(external, f));
+  for (const f of first) base[f] = (local[f] ?? null) === null ? null : external[f];
   return { base, first };
 }
 
@@ -378,8 +432,9 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
   }
 
   const external = item.fields;
-  const local = await localFields(prisma, ctx.connectionId, task);
-  const agreed = await releaseBase(ctx, object(link.base) as FieldMap | null, external, local);
+  const agreedOn = (object(link.base) as FieldMap | null)?.assignee;
+  const local = await localFields(prisma, ctx, task, agreedOn);
+  const agreed = await agreedBase(ctx, object(link.base) as FieldMap | null, external, local);
   const prevMeta = object(task.metadata) ?? {};
   const key = metaKey(ctx.provider);
   const before = object(prevMeta[key]) ?? {};
@@ -400,7 +455,8 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
   const meta = ctx.provider === "PUSH" ? { ...before, ...Object.fromEntries(Object.entries(itemMeta(item)).filter(([, v]) => v !== null)) } : itemMeta(item);
   const metaChanged = Object.keys({ ...before, ...meta }).some((k) => (before[k] ?? null) !== ((meta as Prisma.JsonObject)[k] ?? null));
   const releaseTo = take.some((d) => d.field === "release") ? { releaseId: await localReleaseId(prisma, ctx, external.release) } : {};
-  const words = async (f: string, v: FieldValue | undefined) => (f === "release" ? await releaseWords(ctx, v) : v);
+  const peopleTo = ctx.people && take.some((d) => d.field === "assignee") ? takePeople(onCard(task), ctx.people.matched, ctx.people.one, local.assignee, external.assignee) : null;
+  const words = async (f: string, v: FieldValue | undefined) => (f === "release" ? await releaseWords(ctx, v) : f === "assignee" ? peopleIds(v).map((id) => ctx.people?.names.get(id) ?? "somebody").join(", ") : v);
   const lines = await Promise.all(lost.map(async (d) => `- ${d.field}: Foundry had ${describeValue(await words(d.field, d.overwrittenLocal))}, now ${describeValue(await words(d.field, external[d.field]))}`));
 
   await prisma.$transaction(async (tx) => {
@@ -414,6 +470,8 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
         },
       });
     }
+    // A list of its own, so it can't go with the rest. The older single field would outvote an empty one.
+    if (peopleTo) await tx.task.update({ where: { id: task.id }, data: { assignees: { set: peopleTo.map((id) => ({ id })) }, assigneeId: null } });
     if (lost.length) {
       await tx.taskComment.create({
         data: {
@@ -428,7 +486,13 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
     }
     const kept: Holds = Object.fromEntries(Object.entries(holds).filter(([f]) => !take.some((d) => d.field === f)));
     // Compared for the first time and different: ours stays here, and isn't sent either.
-    if (agreed.first && local.release !== null && local.release !== external.release) kept.release = { value: local.release };
+    for (const f of agreed.first) if ((local[f] ?? null) !== null && local[f] !== external[f]) kept[f] = { value: local[f] };
+    // The tool has room for one and says nobody, or somebody we don't know, but the card has others
+    // on it still. They stay, and aren't put on it there.
+    if (peopleTo && ctx.people) {
+      const left = cardPeople(peopleTo, ctx.people.matched, ctx.people.one, external.assignee);
+      if (left !== (external.assignee ?? null)) kept.assignee = { value: left };
+    }
     await tx.integrationLink.update({
       where: { id: link.id },
       data: {
@@ -440,6 +504,7 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
     });
   });
   if (take.length) ctx.stats.updated++;
+  if (peopleTo && !agreed.first.includes("assignee")) await tellPeople(ctx, task.id, peopleTo.filter((id) => !onCard(task).includes(id)));
   ctx.stats.overwritten += lost.length;
   return epicFrom(typeof before.epic === "string" ? before.epic : null);
 }
@@ -456,7 +521,7 @@ async function heldNow(connectionId: string, raw: unknown): Promise<Holds> {
   return { ...holds, release: { ...r, value: await externalReleaseId(prisma, connectionId, String(r.value).slice(String(r.value).indexOf(":") + 1)) } };
 }
 
-const FIELD_NAMES: Record<string, string> = { title: "Title", description: "Description", status: "Status", priority: "Priority", dueDate: "Due date", release: "Release" };
+const FIELD_NAMES: Record<string, string> = { title: "Title", description: "Description", status: "Status", priority: "Priority", dueDate: "Due date", release: "Release", assignee: "Who's on it" };
 
 /**
  * One item, or null when it's gone. A tool answers "not allowed" both for an item made private and
@@ -483,8 +548,8 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
     const link = await prisma.integrationLink.findFirst({ where: { id: linkId, connectionId: ctx.connectionId }, select: { id: true, localId: true, externalId: true, externalKey: true, externalUpdatedAt: true, base: true, holds: true } });
     const task = link ? await prisma.task.findFirst({ where: { id: link.localId, workspaceId: ctx.workspaceId, clientId: ctx.clientId }, select: TASK_FIELDS }) : null;
     if (!link || !task) return null;
-    const local = await localFields(prisma, ctx.connectionId, task);
-    return { link, task, base: (await releaseBase(ctx, (object(link.base) ?? {}) as FieldMap, {}, local)).base ?? {}, local };
+    const local = await localFields(prisma, ctx, task, (object(link.base) as FieldMap | null)?.assignee);
+    return { link, task, base: (await agreedBase(ctx, (object(link.base) ?? {}) as FieldMap, {}, local)).base ?? {}, local };
   };
   const save = (holds: Holds, seen: Date, more: Prisma.IntegrationLinkUpdateInput = {}) =>
     prisma.integrationLink.update({ where: { id: linkId }, data: { holds: holds as unknown as Prisma.InputJsonObject, stuck: isStuck(holds), localSeenAt: seen, ...more } });
@@ -696,6 +761,9 @@ function syncContext(conn: Connection, source: WriteContext, stats: RunStats, no
     placedStatuses: parseStatusMap(providerInfo(conn.provider).namedStatuses ? conn.config : null),
     sendBlocked: null,
     toldToWait: false,
+    config: source.config,
+    quiet: !conn.lastSyncedAt,
+    people: peopleOf(conn.provider, source.config),
     scopeSeen: false,
     unplaced: false,
     now,
@@ -734,11 +802,12 @@ export async function createFromCard(conn: Connection, taskId: string): Promise<
   if (!(await claimSoon(conn.id))) throw new ProviderError(`${label} is syncing at the moment. Try again in a minute.`, false, 409);
   try {
     const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
+    source.config = (await settlePeople(conn, source, new Date(), false)).config;
     const ctx = syncContext(conn, source, emptyStats());
     // Checked again now the connection is ours: a sync may have linked it a moment ago.
     if (await prisma.integrationLink.findFirst({ where: { entityType: "TASK", localId: taskId }, select: { id: true } })) throw new ProviderError("That card is already linked.", false, 409);
     const task = await prisma.task.findFirstOrThrow({ where: { id: taskId, workspaceId: conn.workspaceId, clientId: conn.clientId }, select: TASK_FIELDS });
-    const local = await localFields(prisma, conn.id, task);
+    const local = await localFields(prisma, ctx, task, undefined);
     if (onlyInFoundry(local.release)) delete local.release;
     const made = await writer.create(source, local);
     // Whatever goes wrong now, it exists there.
@@ -799,6 +868,7 @@ export async function runWaiting(connectionId: string, now: () => number = Date.
     const { writer } = ADAPTERS[conn.provider];
     if (!conn.scopeKey || !writer || (conn.waitUntil && conn.waitUntil > startedAt)) return { status: "skipped" };
     const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
+    source.config = (await settlePeople(conn, source, startedAt, false)).config;
     const ctx = syncContext(conn, source, emptyStats(), startedAt);
     const named = providerInfo(conn.provider).namedStatuses === true;
     const parents: { child: string; parent: string }[] = [];
@@ -871,6 +941,13 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
   try {
     if (!conn.scopeKey) return { status: "skipped", reason: `no ${providerInfo(conn.provider).scope} has been chosen` };
     const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
+    // Somebody newly matched may be on items read long ago: go over them all once.
+    const people = await settlePeople(conn, source, startedAt, true);
+    source.config = people.config;
+    if (people.changed && conn.lastSyncedAt) {
+      conn.lastSyncedAt = null;
+      await prisma.integrationConnection.update({ where: { id: connectionId }, data: { lastSyncedAt: null } });
+    }
     const ctx = syncContext(conn, source, stats, startedAt);
     const from: FetchContext = {
       ...source,

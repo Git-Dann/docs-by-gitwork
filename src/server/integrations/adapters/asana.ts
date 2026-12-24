@@ -1,11 +1,12 @@
 /** Asana: a project's tasks, with a personal access token (CLAUDE.md §445). A task's section is its status. */
 
+import { itemPeople, toolPerson } from "@/lib/integrations/people";
 import { asArray, httpUrl, itemFields, moment, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { COMMENTS_PER_ITEM, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
 import type { ProviderAdapter, ProviderHooks, ProviderScope, ProviderComments } from "@/server/integrations/adapters/types";
-import { makeWriter, placeAndTick, placeStatus } from "@/server/integrations/adapters/writer";
+import { peopleFor, makeWriter, placeAndTick, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://app.asana.com/api/1.0";
 const headers = (key: string) => ({ Authorization: `Bearer ${key}` });
@@ -40,13 +41,14 @@ export function asanaItem(task: unknown, projectId: string): ExternalItem | null
       dueDate: prop(task, "due_on"),
     }),
     parentId: text(prop(prop(task, "parent"), "gid"), 100),
+    people: itemPeople(true, prop(task, "assignee") ? [{ id: prop(prop(task, "assignee"), "gid"), name: prop(prop(task, "assignee"), "name") }] : []),
     archived: false,
     finished: prop(task, "completed") === true,
     meta: { key: null, status: section, assignee: text(prop(prop(task, "assignee"), "name"), 200) },
   };
 }
 
-const TASK_FIELDS = "name,notes,completed,due_on,modified_at,parent.gid,permalink_url,resource_subtype,memberships.project.gid,memberships.section.name,assignee.name";
+const TASK_FIELDS = "name,notes,completed,due_on,modified_at,parent.gid,permalink_url,resource_subtype,memberships.project.gid,memberships.section.name,assignee.name,assignee.gid";
 
 const send = (key: string, method: string, path: string, data: unknown, once = false) => apiJson<unknown>("Asana", `${API}${path}`, { headers: headers(key), write: true, once, method, body: { data } });
 
@@ -83,6 +85,8 @@ const asanaWriter = makeWriter<{ task: unknown; projectId: string }>({
       if (changes.dueDate !== null && at && !Number.isNaN(was)) data.due_at = new Date(at.getTime() + Date.parse(String(changes.dueDate)) - was).toISOString();
       else data.due_on = changes.dueDate;
     }
+    const people = peopleFor(job, "Asana");
+    if (people) data.assignee = people.one;
     let section: string | null = null;
     if (wants("status")) {
       const sections = [];
@@ -148,6 +152,10 @@ export const asanaAdapter: ProviderAdapter = {
   writer: asanaWriter,
   hooks: asanaHooks,
   comments: asanaComments,
+  async people({ secrets, scopeKey }) {
+    const res = await apiJson("Asana", `${API}/projects/${encodeURIComponent(scopeKey)}?opt_fields=members.name,members.email`, { headers: headers(secrets.apiKey) });
+    return asArray(prop(prop(res, "data"), "members")).flatMap((m) => toolPerson({ id: prop(m, "gid"), name: prop(m, "name"), email: prop(m, "email") }));
+  },
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await apiJson("Asana", `${API}/users/me?opt_fields=name`, { headers: headers(secrets.apiKey) }), "data"), "name"), 200);

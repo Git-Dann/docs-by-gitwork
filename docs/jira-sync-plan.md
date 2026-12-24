@@ -7,7 +7,7 @@
 > path can forget to report one (risk 1 in §4 goes away). **Comments don't sync**: Foundry has no
 > way to mark a card's note as fit for the client, so sending them would publish internal ones.
 > **New Foundry cards aren't sent** unless an Admin adds one by hand, for the same reason. Assignees
-> need a people map and wait. Timelines (phase 3) are not built.
+> came later with a people map (§484). Timelines (phase 3) are not built.
 
 > Status: **phase 1 built** (2 Dec 2026, CLAUDE.md §193): the Atlassian app, connect link and live
 > Jira → Foundry mirror. Write-back (phase 2) and timelines (phase 3) are next. Workstream: `Integrations {{Feat}}` (CLAUDE.md §32).
