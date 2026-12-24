@@ -271,14 +271,6 @@ export async function updateChallenge(
   return rowToChallenge(row);
 }
 
-export async function setChallengeActive(
-  workspaceId: string,
-  id: string,
-  isActive: boolean,
-): Promise<DevSignalChallenge | null> {
-  return updateChallenge(workspaceId, id, { isActive });
-}
-
 function bumpVersion(version: string): string {
   const m = /^v(\d+)$/.exec(version);
   if (m) return `v${Number(m[1]) + 1}`;

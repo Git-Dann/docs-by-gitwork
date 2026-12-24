@@ -1272,4 +1272,5 @@ be resolved by reading. Do not renumber either one.
 - **§478** — Six rules settled: leave, wiki documents, the who's-off post, Press on client pages, Withdraw, and client days
 - **§485** — Everyone on a client's team can play the recordings filed there
 - **§486** — The dashboard, reviewed: failures drawn as "all clear", Slack posts that didn't ask, and dead cards taken out
+- **§487** — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
 - **§488** — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed

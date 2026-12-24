@@ -6429,8 +6429,8 @@ model DevSignalAssessment {
 
 /// Candidate-initiated data-rights request (GDPR): an explanation of the
 /// assessment (Art. 22), an appeal for human re-review, or erasure of their
-/// data. Captured from /vet/[token]; admins action it in the review UI. We log
-/// the request — we do NOT auto-delete; erasure is a human-actioned workflow.
+/// data. Captured from /vet/[token]; admins action it in the review UI. Asking
+/// deletes nothing: an Admin carries an erasure out (src/server/devsignal/erasure.ts).
 model DevSignalDataRequest {
   id           String              @id @default(cuid())
   workspaceId  String

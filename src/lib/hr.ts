@@ -9,6 +9,7 @@
  *   - sensitive: date of birth, address, NI number, ID, right to work, emergency contacts.
  */
 
+import { isISODate } from "@/lib/calendar-date";
 import { canManageRole, isAtLeast } from "@/types/auth";
 
 // ── Who may see what ────────────────────────────────────────────────────────────
@@ -109,8 +110,6 @@ export function shouldLogSensitiveView(relation: ProfileRelation): boolean {
 
 type Result<T> = { ok: true; value: T } | { ok: false; error: string };
 
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
-
 /** "" and null clear; otherwise trimmed and length-checked. */
 function text(v: unknown, max: number, label: string): Result<string | null> {
   if (v === null || v === undefined) return { ok: true, value: null };
@@ -124,12 +123,7 @@ function text(v: unknown, max: number, label: string): Result<string | null> {
 /** A calendar date, YYYY-MM-DD. "" and null clear. */
 function date(v: unknown, label: string): Result<string | null> {
   if (v === null || v === undefined || v === "") return { ok: true, value: null };
-  if (typeof v !== "string" || !DATE_RE.test(v)) return { ok: false, error: `${label} must be a date (YYYY-MM-DD)` };
-  const d = new Date(`${v}T00:00:00Z`);
-  // Rejects 2026-02-30, which Date would quietly roll into March.
-  if (Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v) {
-    return { ok: false, error: `${label} must be a real date` };
-  }
+  if (typeof v !== "string" || !isISODate(v)) return { ok: false, error: `${label} must be a real date (YYYY-MM-DD)` };
   return { ok: true, value: v };
 }
 
@@ -457,6 +451,8 @@ export interface StaffProfile {
   email: string | null;
   avatarUrl: string | null;
   role: string | null;
+  /** A business's own role they hold (its key), when they have one; `role` is then its rank. */
+  customRole?: string | null;
   jobTitle: string | null;
   department: string | null;
   employmentType: string | null;

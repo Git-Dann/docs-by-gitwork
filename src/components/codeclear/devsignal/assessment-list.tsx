@@ -122,7 +122,7 @@ function FiltersDropdown({
           <div className="my-2 border-t border-[var(--border-2)]" />
           <p className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-widest text-[var(--text-4)]">In Code</p>
           <FilterOption value={"ALL" as CodeFilter} active={code === "ALL"} onClick={onCode}>All</FilterOption>
-          <FilterOption value={"IN_CODE" as CodeFilter} active={code === "IN_CODE"} onClick={onCode}>Promoted to Code</FilterOption>
+          <FilterOption value={"IN_CODE" as CodeFilter} active={code === "IN_CODE"} onClick={onCode}>Promoted to Staff</FilterOption>
           <FilterOption value={"NOT" as CodeFilter} active={code === "NOT"} onClick={onCode}>Not promoted</FilterOption>
           {activeCount > 0 && (
             <>
@@ -154,7 +154,7 @@ function AssessmentRow({ a }: { a: DevSignalAssessmentDTO }) {
       <span className="hidden truncate font-mono text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--brand-700)] sm:block">{label}</span>
       <div className="hidden sm:block"><StatusBadge status={a.status} /></div>
       <span className="hidden text-right font-mono text-sm text-[var(--text-2)] sm:block">{typeof a.finalScore === "number" ? a.finalScore : "—"}</span>
-      <span className="hidden text-right text-xs text-[var(--text-4)] sm:block">{new Date(a.createdAt).toLocaleDateString()}</span>
+      <span className="hidden text-right text-xs text-[var(--text-4)] sm:block">{new Date(a.createdAt).toLocaleDateString("en-GB")}</span>
       <div className="flex items-center justify-end gap-2">
         {a.promotedToCode && (
           <span className="hidden rounded-[4px] bg-[var(--brand-600)] px-1.5 py-0.5 font-mono text-[9px] font-semibold uppercase tracking-[0.06em] text-white sm:inline">in Code</span>

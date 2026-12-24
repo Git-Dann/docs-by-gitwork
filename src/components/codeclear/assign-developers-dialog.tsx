@@ -20,6 +20,7 @@ import { SectionRail, type RailItem } from "@/components/ui/section-rail";
 import { Modal } from "@/components/ui/modal";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { refreshStaff } from "@/hooks/staff-refresh";
 import { useCodeClearCandidates } from "@/hooks/use-codeclear";
 import { setCandidateCurrentClients } from "@/lib/api";
 import type { CodeClearCandidateListItem } from "@/types/codeclear";
@@ -31,16 +32,13 @@ export function AssignDevelopersDialog({
   onClose,
   clientId,
   clientName,
-  clientSlug,
 }: {
   open: boolean;
   onClose: () => void;
   clientId: string;
   clientName: string;
-  /** Portal's detail query to refresh, when opened from there. */
-  clientSlug?: string;
 }) {
-  const a = useAssignDevelopers(clientId, clientSlug);
+  const a = useAssignDevelopers(clientId);
   const [view, setView] = useState<string>(ALL);
   const searching = a.q.trim() !== "";
   const stacks = useMemo(() => {
@@ -108,8 +106,8 @@ const stackOf = (d: CodeClearCandidateListItem) => d.primaryStack?.trim() || "De
  * The same list inside another form, e.g. Portal's Edit client (§361). Each tick saves at once,
  * like the dialog, so the list never disagrees with Staff and Pipeline.
  */
-export function AssignDevelopersPanel({ clientId, clientName, clientSlug }: { clientId: string; clientName: string; clientSlug?: string }) {
-  const a = useAssignDevelopers(clientId, clientSlug);
+export function AssignDevelopersPanel({ clientId, clientName }: { clientId: string; clientName: string }) {
+  const a = useAssignDevelopers(clientId);
   return (
     <div>
       <AssignDevelopersSearch a={a} clientName={clientName} />
@@ -127,7 +125,7 @@ export function AssignDevelopersPanel({ clientId, clientName, clientSlug }: { cl
 
 type Assign = ReturnType<typeof useAssignDevelopers>;
 
-function useAssignDevelopers(clientId: string, clientSlug?: string) {
+function useAssignDevelopers(clientId: string) {
   const queryClient = useQueryClient();
   const query = useCodeClearCandidates({ page: 1, pageSize: 200, sortBy: "name", sortDir: "asc", signedIn: true });
   const [q, setQ] = useState("");
@@ -160,27 +158,20 @@ function useAssignDevelopers(clientId: string, clientSlug?: string) {
     setLocal((prev) => ({ ...prev, [d.id]: on }));
     try {
       await setCandidateCurrentClients(d.id, on ? [...others, clientId] : others);
-      await queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", d.id] });
-      if (clientSlug) queryClient.invalidateQueries({ queryKey: ["client", clientSlug] });
-      setLocal((prev) => {
-        const next = { ...prev };
-        delete next[d.id];
-        return next;
-      });
+      await refreshStaff(queryClient);
     } catch (e) {
-      setLocal((prev) => {
-        const next = { ...prev };
-        delete next[d.id];
-        return next;
-      });
       setError(e instanceof Error ? e.message : "That didn't save. Try again.");
     } finally {
+      setLocal((prev) => {
+        const next = { ...prev };
+        delete next[d.id];
+        return next;
+      });
       setBusy(null);
     }
   }
 
-  return { query, q, setQ, all: devs, shown, count, onClient, toggle, busy, error, isLoading: query.isLoading };
+  return { query, q, setQ, all: devs, shown, count, onClient, toggle, busy, error, isLoading: query.isLoading, failed: query.isError };
 }
 
 function AssignDevelopersSearch({ a, clientName, count = true }: { a: Assign; clientName: string; /** The dialog's rail says it already. */ count?: boolean }) {
@@ -222,6 +213,9 @@ function AssignDevelopersRows({
   empty?: string;
 }) {
   if (a.isLoading) return <p className="px-4 py-8 text-center text-sm text-[var(--text-4)]">Loading developers…</p>;
+  if (a.failed && a.all.length === 0) {
+    return <p role="alert" className="px-4 py-8 text-center text-sm text-[var(--danger-500)]">Couldn&rsquo;t load the developers. Close this and try again.</p>;
+  }
   if (rows.length === 0) {
     return (
       <p className="px-4 py-8 text-center text-sm text-[var(--text-4)]">

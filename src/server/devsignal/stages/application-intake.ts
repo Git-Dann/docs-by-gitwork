@@ -10,7 +10,7 @@ import { DEV_SIGNAL_STAGE_NAMES } from "./types";
 /**
  * Stage 1 — application intake. Scores the completeness + eligibility of the
  * candidate's application from the staging Candidate record, and flags
- * duplicates. Real (not a commodity integration): no external calls, just a
+ * duplicates. Only runs once they have consented (`runAssessment` checks). Real (not a commodity integration): no external calls, just a
  * data-quality pass over what we hold. Stores no extra personal data.
  */
 
@@ -69,18 +69,18 @@ export const applicationIntakeRunner: DevSignalStageRunner = {
     const completeness = Math.round(requiredScore + optionalScore);
     const eligible = has(candidate.email) && has(candidate.githubHandle);
 
-    // Duplicate detection: another candidate sharing this handle or email.
-    const duplicate = await prisma.candidate.findFirst({
-      where: {
-        workspaceId: context.workspaceId,
-        id: { not: context.candidateId },
-        OR: [
-          { githubHandle: candidate.githubHandle },
-          ...(candidate.email ? [{ email: candidate.email }] : []),
-        ],
-      },
-      select: { id: true },
-    });
+    // Duplicate detection: someone else with this email. A GitHub username can't be on two
+    // records, and matching on a blank one called everybody without one a duplicate.
+    const duplicate = candidate.email
+      ? await prisma.candidate.findFirst({
+          where: {
+            workspaceId: context.workspaceId,
+            id: { not: context.candidateId },
+            email: { equals: candidate.email, mode: "insensitive" },
+          },
+          select: { id: true },
+        })
+      : null;
 
     const flags: DevSignalFlag[] = [];
     if (missingRequired.length > 0) {
@@ -91,9 +91,8 @@ export const applicationIntakeRunner: DevSignalStageRunner = {
       });
     }
     if (duplicate) {
-      flags.push({ severity: "warn", code: "possible_duplicate", message: "A candidate with this handle/email already exists." });
+      flags.push({ severity: "warn", code: "possible_duplicate", message: "Someone else on file has this email address." });
     }
-    flags.push({ severity: "info", code: "consent_not_captured", message: "Structured consent record not yet captured." });
 
     const status = !eligible ? "FAIL" : completeness >= 60 ? "PASS" : "WARN";
 

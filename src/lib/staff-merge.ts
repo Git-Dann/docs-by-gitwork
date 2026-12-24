@@ -81,6 +81,15 @@ export const FILL_FIELDS = [
   "currency",
   "timezone",
   "availability",
+  // The public page, field by field; who may see it (on or off, and its address) is decided
+  // together in mergedFields.
+  "profileHeadline",
+  "profileSummary",
+  "profileAchievements",
+  "profileLinks",
+  "profileCard",
+  "profileBookingUrl",
+  "profileExtras",
 ] as const;
 
 type FillField = (typeof FILL_FIELDS)[number];
@@ -88,6 +97,7 @@ type FillField = (typeof FILL_FIELDS)[number];
 function hasValue(v: unknown): boolean {
   if (v === null || v === undefined) return false;
   if (typeof v === "string") return v.trim().length > 0;
+  if (Array.isArray(v)) return v.length > 0;
   return true;
 }
 
@@ -104,6 +114,15 @@ export function mergedFields(
   for (const f of FILL_FIELDS as readonly FillField[]) {
     if (!hasValue(keep[f]) && hasValue(drop[f])) out[f] = drop[f];
   }
+  // The page's address and whether it's live go together: a live page keeps its address, so a
+  // link someone has already shared still opens. Only the person can publish (§139), so the
+  // merge never switches on a page neither record had live.
+  if (keep.profilePublic !== true && drop.profilePublic === true && hasValue(drop.profileSlug)) {
+    out.profilePublic = true;
+    out.profileSlug = drop.profileSlug;
+  } else if (!hasValue(keep.profileSlug) && hasValue(drop.profileSlug)) {
+    out.profileSlug = drop.profileSlug;
+  }
   for (const f of ["techStacks", "signalSources"] as const) {
     const a = Array.isArray(keep[f]) ? (keep[f] as string[]) : [];
     const b = Array.isArray(drop[f]) ? (drop[f] as string[]) : [];
@@ -113,7 +132,7 @@ export function mergedFields(
   // The record that came from a login carries the name they sign in with; an old card's
   // name is often a first name only ("Hassaan" vs "Hassaan Bin Sajjad").
   if (out.memberId && hasValue(drop.name)) out.name = drop.name;
-  if (keep.isDeveloper !== true &&(drop.isDeveloper === true || hasValue(drop.githubHandle))) out.isDeveloper = true;
+  if (keep.isDeveloper !== true && (drop.isDeveloper === true || hasValue(drop.githubHandle))) out.isDeveloper = true;
   // Nobody manages themselves (§430). If the dropped record was the kept one's manager, the
   // merge would otherwise point the kept record at itself (the reports move from drop to keep);
   // and the dropped record's manager can be the kept one. Take the dropped record's own

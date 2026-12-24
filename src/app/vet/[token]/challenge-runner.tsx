@@ -61,6 +61,8 @@ export function ChallengeRunner({
   onDone: () => void;
 }) {
   const [code, setCode] = useState(challenge.starterCode);
+  /** The code the results on screen are for: change it and they no longer say anything about it. */
+  const [testedCode, setTestedCode] = useState<string | null>(null);
   const [results, setResults] = useState<TestResult[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
@@ -69,6 +71,7 @@ export function ChallengeRunner({
 
   const telemetry = useRef<TelemetryEvent[]>([]);
   const startedAt = useRef<number>(Date.now());
+  const pasting = useRef(false);
   const gutterRef = useRef<HTMLDivElement>(null);
 
   const record = (type: TelemetryEvent["type"], size?: number) => {
@@ -99,7 +102,9 @@ export function ChallengeRunner({
 
     try {
       const blob = new Blob([WORKER_SRC], { type: "application/javascript" });
-      worker = new Worker(URL.createObjectURL(blob));
+      const url = URL.createObjectURL(blob);
+      worker = new Worker(url);
+      URL.revokeObjectURL(url);
       worker.onmessage = (e: MessageEvent) => {
         clearTimeout(timeout);
         worker?.terminate();
@@ -109,6 +114,7 @@ export function ChallengeRunner({
           setResults(null);
         } else {
           setResults(e.data.results as TestResult[]);
+          setTestedCode(code);
         }
       };
       worker.postMessage({ code, functionName: challenge.functionName, tests: challenge.tests });
@@ -136,10 +142,14 @@ export function ChallengeRunner({
           telemetry: telemetry.current,
         }),
       });
-      if (!res.ok) throw new Error("Submission failed");
+      // 409 is "you've already submitted this": their answer is in, so carry on.
+      if (!res.ok && res.status !== 409) {
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error);
+      }
       onDone();
-    } catch {
-      setError("Could not submit. Please try again.");
+    } catch (err) {
+      setError((err instanceof Error && err.message) || "Could not submit. Please try again.");
       setSubmitting(false);
     }
   };
@@ -189,13 +199,16 @@ export function ChallengeRunner({
         </div>
         <textarea
           value={code}
+          aria-label="Your code"
           spellCheck={false}
           onScroll={(e) => {
             if (gutterRef.current) gutterRef.current.scrollTop = e.currentTarget.scrollTop;
           }}
           onChange={(e) => {
             setCode(e.target.value);
-            record("edit", Math.abs(e.target.value.length - code.length));
+            // The paste has been counted already; its change isn't typing.
+            if (pasting.current) pasting.current = false;
+            else record("edit", Math.abs(e.target.value.length - code.length));
           }}
           onKeyDown={(e) => {
             if (e.key.length === 1) record("keystroke", 1);
@@ -212,7 +225,12 @@ export function ChallengeRunner({
               });
             }
           }}
-          onPaste={(e) => record("paste", e.clipboardData.getData("text").length)}
+          onPaste={(e) => {
+            const size = e.clipboardData.getData("text").length;
+            if (size === 0) return;
+            pasting.current = true;
+            record("paste", size);
+          }}
           onFocus={() => record("focus")}
           onBlur={() => record("blur")}
           className="flex-1 resize-none bg-transparent p-4 leading-6 text-neutral-100 focus:outline-none"
@@ -250,12 +268,12 @@ export function ChallengeRunner({
         <button
           type="button"
           onClick={submit}
-          disabled={submitting || results === null}
+          disabled={submitting || running || results === null || testedCode !== code}
           className="rounded-md bg-[#6B52FF] px-4 py-2 text-sm font-medium text-white hover:bg-[#5a43e6] disabled:opacity-50"
         >
           {submitting ? "Submitting…" : "Submit solution"}
         </button>
-        <span className="w-full text-xs text-[#9a978f] sm:w-auto">Run your tests before submitting.</span>
+        <span className="w-full text-xs text-[#9a978f] sm:w-auto">{results !== null && testedCode !== code ? "You've changed your code: run the tests again before submitting." : "Run your tests before submitting."}</span>
       </div>
     </div>
   );

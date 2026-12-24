@@ -239,6 +239,7 @@ function demoHrOverview() {
       { recordId: "r3", name: "Ali Hassan", missing: ["start date", "personal details"] },
       { recordId: "r5", name: "Carlos Mendes", missing: ["manager", "personal details"] },
     ],
+    toCheck: 0,
   };
 }
 

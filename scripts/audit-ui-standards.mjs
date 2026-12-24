@@ -204,11 +204,6 @@ const SAYS_IT_FAILED =
  */
 const SILENT_CATCH_EXEMPT = [
   {
-    file: "src/server/staff.ts",
-    returns: "{ recordId: raced }",
-    why: "Not a failure: a second click raced this one and won on the memberId unique index. The record exists, and this hands back the one the other request made.",
-  },
-  {
     file: "src/server/avatar-response.ts",
     returns: "{ mime, body }",
     why: "Not a failure the caller must know about: an image sharp cannot resize is served as STORED, so the viewer gets the real photo rather than a placeholder. Returning the original bytes is the honest answer.",

@@ -13,9 +13,14 @@ import type { NewCandidateInput } from "./assessment";
 
 export const APPLY_COOKIE = "devsignal_access";
 
-/** Shared access password. Set DEVSIGNAL_ACCESS_PASSWORD on the VPS to change it. */
-export function accessPassword(): string {
-  return process.env.DEVSIGNAL_ACCESS_PASSWORD || "gitwork-devsignal";
+/**
+ * Shared access password, from DEVSIGNAL_ACCESS_PASSWORD. Null on production when it isn't set,
+ * which keeps /apply shut: the fallback is in a public repo, so it is only for local work.
+ */
+export function accessPassword(): string | null {
+  const configured = process.env.DEVSIGNAL_ACCESS_PASSWORD?.trim();
+  if (configured) return configured;
+  return process.env.NODE_ENV === "production" ? null : "gitwork-devsignal";
 }
 
 /**
@@ -24,9 +29,10 @@ export function accessPassword(): string {
  * password guesses offline at hash speed. Changing it signs earlier cookies out once; the
  * password still lets them straight back in.
  */
-export function accessCookieValue(): string {
+export function accessCookieValue(): string | null {
   const key = process.env.AUTH_SECRET?.trim() || "devsignal-dev-only";
   const password = accessPassword();
+  if (!password) return null;
   // scrypt, salted with AUTH_SECRET: slow to guess against even for someone who holds both the
   // cookie and the secret. Worked out once per password and secret, not on every request.
   if (!cookieCache || cookieCache.password !== password || cookieCache.key !== key) {
@@ -38,7 +44,7 @@ export function accessCookieValue(): string {
 let cookieCache: { password: string; key: string; value: string } | null = null;
 
 export function isPasswordCorrect(input: unknown): boolean {
-  return typeof input === "string" && input.length > 0 && input === accessPassword();
+  return typeof input === "string" && input.length > 0 && input.trim() === accessPassword();
 }
 
 export function isAccessCookieValid(value: string | undefined | null): boolean {
@@ -55,7 +61,7 @@ export async function startPublicApplication(
   opts: { origin?: string | null } = {},
 ): Promise<{ token: string | null; assessmentId: string }> {
   const { workspace } = await ensureBaseRecords();
-  const assessment = await createAssessment({ workspaceId: workspace.id, candidate });
+  const assessment = await createAssessment({ workspaceId: workspace.id, candidate, selfServe: true });
   const token = assessment.publicToken ?? null;
 
   // Resume-by-email: best-effort send the candidate their own resume link so
@@ -65,14 +71,14 @@ export async function startPublicApplication(
     void sendWorkspaceEmail({
       workspaceId: workspace.id,
       to: candidate.email,
-      subject: "Your Gitwork DevSignal assessment — resume link",
+      subject: "Your Gitwork developer assessment: your private link",
       html: [
         `<p>Hi ${escapeHtml(candidate.name)},</p>`,
         `<p>Thanks for starting your Gitwork developer assessment. You can pause any time and resume from this private link:</p>`,
         `<p><a href="${url}">${url}</a></p>`,
         `<p>It expires in 30 days. If you didn't start this, you can ignore this email.</p>`,
       ].join(""),
-    }).catch(() => {});
+    }).catch((error) => console.error("[devsignal] resume link email failed", error));
   }
   return { token, assessmentId: assessment.id };
 }

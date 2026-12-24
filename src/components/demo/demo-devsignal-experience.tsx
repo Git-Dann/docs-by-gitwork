@@ -16,7 +16,7 @@ const PIPELINE_STEPS = [
   {
     n: "03",
     label: "Human gate",
-    body: "Only a person can promote a candidate into Code. The score informs the call; it never makes it — nothing ships without sign-off.",
+    body: "Only a person can promote a candidate into Staff. The score informs the call; it never makes it — nothing ships without sign-off.",
   },
 ] as const;
 

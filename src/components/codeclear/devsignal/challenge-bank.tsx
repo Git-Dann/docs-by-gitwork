@@ -6,7 +6,8 @@ import { Modal } from "@/components/ui/modal";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { usePermissions } from "@/hooks/use-permissions";
 import { cn } from "@/lib/format";
-import { useNotice } from "./notice";
+import { LoadError } from "./devsignal-ui";
+import { useToast } from "@/components/ui/toast";
 import {
   useCreateDevSignalChallenge,
   useDevSignalChallenges,
@@ -58,6 +59,8 @@ export function ChallengeBank() {
 
       {challenges.isLoading ? (
         <p className="text-sm text-[var(--text-4)]">Loading…</p>
+      ) : challenges.isError ? (
+        <LoadError what="the challenge bank" />
       ) : items.length === 0 ? (
         <p className="rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-8 text-center text-sm text-[var(--text-4)]">
           No challenges yet.
@@ -148,7 +151,7 @@ function ChallengeEditor({
   initial: DevSignalChallengeDTO | null;
   onClose: () => void;
 }) {
-  const { showOk, showErr, noticeEl } = useNotice();
+  const toast = useToast();
   const create = useCreateDevSignalChallenge();
   const update = useUpdateDevSignalChallenge();
   const isEdit = Boolean(initial);
@@ -188,17 +191,19 @@ function ChallengeEditor({
   const toList = (s: string) => s.split(",").map((x) => x.trim()).filter(Boolean);
   const pending = create.isPending || update.isPending;
 
+  // What someone types here goes through the same rule, so "Rate Limiter" can't become a bad link.
+  const finalSlug = slugify(slug.trim() || title);
   const canSave =
     title.trim() &&
     functionName.trim() &&
     promptMarkdown.trim() &&
     starterCode.trim() &&
     !parsedTests.error &&
-    (isEdit || slug.trim());
+    (isEdit || finalSlug);
 
   const submit = async () => {
     if (parsedTests.error) {
-      showErr("Fix the tests", parsedTests.error);
+      toast.error("Fix the tests", parsedTests.error);
       return;
     }
     const timeLimitSec = Math.max(60, Math.round((Number(timeLimitMin) || 30) * 60));
@@ -219,15 +224,14 @@ function ChallengeEditor({
     try {
       if (isEdit && initial) {
         await update.mutateAsync({ slug: initial.id, input: shared });
-        showOk("Challenge updated");
+        toast.success("Challenge updated");
       } else {
-        const finalSlug = slug.trim() || slugify(title);
         await create.mutateAsync({ ...shared, slug: finalSlug });
-        showOk("Challenge created");
+        toast.success("Challenge created");
       }
       onClose();
     } catch (e) {
-      showErr("Could not save", e instanceof Error ? e.message : undefined);
+      toast.error("Could not save", e instanceof Error ? e.message : undefined);
     }
   };
 
@@ -235,7 +239,7 @@ function ChallengeEditor({
     <Modal
       open
       onClose={onClose}
-      title={isEdit ? `Edit — ${initial?.title}` : "New challenge"}
+      title={isEdit ? `Edit ${initial?.title}` : "New challenge"}
       panelClassName="w-[760px] max-w-[94vw]"
     >
       <div className="app-dialog-fixed flex flex-col">
@@ -247,7 +251,7 @@ function ChallengeEditor({
               value={isEdit ? initial!.id : slug}
               onChange={setSlug}
               disabled={isEdit}
-              placeholder="auto from title"
+              placeholder={slugify(title) || "Made from the title"}
             />
           </div>
 
@@ -323,7 +327,6 @@ function ChallengeEditor({
           </Button>
         </div>
       </div>
-      {noticeEl}
     </Modal>
   );
 }

@@ -4,6 +4,7 @@ import { DEVELOPER_RECORD, MISSING_DEVELOPER_DETAILS, archivedTeamEmails } from 
 import { buildCandidateWhere } from "@/server/codeclear-candidate-where";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
+import { DUPLICATE_HANDLE, isDuplicateHandle, rateCardInWorkspace } from "@/server/codeclear-placements";
 import { buildCodeClearListInclude, serializeCandidateListItem } from "@/server/codeclear";
 import {
   assertCan,
@@ -127,6 +128,9 @@ export async function POST(request: NextRequest) {
     assertCan(viewer, canManageCode, "manage candidates");
     const { workspace, user } = await requestActor(request);
     const body = candidateCreateSchema.parse(await request.json());
+    if (body.rateCardPersonId && !(await rateCardInWorkspace(workspace.id, body.rateCardPersonId))) {
+      return apiError("Rate card entry not found in this workspace.", 404);
+    }
 
     const candidate = await prisma.candidate.create({
       data: {
@@ -171,6 +175,7 @@ export async function POST(request: NextRequest) {
 
     return apiOk({ candidate: serializeCandidateListItem(candidate, { canViewRates: viewer ? canViewRates(viewer) : true }) }, { status: 201 });
   } catch (error) {
+    if (isDuplicateHandle(error)) return apiError(DUPLICATE_HANDLE, 409);
     return fromError(error);
   }
 }

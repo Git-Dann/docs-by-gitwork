@@ -43,16 +43,21 @@ describe("which developers belong to people who have left", () => {
     expect(await archivedTeamEmails("w1")).toEqual(["syed@gitwork.co.uk"]);
   });
 
-  it("matches case-insensitively — Candidate.email is typed by hand", () => {
+  it("goes by the login when there is one, whatever email is typed on the record", () => {
+    // The typed email is only read for a record with no login, so an old address can't hide
+    // someone who still signs in, or keep someone whose login is archived.
+    expect(activeDeveloperWhere(["syed@gitwork.co.uk"]).OR).toContainEqual({ member: { is: { archivedAt: null } } });
     expect(archivedDeveloperWhere(["syed@gitwork.co.uk"])).toEqual({
-      OR: [{ email: { equals: "syed@gitwork.co.uk", mode: "insensitive" } }],
+      OR: [
+        { member: { is: { archivedAt: { not: null } } } },
+        { memberId: null, OR: [{ archivedAt: { not: null } }, { email: { equals: "syed@gitwork.co.uk", mode: "insensitive" } }] },
+      ],
     });
   });
 
-  it("with nobody archived, the active roster is unfiltered and the archive is empty", () => {
-    expect(activeDeveloperWhere([])).toEqual({});
-    // Must match NOTHING — an empty OR would match everything in some engines.
-    expect(archivedDeveloperWhere([])).toEqual({ id: { in: [] } });
+  it("a record archived from Staff leaves every active list and joins the archive, with nobody's login archived", () => {
+    expect(activeDeveloperWhere([])).toEqual({ OR: [{ member: { is: { archivedAt: null } } }, { memberId: null, archivedAt: null }] });
+    expect(archivedDeveloperWhere([]).OR).toContainEqual({ memberId: null, OR: [{ archivedAt: { not: null } }] });
   });
 });
 
@@ -61,23 +66,21 @@ describe("the developer list filter", () => {
 
   it("excludes archived developers by default", () => {
     const w = buildCandidateWhere("w1", params({}), ["tom@gitwork.co.uk"]);
-    expect(w.AND).toContainEqual({
-      OR: [{ email: null }, { NOT: { OR: [{ email: { equals: "tom@gitwork.co.uk", mode: "insensitive" } }] } }],
-    });
+    expect(w.AND).toContainEqual(activeDeveloperWhere(["tom@gitwork.co.uk"]));
   });
 
   it("keeps records with no email on the active roster (SQL NOT on a NULL email is never true)", () => {
     // Hassaan's old card had no email and vanished from Developers and Staff → People (Nov 2026).
-    expect(activeDeveloperWhere(["tom@gitwork.co.uk"])).toEqual({
+    expect(activeDeveloperWhere(["tom@gitwork.co.uk"]).OR).toContainEqual({
+      memberId: null,
+      archivedAt: null,
       OR: [{ email: null }, { NOT: { OR: [{ email: { equals: "tom@gitwork.co.uk", mode: "insensitive" } }] } }],
     });
   });
 
   it("returns only archived developers when asked", () => {
     const w = buildCandidateWhere("w1", params({ archived: "1" }), ["tom@gitwork.co.uk"]);
-    expect(w.AND).toContainEqual({
-      OR: [{ email: { equals: "tom@gitwork.co.uk", mode: "insensitive" } }],
-    });
+    expect(w.AND).toContainEqual(archivedDeveloperWhere(["tom@gitwork.co.uk"]));
   });
 
   it("keeps DevSignal isolation in both modes", () => {
@@ -100,8 +103,9 @@ describe("the developer list filter", () => {
       [],
     );
     expect(w).not.toHaveProperty("OR");
-    // The four filters, besides the developer rule itself (which is an OR too).
-    const ors = (w.AND as { OR?: unknown[] }[]).filter((c) => c.OR && c !== DEVELOPER_RECORD);
+    // The four filters, besides who's a developer and who's still here (both ORs too).
+    const roster = JSON.stringify(activeDeveloperWhere([]));
+    const ors = (w.AND as { OR?: unknown[] }[]).filter((c) => c.OR && c !== DEVELOPER_RECORD && JSON.stringify(c) !== roster);
     expect(ors).toHaveLength(4);
     const flat = JSON.stringify(ors);
     expect(flat).toContain('"syed"');

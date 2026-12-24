@@ -163,6 +163,7 @@ import { assertClientAccess } from "@/server/client-assignments";
 import { clientTeam } from "@/server/client-team";
 import { createWithDocumentNumber, updateDocument } from "@/server/documents";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere, isCurrentPlacement } from "@/lib/staff";
 import { createRelease, deleteRelease, listReleases, updateRelease } from "@/server/releases";
 import { createProject, getClientProject, listClientProjects } from "@/server/projects";
 import { PROJECT_LIMITS, PROJECT_STATUSES, PROJECT_STATUS_LABELS, percentText } from "@/lib/project-budget";
@@ -3283,7 +3284,7 @@ const TOOLS: ToolDef[] = [
       const parsed = endPlacementSchema.parse(args);
       const client = await resolveClient(user, parsed.client);
       const open = await prisma.placement.findMany({
-        where: { clientId: client.id, endDate: null, candidate: { workspaceId: user.workspaceId } },
+        where: { clientId: client.id, ...currentPlacementWhere(), candidate: { workspaceId: user.workspaceId } },
         select: { id: true, candidate: { select: { id: true, name: true, email: true } } },
       });
       const needle = parsed.developer.trim().toLowerCase();
@@ -4139,7 +4140,7 @@ const TOOLS: ToolDef[] = [
       const c = detail.client;
       // Same rule as Portal: Off Bench (pro bono) devs aren't on the client's team.
       const activeDevs = detail.placements
-        .filter((p) => !p.endDate && p.countsAsDev !== false)
+        .filter((p) => isCurrentPlacement(p.endDate) && p.countsAsDev !== false)
         .map((p) => ({ name: p.candidateName, project: p.projectName }));
       const devCount = activeDevCount(detail.placements);
       // Explicit allow-list — never spread the raw record (it carries bank + platform creds).

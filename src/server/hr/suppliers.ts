@@ -6,12 +6,14 @@
 
 import { prisma } from "@/lib/prisma";
 import { normaliseSupplier, type SupplierInput, type SupplierRecord } from "@/lib/hr";
+import { activeDeveloperWhere, archivedTeamEmails } from "@/server/codeclear-archived";
 import { StaffInputError } from "@/server/staff";
 
 const day = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 const toDate = (v: string | null | undefined) => (v ? new Date(`${v}T00:00:00Z`) : null);
 
 export async function listSuppliers(workspaceId: string, includeArchived = false): Promise<SupplierRecord[]> {
+  const leavers = await archivedTeamEmails(workspaceId);
   const [rows, counts] = await Promise.all([
     prisma.supplier.findMany({
       where: { workspaceId, ...(includeArchived ? {} : { archivedAt: null }) },
@@ -19,7 +21,8 @@ export async function listSuppliers(workspaceId: string, includeArchived = false
     }),
     prisma.candidate.groupBy({
       by: ["supplierId"],
-      where: { workspaceId, supplierId: { not: null } },
+      // The people on Staff → People now, so the number matches who you'd find there.
+      where: { workspaceId, supplierId: { not: null }, AND: [activeDeveloperWhere(leavers)] },
       _count: { _all: true },
     }),
   ]);

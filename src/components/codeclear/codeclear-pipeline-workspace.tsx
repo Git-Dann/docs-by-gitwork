@@ -18,7 +18,10 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { setCandidateCurrentClients } from "@/lib/api";
 import { useCodeClearCandidates } from "@/hooks/use-codeclear";
+import { refreshStaff } from "@/hooks/staff-refresh";
+import { usePermissions } from "@/hooks/use-permissions";
 import { useClientList } from "@/hooks/use-proposals";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/format";
 import { rosterIndexFor } from "@/lib/gitwork-roster";
 import {
@@ -66,6 +69,8 @@ function parseDragId(dragId: string): { candidateId: string; columnId: string } 
 export function CodeClearPipelineWorkspace() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const toast = useToast();
+  const { canManageCode } = usePermissions();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor),
@@ -154,6 +159,18 @@ export function CodeClearPipelineWorkspace() {
         name: client.name,
         logoUrl: client.logoUrl ?? null,
       }));
+    // A client that isn't Active (paused, or waiting for review) isn't in that list, but someone
+    // can still be on it. Without a column of its own, they showed nowhere on the board.
+    if (clientsQuery.isSuccess) {
+      const listed = new Set(withClients.map((client) => client.id));
+      for (const candidate of candidates) {
+        for (const client of candidate.currentClients) {
+          if (!client.id || listed.has(client.id)) continue;
+          listed.add(client.id);
+          withClients.push({ id: client.id, name: client.name, logoUrl: null });
+        }
+      }
+    }
     withClients.sort((a, b) => {
       const aHas = (grouped.get(a.id)?.length ?? 0) > 0;
       const bHas = (grouped.get(b.id)?.length ?? 0) > 0;
@@ -164,7 +181,7 @@ export function CodeClearPipelineWorkspace() {
       ...withClients,
       { id: UNASSIGNED_COLUMN_ID, name: "Unassigned", logoUrl: null as string | null },
     ];
-  }, [clients, grouped]);
+  }, [clients, candidates, clientsQuery.isSuccess, grouped]);
 
   const activeContext = activeDragId ? parseDragId(activeDragId) : null;
   const activeCandidate = activeContext
@@ -175,7 +192,7 @@ export function CodeClearPipelineWorkspace() {
     setActiveDragId(String(event.active.id));
   }
 
-  async function handleDragEnd(event: DragEndEvent) {
+  function handleDragEnd(event: DragEndEvent) {
     const dragId = String(event.active.id);
     setActiveDragId(null);
 
@@ -204,58 +221,46 @@ export function CodeClearPipelineWorkspace() {
       next = [...next, targetColumnId];
     }
 
-    // Optimistic
-    setOptimistic((prev) => ({ ...prev, [candidateId]: next }));
-
-    try {
-      await setCandidateCurrentClients(candidateId, next);
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", candidateId] });
-    } catch (error) {
-      setOptimistic((prev) => {
-        const fresh = { ...prev };
-        delete fresh[candidateId];
-        return fresh;
-      });
-      console.error("Failed to update placements", error);
-    }
+    void assign(candidateId, next);
   }
 
   function handleDragCancel() {
     setActiveDragId(null);
   }
 
-  // Remove a dev from a single client (kebab menu on the card). Mirrors the
-  // drag-to-Unassigned semantics: closes that one placement, keeps the rest.
-  async function handleRemoveFromClient(candidateId: string, clientId: string) {
-    const current = effectiveClientIds.get(candidateId) ?? [];
-    if (!current.includes(clientId)) return;
-    const next = current.filter((id) => id !== clientId);
-
+  /** Show the change at once, save it, and let go of it when the reloaded list has it (or it failed). */
+  async function assign(candidateId: string, next: string[]) {
     setOptimistic((prev) => ({ ...prev, [candidateId]: next }));
-
     try {
       await setCandidateCurrentClients(candidateId, next);
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidates"] });
-      queryClient.invalidateQueries({ queryKey: ["codeclear", "candidate", candidateId] });
+      await refreshStaff(queryClient);
     } catch (error) {
+      toast.error("Couldn't change their clients", error instanceof Error ? error.message : undefined);
+    } finally {
       setOptimistic((prev) => {
         const fresh = { ...prev };
-        delete fresh[candidateId];
+        // A second move made while this one was saving owns the entry now.
+        if (fresh[candidateId] === next) delete fresh[candidateId];
         return fresh;
       });
-      console.error("Failed to remove from client", error);
     }
+  }
+
+  // The card's menu: off this one client, still on the rest.
+  function handleRemoveFromClient(candidateId: string, clientId: string) {
+    const current = effectiveClientIds.get(candidateId) ?? [];
+    if (current.includes(clientId)) void assign(candidateId, current.filter((id) => id !== clientId));
   }
 
   if (candidates.length === 0 && !candidatesQuery.isLoading) {
     return (
       <div className="space-y-6">
         <CodeClearTabs />
-        <EmptyState
-          title="No devs in the pipeline yet"
-          body="Add a developer under Staff → Developers and they'll appear here."
-        />
+        {candidatesQuery.isError ? (
+          <EmptyState title="Couldn't load the pipeline" body="Refresh the page to try again." />
+        ) : (
+          <EmptyState title="No devs in the pipeline yet" body="Add a developer under Staff → Developers and they'll appear here." />
+        )}
       </div>
     );
   }
@@ -266,10 +271,16 @@ export function CodeClearPipelineWorkspace() {
 
       <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-3)]">
         <span className="font-medium text-[var(--text-2)]">Pipeline</span> shows every developer
-        with a Foundry login and the clients they&apos;re on. Drag a card to <em>move</em> them, or
-        use <UserPlusIcon aria-hidden className="inline h-3.5 w-3.5 align-[-2px]" /> on a client to
-        tick who&apos;s on it without moving anyone off their other clients. The same list opens from
-        the client&apos;s Developers card in Portal.
+        with a Foundry login and the clients they&apos;re on.
+        {canManageCode ? (
+          <>
+            {" "}
+            Drag a card to <em>move</em> them, or use{" "}
+            <UserPlusIcon aria-hidden className="inline h-3.5 w-3.5 align-[-2px]" /> on a client to
+            tick who&apos;s on it without moving anyone off their other clients. The same list opens
+            from the client&apos;s Developers card in Portal.
+          </>
+        ) : null}
       </div>
 
       <DndContext
@@ -290,8 +301,9 @@ export function CodeClearPipelineWorkspace() {
                 router.push(`/app/staff/hiring/candidates/${encodeURIComponent(candidateId)}`)
               }
               onSchedule={(candidateId) => setScheduleCandidateId(candidateId)}
+              canManage={canManageCode}
               onRemoveFromClient={handleRemoveFromClient}
-              onAssign={column.id === UNASSIGNED_COLUMN_ID ? undefined : () => setAssignColumn({ id: column.id, name: column.name })}
+              onAssign={!canManageCode || column.id === UNASSIGNED_COLUMN_ID ? undefined : () => setAssignColumn({ id: column.id, name: column.name })}
             />
           ))}
         </div>
@@ -348,6 +360,7 @@ function PipelineColumn({
   activeDragId,
   onCardClick,
   onSchedule,
+  canManage,
   onRemoveFromClient,
   onAssign,
 }: {
@@ -356,6 +369,8 @@ function PipelineColumn({
   activeDragId: string | null;
   onCardClick: (candidateId: string) => void;
   onSchedule: (candidateId: string) => void;
+  /** Moving and removing need `code.manage`; without it the board is for reading. */
+  canManage: boolean;
   onRemoveFromClient: (candidateId: string, clientId: string) => void;
   onAssign?: () => void;
 }) {
@@ -402,9 +417,9 @@ function PipelineColumn({
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {candidates.length === 0 ? (
-          isUnassigned ? (
+          !onAssign ? (
             <p className="rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-6 text-center text-xs text-[var(--text-4)]">
-              Everyone is on a client.
+              {isUnassigned ? "Everyone is on a client." : "Nobody on this client."}
             </p>
           ) : (
             <button
@@ -428,7 +443,7 @@ function PipelineColumn({
                 clientName={isUnassigned ? null : column.name}
                 onClick={() => onCardClick(candidate.id)}
                 onSchedule={() => onSchedule(candidate.id)}
-                onRemoveFromClient={onRemoveFromClient}
+                onRemoveFromClient={canManage ? onRemoveFromClient : undefined}
               />
             );
           })
@@ -455,9 +470,10 @@ function DraggablePipelineCard({
   clientName: string | null;
   onClick: () => void;
   onSchedule: () => void;
-  onRemoveFromClient: (candidateId: string, clientId: string) => void;
+  onRemoveFromClient?: (candidateId: string, clientId: string) => void;
 }) {
-  const { attributes, listeners, setNodeRef, transform } = useDraggable({ id: dragId });
+  const canMove = onRemoveFromClient !== undefined;
+  const { attributes, listeners, setNodeRef, transform } = useDraggable({ id: dragId, disabled: !canMove });
   const style = transform
     ? { transform: CSS.Translate.toString(transform) }
     : undefined;
@@ -469,10 +485,10 @@ function DraggablePipelineCard({
   }
 
   return (
-    <div ref={setNodeRef} style={style} {...attributes}>
+    <div ref={setNodeRef} style={style}>
       <PipelineCard
         candidate={candidate}
-        listeners={listeners}
+        handleProps={canMove ? { ...attributes, ...listeners } : undefined}
         clientId={clientId}
         clientName={clientName}
         onClick={onClick}
@@ -485,7 +501,7 @@ function DraggablePipelineCard({
 
 function PipelineCard({
   candidate,
-  listeners,
+  handleProps,
   clientId,
   clientName,
   onClick,
@@ -494,7 +510,8 @@ function PipelineCard({
   isOverlay,
 }: {
   candidate: CodeClearCandidateListItem;
-  listeners?: ReturnType<typeof useDraggable>["listeners"];
+  /** What makes the grip draggable; left out where the card can't be moved. */
+  handleProps?: React.HTMLAttributes<HTMLButtonElement>;
   clientId?: string | null;
   clientName?: string | null;
   onClick?: () => void;
@@ -513,17 +530,19 @@ function PipelineCard({
       )}
     >
       <div className="flex items-center gap-2">
-        <button
-          type="button"
-          {...(isOverlay ? {} : (listeners ?? {}))}
-          aria-label="Drag to move dev"
-          className="grid h-5 w-4 shrink-0 cursor-grab grid-cols-2 gap-[3px] text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
-          onClick={(event) => event.stopPropagation()}
-        >
-          {Array.from({ length: 6 }).map((_, index) => (
-            <span key={index} className="h-1 w-1 rounded-full bg-current" />
-          ))}
-        </button>
+        {handleProps || isOverlay ? (
+          <button
+            type="button"
+            {...handleProps}
+            aria-label={`Move ${candidate.name}`}
+            className="grid h-5 w-4 shrink-0 cursor-grab grid-cols-2 gap-[3px] text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
+            onClick={(event) => event.stopPropagation()}
+          >
+            {Array.from({ length: 6 }).map((_, index) => (
+              <span key={index} className="h-1 w-1 rounded-full bg-current" />
+            ))}
+          </button>
+        ) : null}
 
         <button
           type="button"

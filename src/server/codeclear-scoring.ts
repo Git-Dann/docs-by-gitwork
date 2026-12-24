@@ -11,9 +11,8 @@ import type { CodeClearTier, IdentityConfidence } from "@prisma/client";
  *   - Open-ended red flags from the latest GitHub analysis subtract a small
  *     penalty so signals from the scan flow into the headline number
  *
- * Used by: candidate serializers (src/server/codeclear.ts), the drawer UI
- * preview (CalibreBreakdown), and the analysis pipeline when it writes a
- * draft score.
+ * Used by: candidate serializers (src/server/codeclear.ts) and the analysis pipeline when it
+ * writes a draft score.
  */
 
 /** Sub-score weights as percentage points. MUST sum to 100. */
