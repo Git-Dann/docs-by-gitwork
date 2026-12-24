@@ -3,7 +3,8 @@
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { namedOptions, planLabels } from "@/lib/integrations/write-back";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import { RefusedError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
+import { hookId } from "@/server/integrations/adapters/hook-parts";
 import { makeWriter, placeAndTick, placeStatus, type Place } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.trello.com/1";
@@ -115,9 +116,28 @@ const trelloWriter = makeWriter<TrelloCard>({
   },
 });
 
+const trelloHooks: ProviderHooks = {
+  // Trello signs with the key's own secret, which nobody gives us: the address is what's checked.
+  async subscribe({ secrets, scopeKey }, url) {
+    const made = await apiJson("Trello", `${API}/webhooks`, { headers: headers(secrets), write: true, once: true, method: "POST", body: { callbackURL: url, idModel: scopeKey, description: "Foundry" } });
+    return { id: hookId("Trello", prop(made, "id")) };
+  },
+  async unsubscribe({ secrets }, id) {
+    await orGone(apiJson("Trello", `${API}/webhooks/${encodeURIComponent(id)}`, { headers: headers(secrets), method: "DELETE" }));
+  },
+  about(payload) {
+    const data = prop(prop(payload, "action"), "data");
+    const card = text(prop(prop(data, "card"), "id"), 100);
+    if (card) return [{ id: card, key: null }];
+    // A list or label renamed says something new about cards that don't count as changed themselves.
+    return prop(data, "list") || prop(data, "label") ? "afresh" : [];
+  },
+};
+
 export const trelloAdapter: ProviderAdapter = {
   provider: "TRELLO",
   writer: trelloWriter,
+  hooks: trelloHooks,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(await apiJson("Trello", `${API}/members/me?fields=fullName`, { headers: headers(secrets) }), "fullName"), 200);

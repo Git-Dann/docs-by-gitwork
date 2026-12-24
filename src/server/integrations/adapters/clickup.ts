@@ -2,7 +2,8 @@
 
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
+import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope } from "@/server/integrations/adapters/types";
 import { makeWriter, placeFor, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.clickup.com/api/v2";
@@ -89,9 +90,39 @@ const clickupWriter = makeWriter<unknown>({
   },
 });
 
+const clickupHooks: ProviderHooks = {
+  async subscribe({ secrets, scopeKey }, url) {
+    // It's asked of the workspace, which a list only names by way of its space.
+    const space = text(prop(prop(await get(secrets.apiKey, `/list/${encodeURIComponent(scopeKey)}`), "space"), "id"), 100);
+    let team: string | null = null;
+    for (const t of asArray(prop(await get(secrets.apiKey, "/team"), "teams"))) {
+      const id = text(prop(t, "id"), 100);
+      if (!id) continue;
+      if (asArray(prop(await get(secrets.apiKey, `/team/${encodeURIComponent(id)}/space?archived=false`), "spaces")).some((s) => text(prop(s, "id"), 100) === space)) team = id;
+      if (team) break;
+    }
+    if (!team) throw new RefusedError("ClickUp", "that list's workspace can't be found");
+    const events = ["taskCreated", "taskUpdated", "taskStatusUpdated", "taskPriorityUpdated", "taskDueDateUpdated", "taskMoved"];
+    const made = await send(secrets.apiKey, "POST", `/team/${encodeURIComponent(team)}/webhook`, { endpoint: url, events, list_id: Number(scopeKey) });
+    const hook = prop(made, "webhook");
+    const secret = text(prop(hook, "secret"), 500);
+    if (!secret) throw new RefusedError("ClickUp", "it gave no signing secret");
+    return { id: hookId("ClickUp", prop(hook, "id") ?? prop(made, "id")), secret };
+  },
+  async unsubscribe({ secrets }, id) {
+    await orGone(apiJson("ClickUp", `${API}/webhook/${encodeURIComponent(id)}`, { headers: headers(secrets.apiKey), method: "DELETE" }));
+  },
+  genuine: ({ headers: h, body, secret }) => signed(h.get("x-signature"), body, secret),
+  about(payload) {
+    const id = text(prop(payload, "task_id"), 100);
+    return id ? [{ id, key: null }] : [];
+  },
+};
+
 export const clickupAdapter: ProviderAdapter = {
   provider: "CLICKUP",
   writer: clickupWriter,
+  hooks: clickupHooks,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await get(secrets.apiKey, "/user"), "user"), "username"), 200);

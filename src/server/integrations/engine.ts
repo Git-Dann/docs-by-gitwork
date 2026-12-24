@@ -230,6 +230,8 @@ interface SyncContext extends BoardTarget {
   placedStatuses: ReadonlyMap<string, FoundryTaskStatus>;
   /** Why changes can't be sent at all, whatever the card (§452). */
   sendBlocked: string | null;
+  /** The tool asked us to slow down. */
+  toldToWait: boolean;
   /** We have asked, and the key can see what's connected. */
   scopeSeen: boolean;
   /** The item just synced is in one of those: come back for it. */
@@ -605,7 +607,10 @@ async function sendAll(ctx: SyncContext, retry: boolean, outOfTime: () => boolea
       ctx.stats.failed++;
       if (ctx.stats.failures.length < 5) ctx.stats.failures.push(`Sending a change to ${ctx.label}: ${e.message.slice(0, 200)}`);
       // Told to slow down: the rest can wait for the next run.
-      if (e.status === 429 || e.status === 503) break;
+      if (e.status === 429 || e.status === 503) {
+        ctx.toldToWait = true;
+        break;
+      }
     }
     await yieldToEventLoop();
   }
@@ -689,6 +694,7 @@ function syncContext(conn: Connection, source: WriteContext, stats: RunStats, no
     releasesFailed: false,
     placedStatuses: parseStatusMap(providerInfo(conn.provider).namedStatuses ? conn.config : null),
     sendBlocked: null,
+    toldToWait: false,
     scopeSeen: false,
     unplaced: false,
     now,
@@ -704,6 +710,15 @@ async function claim(connectionId: string, at: Date): Promise<boolean> {
   return count > 0;
 }
 
+/** For somebody waiting at a button: most runs are over in a second or two (§480). */
+async function claimSoon(connectionId: string): Promise<boolean> {
+  for (const ms of [300, 700, 1500]) {
+    if (await claim(connectionId, new Date())) return true;
+    await new Promise((r) => setTimeout(r, ms));
+  }
+  return claim(connectionId, new Date());
+}
+
 const release = (connectionId: string) => prisma.integrationConnection.update({ where: { id: connectionId }, data: { syncLockedUntil: null } }).catch(() => undefined);
 
 /**
@@ -715,7 +730,7 @@ export async function createFromCard(conn: Connection, taskId: string): Promise<
   const { label } = providerInfo(conn.provider);
   if (!writer || !conn.sendChanges || !conn.scopeKey) throw new ProviderError(`Changes aren't being sent to ${label}.`, false, 409);
   if (conn.status !== "CONNECTED") throw new ProviderError(`${label} needs connecting again first.`, false, 409);
-  if (!(await claim(conn.id, new Date()))) throw new ProviderError(`${label} is syncing at the moment. Try again in a minute.`, false, 409);
+  if (!(await claimSoon(conn.id))) throw new ProviderError(`${label} is syncing at the moment. Try again in a minute.`, false, 409);
   try {
     const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
     const ctx = syncContext(conn, source, emptyStats());
@@ -751,6 +766,89 @@ export function whyStuck(holds: unknown): string[] {
   return Object.entries(parseHolds(holds)).flatMap(([f, h]) => (h.why === undefined ? [] : [`${FIELD_NAMES[f] ?? f}: ${h.why}`]));
 }
 
+/** How long the little run below may take: it's called every minute. */
+const WAITING_BUDGET_MS = 45_000;
+/** With more than this waiting it's quicker to ask what changed than to read them one by one. */
+const WAITING_MAX = 100;
+
+/** Some tools allow so many calls a day (providers.ts, `every`): theirs are gathered up this long. */
+const GATHER_MS = 5 * 60_000;
+/** After being told to slow down. The scheduled run may need what's left of the allowance. */
+const WAIT_MS = 30 * 60_000;
+
+/** What a nudge says when it isn't about one item: look at what changed, or read it all again. */
+export const NUDGE_ALL = "*";
+export const NUDGE_AFRESH = "**";
+
+export type WaitingOutcome = { status: "busy" | "skipped" } | { status: "everything"; full: boolean } | { status: "done"; looked: number; sent: number };
+
+/**
+ * Only what's waiting (§480): the items the tool has said changed, and the cards changed here. It
+ * reads those and nothing else, and leaves the scheduled run's place and figures alone, so
+ * whatever this misses, that still finds. For the same reason a failure here isn't reported: if
+ * something is really wrong, the scheduled run meets it too, and that's the one that says so.
+ * "everything": the tool can't say which, or it's too many. The caller should run an ordinary sync.
+ */
+export async function runWaiting(connectionId: string, now: () => number = Date.now): Promise<WaitingOutcome> {
+  const startedAt = new Date(now());
+  if (!(await claim(connectionId, startedAt))) return { status: "busy" };
+  const outOfTime = () => now() - startedAt.getTime() > WAITING_BUDGET_MS;
+  try {
+    const conn = await prisma.integrationConnection.findUniqueOrThrow({ where: { id: connectionId } });
+    const { writer } = ADAPTERS[conn.provider];
+    if (!conn.scopeKey || !writer || (conn.waitUntil && conn.waitUntil > startedAt)) return { status: "skipped" };
+    const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
+    const ctx = syncContext(conn, source, emptyStats(), startedAt);
+    const named = providerInfo(conn.provider).namedStatuses === true;
+    const parents: { child: string; parent: string }[] = [];
+    const epics: EpicChange[] = [];
+    let looked = 0;
+    let everything: { full: boolean } | null = null;
+    await sendAll(ctx, false, outOfTime);
+    while (!outOfTime() && !ctx.toldToWait) {
+      const waiting = await prisma.integrationNudge.findMany({ where: { connectionId }, orderBy: { createdAt: "asc" }, take: WAITING_MAX });
+      if (!waiting.length) break;
+      const all = waiting.length === WAITING_MAX || waiting.some((w) => w.externalId === NUDGE_ALL || w.externalId === NUDGE_AFRESH);
+      if (all) {
+        everything = { full: (await prisma.integrationNudge.count({ where: { connectionId, externalId: NUDGE_AFRESH } })) > 0 };
+        await prisma.integrationNudge.deleteMany({ where: { connectionId } });
+        break;
+      }
+      // Taken off first: one that arrives while we're reading is about a later change.
+      await prisma.integrationNudge.deleteMany({ where: { id: { in: waiting.map((w) => w.id) } } });
+      const refs = new Map(waiting.map((w) => [w.externalId, { id: w.externalId, key: w.externalKey }]));
+      for (const ref of refs.values()) {
+        if (outOfTime()) break;
+        try {
+          const read = await writer.read(source, ref);
+          looked++;
+          if (!read) continue;
+          const item = named ? mapStatus(read, ctx.placedStatuses) : read;
+          const epic = await syncItem(ctx, item);
+          if (epic) epics.push(epic);
+          if (item.parentId) parents.push({ child: item.id, parent: item.parentId });
+        } catch (err) {
+          console.warn("[integrations] an item that changed couldn't be read just now", { connectionId, error: (err as Error).message });
+          if ([429, 503].includes((err as { status?: number }).status ?? 0)) {
+            ctx.toldToWait = true;
+            break;
+          }
+        }
+        await yieldToEventLoop();
+      }
+    }
+    // However it ended: these have been read, and no later run would tie them up.
+    await linkSubtasks(ctx, parents);
+    await linkEpics(ctx, epics);
+    const pause = ctx.toldToWait ? WAIT_MS : providerInfo(conn.provider).every ? GATHER_MS : 0;
+    if (pause) await prisma.integrationConnection.update({ where: { id: connectionId }, data: { waitUntil: new Date(now() + pause) } });
+    if (everything) return { status: "everything", ...everything };
+    return { status: "done", looked, sent: ctx.stats.sent };
+  } finally {
+    await release(connectionId);
+  }
+}
+
 /**
  * One run. `items` are ones the tool has just sent us (§448), taken instead of asking it for any.
  */
@@ -775,6 +873,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
       startedAt,
       note: (m) => void (stats.notes.length < 5 && stats.notes.push(m)),
     };
+    await prisma.integrationConnection.update({ where: { id: connectionId }, data: { lastPulledAt: startedAt } });
     // What the client plans by, before anything that points at it.
     const releases = emptyReleaseRun();
     if (adapter.releases) {

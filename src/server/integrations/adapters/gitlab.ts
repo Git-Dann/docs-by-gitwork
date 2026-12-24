@@ -92,6 +92,7 @@ const gitlabWriter = makeWriter<unknown>({
 export const gitlabAdapter: ProviderAdapter = {
   provider: "GITLAB",
   writer: gitlabWriter,
+  // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {
     return text(prop(await get(secrets.apiKey, "/user"), "name"), 200);
