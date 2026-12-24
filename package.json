@@ -34,6 +34,7 @@
     "db:seed": "prisma db seed",
     "prepare": "husky || true",
     "pulse:catalogue": "tsx scripts/pulse-catalogue.ts",
+    "handbook:shipped": "tsx scripts/handbook-shipped.ts",
     "build:editor": "npm run build --workspace @eigenpal/docx-core && npm run build --workspace @casualoffice/docs"
   },
   "dependencies": {

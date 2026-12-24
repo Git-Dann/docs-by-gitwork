@@ -1,15 +1,24 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { HandbookListItem, HandbookRecord, HandbookStatus } from "@/server/handbook";
 
 // ── Fetch helper ──────────────────────────────────────────────────────────────
+
+export class HandbookRequestError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
 
 async function apiFetch<T>(url: string, options?: RequestInit): Promise<T> {
   const res = await fetch(url, options);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    throw new Error((body as { error?: string }).error ?? `Request failed: ${res.status}`);
+    throw new HandbookRequestError(
+      (body as { error?: string }).error ?? `Request failed: ${res.status}`,
+      res.status,
+    );
   }
   return res.json() as Promise<T>;
 }
@@ -36,29 +45,31 @@ interface HandbookListResponse {
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 
-export function useHandbookList(params?: { q?: string; category?: string; includeArchived?: boolean }) {
+/** The library. Sections are picked out in the browser, so every count stays about the same list. */
+export function useHandbookList(params?: { q?: string; includeArchived?: boolean }) {
   const q = params?.q?.trim() ?? "";
-  const category = params?.category ?? "";
   const includeArchived = params?.includeArchived ?? false;
   return useQuery({
-    queryKey: ["handbook", "list", { q, category, includeArchived }],
+    queryKey: ["handbook", "list", { q, includeArchived }],
     queryFn: () => {
       const search = new URLSearchParams();
       if (q) search.set("q", q);
-      if (category) search.set("category", category);
       if (includeArchived) search.set("includeArchived", "true");
       const suffix = search.toString();
       return apiFetch<HandbookListResponse>(`/api/handbook${suffix ? `?${suffix}` : ""}`);
     },
     staleTime: 1000 * 20,
+    // Keep the last results up while the next search loads, rather than flashing skeletons.
+    placeholderData: keepPreviousData,
   });
 }
 
+/** One article, by id or slug (articles link to each other by slug). */
 export function useHandbookArticle(id: string | null) {
   return useQuery({
     queryKey: ["handbook", "article", id],
     queryFn: () =>
-      apiFetch<{ article: HandbookRecord }>(`/api/handbook/${id}`).then((r) => r.article),
+      apiFetch<{ article: HandbookRecord }>(`/api/handbook/${encodeURIComponent(id ?? "")}`).then((r) => r.article),
     enabled: Boolean(id),
     staleTime: 1000 * 10,
   });
@@ -88,10 +99,8 @@ export function useUpdateHandbookArticle(id: string) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       }).then((r) => r.article),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["handbook", "article", id] });
-      qc.invalidateQueries({ queryKey: ["handbook", "list"] });
-    },
+    // The open article may be cached under its id or its slug, so refresh the lot.
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["handbook"] }),
   });
 }
 
@@ -112,9 +121,6 @@ export function useToggleHandbookFeatured() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ featured }),
       }).then((r) => r.article),
-    onSuccess: (a) => {
-      qc.invalidateQueries({ queryKey: ["handbook", "list"] });
-      qc.invalidateQueries({ queryKey: ["handbook", "article", a.id] });
-    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["handbook"] }),
   });
 }

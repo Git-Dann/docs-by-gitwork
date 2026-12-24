@@ -30,6 +30,11 @@ describe("standupPreviewGroups", () => {
     expect(groups.flatMap((g) => g.tasks).some((t) => t.id === "shipped")).toBe(false);
   });
 
+  it("⚠️ previews what will be posted, subtasks included, not just the day's own lists", () => {
+    const day = { doing: [], done: [], posting: { doing: [task("a subtask", "DOING")], done: [] } };
+    expect(standupPreviewGroups("AM", day).flatMap((g) => g.tasks).map((t) => t.id)).toEqual(["a subtask"]);
+  });
+
   it("is empty when no update is being sent", () => {
     expect(standupPreviewGroups(null, data)).toEqual([]);
   });

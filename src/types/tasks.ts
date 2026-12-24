@@ -240,6 +240,9 @@ export type MyDayDTO = {
   /** Tasks the dev completed today — the Slack "Done" section. */
   done: TaskDTO[];
   /** Assignee's not-yet-started work (TODO + BACKLOG) — for picking today's focus. */
+  /** What a standup sent now would carry: the day's work with subtasks, which the lists above
+   *  leave out. The preview shows this. */
+  posting?: { doing: TaskDTO[]; done: TaskDTO[] };
   upcoming: TaskDTO[];
   /**
    * Planned (in a category), open tasks NOBODY is assigned to, on this developer's

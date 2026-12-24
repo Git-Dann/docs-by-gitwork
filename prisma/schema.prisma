@@ -542,9 +542,8 @@ model Workspace {
   /// Hide developer rates across the platform (On Your Desk cashflow, client cards). Off by default = rates hidden.
   showDevRates                Boolean                    @default(false)
   /// Which revision of the built-in Handbook seed this workspace has received. Bumped in code
-  /// (HANDBOOK_SEED_VERSION); when the workspace's stored value is lower, bootstrap re-upserts the
-  /// built-in articles by slug once, then advances this. Lets us ship improved built-in content on
-  /// deploy without clobbering members' own edits between version bumps. 0 = never seeded.
+  /// (HANDBOOK_SEED_VERSION); when the workspace's stored value is lower, bootstrap refreshes the
+  /// built-in articles nobody has edited, once, then advances this. 0 = never seeded.
   handbookSeedVersion         Int                        @default(0)
   golfClubSeedVersion         Int                        @default(0)
   createdAt                   DateTime                   @default(now())
@@ -4468,10 +4467,10 @@ model StarterVersion {
 }
 
 // ─── Handbook (internal developer knowledgebase) ────────────────────────────
-// A global, workspace-level, searchable library of developer standards, playbooks and
-// process — the canonical "how Gitwork builds". Super-Admin-only for now (role-gated like
-// Starters, not a grantable feature perm). Articles are free-form markdown, grouped by a
-// lightweight string `category` (the rail derives its list from the articles that exist).
+// A business's searchable library of standards, playbooks and process. Everyone inside reads
+// what's published; Admins and Super Admins write (role-gated, not a grantable feature perm).
+// Articles are free-form markdown, grouped by a lightweight string `category` (the rail derives
+// its list from the articles that exist).
 
 enum HandbookStatus {
   DRAFT
@@ -4483,7 +4482,7 @@ model HandbookArticle {
   id          String         @id @default(cuid())
   workspaceId String
   workspace   Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  authorId    String? // last editor / author; SetNull so deleting a user keeps the article
+  authorId    String? // whoever last changed the text; SetNull so deleting a user keeps the article
   author      User?          @relation("HandbookAuthor", fields: [authorId], references: [id], onDelete: SetNull)
   title       String
   slug        String         @unique

@@ -187,7 +187,8 @@ describe("workspace module switch — enforcement order", () => {
     for (const roleCheck of [
       // Starters' editor-only pages (§289): New and Recipes.
       '/^\\/app\\/starters\\/(new|recipes)(\\/|$)/.test(pathname)',
-      'pathname.startsWith("/app/handbook") && !isAtLeast',
+      // The Handbook's one Admin-only page: New article.
+      '/^\\/app\\/handbook\\/new(\\/|$)/.test(pathname)',
       'if (!isAtLeast(req.auth.user.role, "ADMIN")) {',
     ]) {
       const at = middleware.indexOf(roleCheck);

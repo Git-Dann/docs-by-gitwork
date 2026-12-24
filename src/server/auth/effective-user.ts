@@ -662,10 +662,16 @@ export function canEditStarters(user: EffectiveUser): boolean {
   return isSuperAdmin(user.role) || (!isExternalRole(user.role) && user.permissions.includes("starters.manage"));
 }
 /**
- * Create / edit / delete Handbook articles. **Admin + Super Admin only** — developers and staff
- * READ the Handbook (it's their bible) but never write to it. Role-gated (not a grantable feature
- * perm) so it can't be handed to a developer by accident; ask explicitly to build dev-editing.
- * Viewing is open to any authed internal user (the GET routes don't assert this).
+ * Read the Handbook's published articles: everyone inside the business, never a guest. Drafts and
+ * archived articles are for the people who can write (canManageHandbook), and the API filters them.
+ */
+export function canReadHandbook(user: EffectiveUser): boolean {
+  return !isExternalRole(user.role);
+}
+/**
+ * Create / edit / delete Handbook articles, and see drafts and archived ones. **Admin + Super
+ * Admin only.** Role-gated, not a grantable feature perm, so it can't be handed to a developer by
+ * accident; ask explicitly to build dev-editing.
  */
 export function canManageHandbook(user: EffectiveUser): boolean {
   return isAtLeast(user.role, "ADMIN");
