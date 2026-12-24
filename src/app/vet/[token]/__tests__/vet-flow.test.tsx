@@ -75,7 +75,7 @@ describe("the candidate's assessment", () => {
     await open({});
     await type("A long enough answer about a project I shipped last year, and what I would change.".repeat(3));
     await click("Submit");
-    expect(text()).toContain("Verify your identity");
+    expect(text()).toContain("Confirming who you are");
   });
 
   it("shows the server's own reason when an answer is refused, and stays put", async () => {

@@ -6166,7 +6166,7 @@ export function resolveDemoApi(
   if (pathname === "/api/devsignal/pipeline-configs") return { items: [demoDevSignalConfig] };
   if (pathname === "/api/devsignal/outcome-links") return { link: { id: "demo-link" } };
   // Detail GET + any per-assessment mutation (run / decision / interview / promote).
-  if (/^\/api\/devsignal\/assessments\/[^/]+(\/(run|decision|interview|promote-to-code))?$/.test(pathname)) {
+  if (/^\/api\/devsignal\/assessments\/[^/]+(\/(run|decision|identity|interview|promote-to-code))?$/.test(pathname)) {
     return { assessment: demoDevSignalDetail };
   }
   // Candidate detail — only the DevSignal detail's outcome-links picker uses this.

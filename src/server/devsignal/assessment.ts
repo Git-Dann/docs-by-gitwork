@@ -28,6 +28,7 @@ import {
 } from "./stages/types";
 import { DEV_SIGNAL_AUDIT_EVENTS, recordAuditEvent } from "./audit";
 import { getCalibrationReport } from "./calibration-report";
+import { PROMOTED_TO_STAFF } from "./promoted-staff";
 import { hasConsent } from "./consent";
 import { isDuplicateHandle } from "@/server/codeclear-placements";
 
@@ -367,6 +368,8 @@ async function persistStageResult(
   input: DevSignalStageResultInput,
   weight: number,
   actorId?: string | null,
+  /** Set when a person decided this result rather than a stage. */
+  decided?: { reason: string },
 ): Promise<void> {
   const now = new Date();
   const data = {
@@ -382,6 +385,10 @@ async function persistStageResult(
     flags: input.flags as unknown as Prisma.InputJsonValue,
     durationMs: input.durationMs ?? null,
     finishedAt: now,
+    humanOverride: Boolean(decided),
+    overrideBy: decided ? actorId ?? null : null,
+    overrideAt: decided ? now : null,
+    overrideReason: decided?.reason ?? null,
   };
   // Idempotent: one row per (assessment, stage) — re-running overwrites.
   await prisma.devSignalStageResult.upsert({
@@ -521,6 +528,7 @@ export async function applyStageResult(
   workspaceId: string,
   assessmentId: string,
   input: DevSignalStageResultInput,
+  by: { actorId?: string | null; decided?: { reason: string } } = {},
 ): Promise<DevSignalAssessmentDTO | null> {
   const assessment = await prisma.devSignalAssessment.findFirst({
     where: { id: assessmentId, workspaceId },
@@ -529,8 +537,8 @@ export async function applyStageResult(
   if (!assessment) return null;
   const snapshot = assessment.configSnapshot as unknown as DevSignalConfigSnapshot;
   const weight = snapshot.stages[input.stageId]?.weight ?? 0;
-  await persistStageResult(workspaceId, assessmentId, assessment.candidateId, input, weight, null);
-  return recomputeAndPersistScore(workspaceId, assessmentId);
+  await persistStageResult(workspaceId, assessmentId, assessment.candidateId, input, weight, by.actorId, by.decided);
+  return recomputeAndPersistScore(workspaceId, assessmentId, by.actorId);
 }
 
 // ─── leadership interview (human scorecard, stage 7) ─────────────────────────
@@ -579,6 +587,43 @@ export async function recordInterview(
   });
 }
 
+// ─── identity (a person confirms it, stage 6) ────────────────────────────────
+
+/**
+ * A reviewer says whether they've confirmed who this is, and how. There is no paid identity check
+ * wired in, so until this is recorded the stage stays with a person, and every score with it. It
+ * keeps the answer and the reviewer's own words, never a document or its number.
+ */
+export async function recordIdentity(
+  workspaceId: string,
+  id: string,
+  args: { confirmed: boolean; how: string; actorId?: string | null },
+): Promise<DevSignalAssessmentDTO | null> {
+  const assessment = await prisma.devSignalAssessment.findFirst({ where: { id, workspaceId }, select: { consent: true } });
+  if (!assessment) return null;
+  if (!hasConsent(assessment.consent)) {
+    throw new DevSignalError("They haven't agreed to the processing notice yet. Send them their link first.", 409);
+  }
+  return applyStageResult(
+    workspaceId,
+    id,
+    {
+      stageId: "identity_verification",
+      stageName: DEV_SIGNAL_STAGE_NAMES.identity_verification,
+      stageVersion: "reviewer-v1",
+      status: args.confirmed ? "PASS" : "FAIL",
+      weight: 0,
+      subScores: [],
+      rawSignals: { provider: "reviewer", status: args.confirmed ? "verified" : "unverified" },
+      evidence: [],
+      flags: args.confirmed
+        ? []
+        : [{ severity: "block", code: "identity_not_confirmed", message: "A reviewer couldn't confirm who this is." }],
+    },
+    { actorId: args.actorId, decided: { reason: args.how } },
+  );
+}
+
 // ─── decisions + promotion (the human gate) ──────────────────────────────────
 
 export async function recordDecision(
@@ -615,19 +660,19 @@ export async function recordDecision(
 
 /**
  * THE human gate. Promoting is the only path that sets APPROVED_FOR_CODE and
- * flips the candidate into the Code roster (published = true). Nothing else may
- * do this — no stage, no auto-run.
+ * moves the candidate onto Staff as a developer (PROMOTED_TO_STAFF). Nothing
+ * else may do this: no stage, no auto-run.
  */
 export async function promoteToCode(
   workspaceId: string,
   id: string,
   args: { actorId?: string | null; reason?: string },
-): Promise<{ ok: true; assessment: DevSignalAssessmentDTO } | { ok: false; error: string }> {
+): Promise<{ ok: true; assessment: DevSignalAssessmentDTO } | { ok: false; error: string } | null> {
   const assessment = await prisma.devSignalAssessment.findFirst({
     where: { id, workspaceId },
     select: { id: true, candidateId: true, status: true, decision: true, promotedToCode: true },
   });
-  if (!assessment) return { ok: false, error: "Assessment not found." };
+  if (!assessment) return null;
 
   await recordAuditEvent({
     workspaceId,
@@ -637,7 +682,7 @@ export async function promoteToCode(
     actorId: args.actorId,
   });
 
-  if (assessment.promotedToCode) return { ok: false, error: "Already promoted to Code." };
+  if (assessment.promotedToCode) return { ok: false, error: "They're already on Staff." };
   if (assessment.decision === "REJECTED") return { ok: false, error: "A rejected assessment cannot be promoted." };
   if (assessment.status === "DRAFT" || assessment.status === "RUNNING") {
     return { ok: false, error: "Run the assessment before promoting." };
@@ -652,15 +697,14 @@ export async function promoteToCode(
         promotedToCodeBy: args.actorId ?? null,
         promotedToCodeAt: now,
         decision: "APPROVED_FOR_CODE",
-        decisionReason: args.reason ?? "Promoted into Code",
+        decisionReason: args.reason ?? "Promoted to Staff",
         decisionBy: args.actorId ?? null,
         decisionAt: now,
       },
     }),
-    // Flip the candidate into the Code roster.
     prisma.candidate.update({
       where: { id: assessment.candidateId },
-      data: { published: true, status: "CODECLEAR_COMPLETE" },
+      data: PROMOTED_TO_STAFF,
     }),
   ]);
 

@@ -18,7 +18,7 @@ export async function POST(
 ) {
   try {
     const user = await getEffectiveUserOrNull(request);
-    assertCan(user, canManageDevSignal, "promote a candidate into Code");
+    assertCan(user, canManageDevSignal, "promote a candidate to Staff");
     const workspace = { id: await workspaceIdForRequest(request) };
     const { assessmentId } = await params;
     const body = devSignalPromoteSchema.parse(await request.json().catch(() => ({})));
@@ -26,6 +26,7 @@ export async function POST(
       actorId: user?.id ?? null,
       reason: body.reason,
     });
+    if (!result) return apiError("Assessment not found", 404);
     if (!result.ok) return apiError(result.error, 409);
     return apiOk({ assessment: result.assessment });
   } catch (error) {

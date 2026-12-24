@@ -17,6 +17,7 @@ export const DEV_SIGNAL_AUDIT_EVENTS = {
   PROMOTION_ATTEMPTED: "promotion_attempted",
   PROMOTION_COMPLETED: "promotion_completed",
   OUTCOME_LINKED: "outcome_linked",
+  DATA_ERASED: "data_erased",
 } as const;
 
 export type DevSignalAuditEventType =

@@ -12,6 +12,7 @@
  */
 import { createHash } from "node:crypto";
 import type { PrismaClient, Prisma } from "@prisma/client";
+import { buildDefaultConfigSnapshot, PIPELINE_VERSION } from "@/server/devsignal/config";
 
 export type Side = "a" | "b";
 export const OTHER: Record<Side, Side> = { a: "b", b: "a" };
@@ -76,6 +77,8 @@ export type SideIds = {
   /** A Foundry OS phone upload (docs/foundry-os.md): its id is also the job id. */
   osUpload: string;
   candidate: string;
+  vetting: string;
+  vettingRequest: string;
   /** The staff record's public profile handle (/u/<slug>, CLAUDE.md §139). */
   profileSlug: string;
   staffDocument: string;
@@ -175,6 +178,8 @@ export function idsFor(side: Side): SideIds {
     clientFact: id(side, "client-fact"),
     osUpload: id(side, "os-upload"),
     candidate: id(side, "candidate"),
+    vetting: id(side, "vetting"),
+    vettingRequest: id(side, "vetting-request"),
     profileSlug: `iso-${side}-profile`,
     staffDocument: id(side, "staff-document"),
     placement: id(side, "placement"),
@@ -404,6 +409,15 @@ export async function seedSide(db: PrismaClient, side: Side) {
   });
 
   await db.candidate.create({ data: { id: i.candidate, workspaceId: i.workspace, name: m(side, "candidate"), primaryStack: "TypeScript", email: `cand@iso-${side}.test`, profilePublic: true, profileSlug: i.profileSlug } });
+  // A DevSignal assessment, and a request to have the data deleted (§486).
+  await db.devSignalAssessment.create({
+    data: {
+      id: i.vetting, workspaceId: i.workspace, candidateId: i.candidate, pipelineVersion: PIPELINE_VERSION, configVersion: "v1",
+      configSnapshot: json(buildDefaultConfigSnapshot()), status: "PENDING_HUMAN", decisionReason: m(side, "vetting"),
+      consent: json({ noticeVersion: "v1", processing: true, humanReview: true, agreedAt: now.toISOString() }),
+      dataRequests: { create: [{ id: i.vettingRequest, workspaceId: i.workspace, candidateId: i.candidate, type: "ERASURE", message: m(side, "vetting-request") }] },
+    },
+  });
   await db.staffDocument.create({
     data: { id: i.staffDocument, workspaceId: i.workspace, recordId: i.candidate, type: "NDA", title: m(side, "staff-document"), link: "https://drive.google.com/file/d/iso" },
   });
@@ -579,6 +593,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.osUpload.findMany({ where: ws, orderBy: { id: "asc" }, include: { segments: { orderBy: { id: "asc" } } } }),
     db.candidate.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.staffDocument.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.devSignalAssessment.findMany({ where: ws, orderBy: { id: "asc" }, include: { stageResults: { orderBy: { id: "asc" } }, dataRequests: { orderBy: { id: "asc" } }, outcomeLinks: { orderBy: { id: "asc" } } } }),
     db.placement.findMany({ where: { candidateId: i.candidate }, orderBy: { id: "asc" } }),
     db.rateCardPerson.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.leaveRequest.findMany({ where: ws, orderBy: { id: "asc" } }),

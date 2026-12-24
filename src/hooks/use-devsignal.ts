@@ -24,6 +24,8 @@ import {
   runDevSignalAssessment,
   updateDevSignalChallenge,
   updateDevSignalDataRequest,
+  eraseDevSignalData,
+  recordDevSignalIdentity,
   type DevSignalChallengeInput,
 } from "@/lib/api";
 
@@ -152,6 +154,25 @@ export function useRecordDevSignalInterview(id: string | null) {
     (input: Parameters<typeof recordDevSignalInterview>[1]) => recordDevSignalInterview(id as string, input),
     id,
   );
+}
+
+export function useRecordDevSignalIdentity(id: string | null) {
+  return useAssessmentMutation(
+    (input: Parameters<typeof recordDevSignalIdentity>[1]) => recordDevSignalIdentity(id as string, input),
+    id,
+  );
+}
+
+/** The assessment goes with it, so the caller leaves the page; only the lists are read again. */
+export function useEraseDevSignalData() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: eraseDevSignalData,
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: [KEY, "assessments"] });
+      qc.invalidateQueries({ queryKey: [KEY, "analytics"] });
+    },
+  });
 }
 
 export function usePromoteDevSignalToCode(id: string | null) {

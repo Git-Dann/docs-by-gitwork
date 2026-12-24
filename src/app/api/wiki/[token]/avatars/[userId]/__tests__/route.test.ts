@@ -72,7 +72,7 @@ describe("GET /api/wiki/[token]/avatars/[userId]", () => {
     await call("user9");
     expect(h.placedWhere).toEqual({
       clientId: "c1",
-      endDate: null,
+      OR: [{ endDate: null }, { endDate: { gt: expect.any(Date) } }, { endDate: expect.any(Date) }],
       candidate: { OR: [{ avatarUrl: "/api/avatars/user9" }, { member: { userId: "user9" } }] },
     });
   });

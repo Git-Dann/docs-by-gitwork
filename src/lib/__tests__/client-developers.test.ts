@@ -96,6 +96,16 @@ describe("developer cards", () => {
   });
 });
 
+describe("a developer whose placement has an end date", () => {
+  const day = (n: number) => new Date(Math.floor(Date.now() / 86_400_000 + n) * 86_400_000).toISOString();
+  it.each([[30, 1], [0, 1], [-1, 0]])("ending in %i days counts as %i", (n, count) => {
+    const list = [pl({ endDate: day(n) })];
+    expect(activeDevCount(list)).toBe(count);
+    const cards = developerCards(list, []);
+    expect([cards.active.length, cards.past.length]).toEqual([count, 1 - count]);
+  });
+});
+
 describe("activeDevCount — the Portal card's rule", () => {
   it("counts people with an open placement, once each, and leaves out Off Bench and ended ones", () => {
     const list = [

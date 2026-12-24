@@ -13,12 +13,13 @@
 import type { Prisma } from "@prisma/client";
 import { placementAvatarUrl } from "@/lib/client-developers";
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { normalizeToMonthly } from "@/server/rate-card";
 import { getHolidaysForCountry } from "@/server/backstage-holidays";
 import type { ClientMonthlyCost, ClientHealth, ClientHealthLevel, ClientPerson } from "@/types/client";
 
-/** Count of active devs on each client — distinct candidates with an open placement
- *  (endDate null). Excludes "Off Bench" (PRO_BONO) devs, who work off-billing and are
+/** Count of active devs on each client — distinct candidates with a current placement
+ *  (`currentPlacementWhere`). Excludes "Off Bench" (PRO_BONO) devs, who work off-billing and are
  *  surfaced separately in Code; the card should only count the commercial roster.
  *  Always shown on cards. */
 /**
@@ -34,7 +35,7 @@ import type { ClientMonthlyCost, ClientHealth, ClientHealthLevel, ClientPerson }
 export function activeDevPlacementWhere(workspaceId: string, clientIds: string[]) {
   return {
     clientId: { in: clientIds },
-    endDate: null,
+    ...currentPlacementWhere(),
     candidate: { workspaceId, devGroup: { not: "PRO_BONO" } },
   } satisfies Prisma.PlacementWhereInput;
 }
@@ -275,10 +276,10 @@ export async function computeClientFinancials(
   const clientIds = clients.map((c) => c.id);
 
   const [placements, blockStarts] = await Promise.all([
-    // Active devs on each client — open placements (endDate null), with the candidate's
+    // Active devs on each client — current placements, with the candidate's
     // rate-card link so cost resolves exactly as Code does. Scoped via the candidate.
     prisma.placement.findMany({
-      where: { clientId: { in: clientIds }, endDate: null, candidate: { workspaceId } },
+      where: { clientId: { in: clientIds }, ...currentPlacementWhere(), candidate: { workspaceId } },
       select: {
         clientId: true,
         candidateId: true,

@@ -2078,6 +2078,12 @@ export const devSignalInterviewSchema = z.object({
   notes: z.string().max(4000).optional(),
 });
 
+export const devSignalIdentitySchema = z.object({
+  confirmed: z.boolean(),
+  /** How they checked, in their own words. Kept with the result, so it's never optional. */
+  how: z.string().trim().min(3, "Say how you checked.").max(500),
+});
+
 export const vetVideoSubmitSchema = z
   .object({
     audioBase64: z.string().max(30_000_000).optional(),

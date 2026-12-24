@@ -9,7 +9,6 @@ import { evaluateChallenge } from "./challenge-eval";
 import { scoreVideoTranscript } from "./video-scoring";
 import { pickStarterFixtureFor, scoreStarterFluencyResponse } from "./starter-fluency";
 import { getTranscriptionProvider } from "./providers/transcription";
-import { MockIdentityProvider } from "./providers/identity/mock";
 import { applyStageResult } from "./assessment";
 import { hasConsent, type ConsentRecord } from "./consent";
 import { isDuplicateHandle } from "@/server/codeclear-placements";
@@ -459,10 +458,9 @@ export async function submitVideo(token: string, submission: VideoSubmission): P
 }
 
 /**
- * Identity verification (stage 6). Uses the IdentityVerificationProvider
- * abstraction. Today only the mock is wired (no Stripe keys) — it records a
- * PENDING_HUMAN result so nothing is faked; a real Stripe Identity provider
- * slots in behind the same interface. NO raw ID documents are ever stored.
+ * Identity (stage 6). No identity provider is wired in, so this only records that they're happy to
+ * be checked, and waits for a reviewer to confirm it (recordIdentity). A paid check would slot in
+ * here behind IdentityVerificationProvider. NO ID documents are ever stored.
  */
 export async function submitIdentity(token: string): Promise<{ ok: boolean }> {
   const a = await loadByToken(token);
@@ -471,23 +469,18 @@ export async function submitIdentity(token: string): Promise<{ ok: boolean }> {
 
   await assertStageOpen(a.id, "identity_verification");
 
-  const provider = new MockIdentityProvider();
-  const result = await provider.verify({ candidateId: a.candidateId, email: a.candidate.email });
-
   const stageId: DevSignalStageId = "identity_verification";
-  // Mock provider isn't real verification → keep it advisory + flag for a human.
   await applyStageResult(a.workspace.id, a.id, {
     stageId,
     stageName: DEV_SIGNAL_STAGE_NAMES[stageId],
-    stageVersion: `${result.provider}-v1`,
+    stageVersion: "reviewer-v1",
     status: "PENDING_HUMAN",
     weight: 0,
     subScores: [],
-    // Store ONLY provider ref + status — never document data.
-    rawSignals: { provider: result.provider, verificationId: result.verificationId, status: result.status },
+    rawSignals: { provider: "reviewer", status: "pending" },
     evidence: [],
     flags: [
-      { severity: "info", code: "identity_mock", message: "Identity provider is mock — verify manually until Stripe Identity is wired." },
+      { severity: "info", code: "identity_waiting", message: "Waiting for a reviewer to confirm who they are." },
     ],
   });
   return { ok: true };
@@ -532,8 +525,8 @@ export async function recordConsent(
 
 /**
  * Candidate-initiated data-rights request (explanation / appeal / erasure). We
- * LOG it and notify the workspace admins — we never auto-delete; erasure is a
- * human-actioned workflow so nothing irreversible happens automatically. An
+ * LOG it and notify the workspace admins. Nothing is deleted by asking: an Admin
+ * carries out an erasure from the assessment (eraseForRequest). An
  * expired link still works here: someone's rights over their data don't expire.
  */
 export async function createDataRequest(

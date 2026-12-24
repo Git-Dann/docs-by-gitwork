@@ -100,13 +100,13 @@ describe("a lead opens only for a Super Admin (§430)", () => {
 });
 
 describe("deleting a client unassigns its team (§430)", () => {
-  it("closes open placements and removes client assignments", async () => {
+  it("ends current placements, one with an end date still ahead included, and removes client assignments", async () => {
     state.findFirst = { id: "c1", slug: "acme", hidden: false };
     expect(await deleteClientRecord("ws1", "acme")).toBe(true);
     expect(state.calls).toContainEqual({
       model: "placement",
       method: "updateMany",
-      args: { where: { clientId: "c1", endDate: null }, data: { endDate: expect.any(Date) } },
+      args: { where: { clientId: "c1", OR: [{ endDate: null }, { endDate: { gt: expect.any(Date) } }, { endDate: expect.any(Date) }] }, data: { endDate: expect.any(Date) } },
     });
     expect(state.calls).toContainEqual({
       model: "clientAssignment",

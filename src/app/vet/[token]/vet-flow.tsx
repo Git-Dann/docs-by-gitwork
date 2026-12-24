@@ -547,7 +547,7 @@ function IdentityStep({ token, onDone, onSkip }: { token: string; onDone: () => 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
-  const verify = async () => {
+  const agree = async () => {
     setBusy(true);
     setErr(null);
     try {
@@ -555,20 +555,21 @@ function IdentityStep({ token, onDone, onSkip }: { token: string; onDone: () => 
       onDone();
     } catch (e) {
       if (alreadyIn(e)) return onDone();
-      setErr(e instanceof Error ? e.message : "Could not start verification");
+      setErr(e instanceof Error ? e.message : "Could not save that");
       setBusy(false);
     }
   };
 
   return (
-    <BrandCard eyebrow="Identity" title="Verify your identity.">
+    <BrandCard eyebrow="Identity" title="Confirming who you are.">
       <Lede>
-        A quick identity check confirms the person assessed is the person placed. We never store your
-        ID documents — only a pass/fail from the verification provider.
+        Someone on the team will confirm that the person assessed is the person placed, usually on a
+        short video call. There&apos;s nothing to upload, and we never store your ID documents: only
+        whether it was confirmed.
       </Lede>
       {err && <p className="mt-3 text-sm text-[#d14343]">{err}</p>}
       <div className="mt-6 flex items-center gap-4">
-        <BrandButton onClick={verify} disabled={busy}>{busy ? "Starting…" : "Verify identity →"}</BrandButton>
+        <BrandButton onClick={agree} disabled={busy}>{busy ? "Saving…" : "That's fine →"}</BrandButton>
         <BrandLinkButton onClick={onSkip}>Skip for now</BrandLinkButton>
       </div>
     </BrandCard>

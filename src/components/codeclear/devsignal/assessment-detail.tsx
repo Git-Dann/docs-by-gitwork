@@ -20,6 +20,7 @@ import {
   useDevSignalAssessment,
   usePromoteDevSignalToCode,
   useRecordDevSignalDecision,
+  useRecordDevSignalIdentity,
   useRecordDevSignalInterview,
   useRunDevSignalAssessment,
 } from "@/hooks/use-devsignal";
@@ -78,6 +79,7 @@ export function AssessmentDetail({ id }: { id: string }) {
         <div className="space-y-6 lg:col-span-2">
           <StageTimeline stages={a.stageResults ?? []} />
           <ScoreBreakdown a={a} />
+          <IdentityCheck id={id} canRecord={Boolean(a.consent)} saved={a.stageResults?.find((s) => s.stageId === "identity_verification")} />
           <InterviewScorecard id={id} saved={a.stageResults?.find((s) => s.stageId === "leadership_interview")} />
         </div>
         <div className="space-y-6">
@@ -328,6 +330,10 @@ function ScoreBreakdown({ a }: { a: DevSignalAssessmentDTO }) {
       </WidgetCard>
     );
   }
+  // What keeps it with a person: a stage that counts and has no answer yet.
+  const waiting = b.stages
+    .filter((s) => s.weight > 0 && (s.status === "PENDING" || s.status === "RUNNING" || s.status === "PENDING_HUMAN"))
+    .map((s) => s.stageId.replace(/_/g, " "));
   return (
     <WidgetCard number="02" name="Score breakdown">
       <p className="widget-data-label normal-case tracking-normal">
@@ -354,9 +360,59 @@ function ScoreBreakdown({ a }: { a: DevSignalAssessmentDTO }) {
             </div>
           ))}
       </div>
+      {waiting.length > 0 && <p className="mt-3 text-xs text-[var(--text-4)]">Still waiting for: {waiting.join(", ")}.</p>}
       <div className="mt-3 flex items-center justify-between border-t border-[var(--border-2)] pt-3">
         <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]">Final score</span>
         <span className="font-serif text-3xl leading-none text-[var(--text-1)]">{b.finalScore}</span>
+      </div>
+    </WidgetCard>
+  );
+}
+
+/** Nobody but a person can confirm this: no paid identity check is wired in. */
+function IdentityCheck({ id, saved, canRecord }: { id: string; saved?: DevSignalStageResultDTO; canRecord: boolean }) {
+  const toast = useToast();
+  const record = useRecordDevSignalIdentity(id);
+  const [how, setHow] = useState(saved?.overrideReason ?? "");
+  const answered = saved?.humanOverride ? saved.status : null;
+
+  const submit = async (confirmed: boolean) => {
+    try {
+      await record.mutateAsync({ confirmed, how: how.trim() });
+      toast.success(confirmed ? "Identity confirmed" : "Recorded as not confirmed");
+    } catch (e) {
+      toast.error("Could not record", e instanceof Error ? e.message : undefined);
+    }
+  };
+
+  return (
+    <WidgetCard number="03" name="Identity">
+      <p className="text-xs leading-relaxed text-[var(--text-4)]">
+        {answered && saved?.finishedAt
+          ? `${answered === "PASS" ? "Confirmed" : "Not confirmed"} on ${new Date(saved.finishedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long" })}. Recording it again replaces this.`
+          : canRecord
+            ? "Check they're who they say they are, for example on a video call. The score waits for this."
+            : "You can record this once they've agreed to the processing notice."}
+      </p>
+      <label className="mt-3 block">
+        <span className="text-xs font-medium text-[var(--text-2)]">How did you check?</span>
+        <input
+          value={how}
+          onChange={(e) => setHow(e.target.value)}
+          maxLength={500}
+          disabled={!canRecord}
+          placeholder="Video call, matched their photo ID"
+          className="app-input mt-1 w-full"
+        />
+      </label>
+      <p className="mt-1 text-xs text-[var(--text-4)]">Don&apos;t put document numbers here.</p>
+      <div className="mt-3 flex flex-wrap justify-end gap-2">
+        <Button variant="secondary" size="sm" onClick={() => void submit(false)} disabled={!canRecord || how.trim().length < 3 || record.isPending}>
+          Couldn&apos;t confirm
+        </Button>
+        <Button variant="primary" size="sm" onClick={() => void submit(true)} disabled={!canRecord || how.trim().length < 3 || record.isPending}>
+          {record.isPending ? "Saving…" : "Confirm identity"}
+        </Button>
       </div>
     </WidgetCard>
   );
@@ -393,7 +449,7 @@ function InterviewScorecard({ id, saved }: { id: string; saved?: DevSignalStageR
   );
 
   return (
-    <WidgetCard number="03" name="Leadership interview">
+    <WidgetCard number="04" name="Leadership interview">
       <div className="flex items-start justify-between gap-4">
         <p className="max-w-md text-xs text-[var(--text-4)]">
           {recorded && saved?.finishedAt
@@ -620,7 +676,7 @@ function DecisionPanel({ id, a }: { id: string; a: DevSignalAssessmentDTO }) {
             ) : (
               <div className="mt-2 space-y-2 rounded-[6px] border border-[var(--brand-200)] bg-[var(--surface-brand-soft)] p-3">
                 <p className="text-sm text-[var(--text-2)]">
-                  This adds <span className="font-medium">{a.candidateName}</span> to the Code roster. Only you can do this.
+                  This adds <span className="font-medium">{a.candidateName}</span> to Staff as a developer. They can&apos;t sign in until you invite them.
                 </p>
                 <input
                   value={reason}

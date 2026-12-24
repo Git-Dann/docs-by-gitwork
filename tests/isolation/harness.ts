@@ -134,6 +134,8 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       return before.includes("journeys") ? victim.journeyRun : null;
     case "placementId":
       return victim.placement;
+    case "assessmentId":
+      return victim.vetting;
     case "docId":
       return victim.staffDocument;
     case "commentId":
@@ -186,6 +188,7 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   milestones: (v) => v.milestone,
   "codeclear/candidates": (v) => v.candidate,
   staff: (v) => v.candidate,
+  "devsignal/data-requests": (v) => v.vettingRequest,
   "team/members": (v) => v.member,
   "team/invites": (v) => v.invite,
   messages: (v) => v.message,

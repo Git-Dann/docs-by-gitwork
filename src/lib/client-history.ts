@@ -8,6 +8,7 @@
  */
 
 import type { ClientDetailRecord, ClientLifecycleEvent } from "@/types/client";
+import { isCurrentPlacement } from "@/lib/staff";
 
 export type HistoryKind = "milestone" | "people" | "work";
 
@@ -87,7 +88,7 @@ export function buildClientHistory(r: HistorySource): HistoryEvent[] {
         href: `/app/staff/${p.candidateId}`,
       });
     }
-    if (valid(p.endDate)) {
+    if (valid(p.endDate) && !isCurrentPlacement(p.endDate)) {
       out.push({
         id: `placement:${p.id}:end`,
         kind: "people",

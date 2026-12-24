@@ -7,6 +7,7 @@
 // `SupportClientMembership` pattern but for the Portal `WorkspaceClient`.
 
 import { prisma } from "@/lib/prisma";
+import { currentPlacementWhere } from "@/lib/staff";
 import { type EffectiveUser, ForbiddenError, canSeeAllClients } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
 import type { ClientAssignmentDTO } from "@/types/tasks";
@@ -23,7 +24,8 @@ export async function placementClientIds(user: EffectiveUser): Promise<string[]>
   if (!user.email) return [];
   const placements = await prisma.placement.findMany({
     where: {
-      endDate: null,
+      // Until the last day is over: an end date set ahead must not cut their access early.
+      ...currentPlacementWhere(),
       clientId: { not: null },
       candidate: {
         workspaceId: user.workspaceId,

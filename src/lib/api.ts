@@ -5217,6 +5217,15 @@ export async function recordDevSignalInterview(
   return apiFetch<{ assessment: DevSignalAssessmentDTO }>(`/api/devsignal/assessments/${id}/interview`, jsonPost(input));
 }
 
+export async function recordDevSignalIdentity(id: string, input: { confirmed: boolean; how: string }) {
+  return apiFetch<{ assessment: DevSignalAssessmentDTO }>(`/api/devsignal/assessments/${id}/identity`, jsonPost(input));
+}
+
+/** Delete what's held on someone who asked for that. Can't be undone. */
+export async function eraseDevSignalData(requestId: string) {
+  return apiFetch<{ erased: { recordDeleted: boolean; assessments: number } }>(`/api/devsignal/data-requests/${requestId}/erase`, jsonPost({}));
+}
+
 export async function promoteDevSignalToCode(id: string, input: { reason?: string } = {}) {
   return apiFetch<{ assessment: DevSignalAssessmentDTO }>(
     `/api/devsignal/assessments/${id}/promote-to-code`,

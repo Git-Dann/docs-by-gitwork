@@ -10122,8 +10122,8 @@ whoever can open the client in Portal gets the player. That is everyone on staff
 
 ## §486 — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
 
-A pass over People, profiles, HR, Developers, Pipeline and DevSignal. No new features and no schema
-change; it takes out more lines than it adds.
+A pass over People, profiles, HR, Developers, Pipeline and DevSignal. No schema change. The four
+gaps it found are closed at the end.
 
 **DevSignal, what a candidate can reach**
 
@@ -10172,6 +10172,22 @@ change; it takes out more lines than it adds.
 **Removed**: `POST /api/codeclear/admin/sync-dev-groups` (nothing called it), the calibre breakdown,
 the old GitHub-run client helpers, DevSignal's own notice component, and `window.confirm`.
 
-**Left alone, on purpose**: `profile_connections` carries 5 points of weight with nothing to run it and
-identity checks have no real provider, so every assessment still ends in human review. An erasure
-request is recorded and emailed to Admins but deletes nothing by itself.
+**Then the four things the review first left alone**
+
+- **An assessment can finish.** Two stages could never be answered, so every one stayed in human
+  review. `profile_connections` now has a runner (GitHub, plus a LinkedIn or portfolio link; it calls
+  nobody and keeps yes or no). Identity is confirmed by a reviewer, who says how they checked
+  (`recordIdentity`, the stage's `humanOverride` columns). ⚠️ There is still no paid identity check:
+  the candidate's step used to run a mock one and call it verification, and now says a person will do
+  it. Promotion is still only ever a person's decision.
+- **An erasure request can be carried out** (`eraseForRequest`, Admins, from the assessment). Someone
+  held only for vetting goes completely. Someone on Staff, in Developers, or with a placement or HR
+  document keeps that record and loses everything DevSignal has. One audit line is kept, naming
+  nobody. ⚠️ Asking still deletes nothing by itself, and database backups keep a copy until they expire.
+- **Promoting puts them on Staff**, as a developer (`PROMOTED_TO_STAFF`). It only published them, so
+  People, HR, Backstage and search went on leaving them out. `moveEarlierPromotionsToStaff` moves the
+  ones already promoted at start-up. They still can't sign in until they're invited.
+- **An end date set ahead no longer cuts a developer off early.** Client access, the wiki team and its
+  photos, @mentions, dev counts, cost, Analytics, the CV and MCP all read an end date as "gone" the
+  moment it was typed. They use the one rule now. Pausing, archiving or deleting a client ends those
+  placements too, where it used to miss them.
