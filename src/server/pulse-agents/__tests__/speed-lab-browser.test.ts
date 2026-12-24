@@ -58,7 +58,8 @@ describe.skipIf(!executable)("the speed lab in Chromium", () => {
       "/slow": { type: "text/html; charset=utf-8", body: SLOW },
       "/fast": { type: "text/html; charset=utf-8", body: FAST },
       "/slow.css": { type: "text/css", body: `h1{color:#123}\n${rules(2500)}`, delay: 700 },
-      "/blocking.js": { type: "text/javascript", body: `window.x=1;\n${filler(2500)}`, delay: 900 },
+      // Long enough to be "poor" (over 4 s) with a second to spare: at 900 a fast machine read 3.97 s.
+      "/blocking.js": { type: "text/javascript", body: `window.x=1;\n${filler(2500)}`, delay: 2000 },
       "/busy.js": { type: "text/javascript", body: "addEventListener('load',function(){setTimeout(function busyWork(){var t=performance.now();while(performance.now()-t<500){}},50)});" },
       "/lib-a/jquery.js": { type: "text/javascript", body: jquery },
       "/lib-b/jquery.js": { type: "text/javascript", body: jquery },
