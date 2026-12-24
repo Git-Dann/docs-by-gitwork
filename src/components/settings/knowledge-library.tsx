@@ -581,7 +581,7 @@ export function KnowledgeLibrary() {
             Choose who it&rsquo;s read for, and tie it to a client if it&rsquo;s theirs. A link is fetched again every week, so it stays the source of truth.
           </Step>
           <Step n={2} icon={ScissorsIcon} title="It's read once">
-            Split into passages of about a page. Scans and pictures are read by Claude, on your Anthropic key.
+            Split into passages of about a page. Scans and pictures are read by AI, on your own Anthropic, OpenAI or Gemini key.
           </Step>
           <Step n={3} icon={ChatBubbleBottomCenterTextIcon} title="Dispatch quotes it">
             When someone asks about a policy, a price, a contract or a manual, it searches the passages and names the file.

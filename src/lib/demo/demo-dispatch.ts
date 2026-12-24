@@ -191,7 +191,7 @@ function demoLib(): DemoLibFile[] {
     f("lib6", "Supplier list", "suppliers.csv", "csv", 0.05, "ready", "admins", 3, 240),
     f("lib7", "Brand guidelines deck", "gitwork-brand.pptx", "slides", 6.1, "ready", "everyone", 4, 300),
     f("lib8", "Security questionnaire answers", "security-answers.docx", "word", 0.2, "ready", "admins", 9, 330),
-    f("lib9", "Signed NDA scan", "nda-acme-signed.pdf", "pdf", 3.4, "review", "admins", 0, 6, { statusDetail: "It's a scan or a picture, so it needs an Anthropic key in Settings → Integrations to be read." }),
+    f("lib9", "Signed NDA scan", "nda-acme-signed.pdf", "pdf", 3.4, "review", "admins", 0, 6, { statusDetail: "It's a scan or a picture, so it needs an AI key in Settings → Integrations to be read: Anthropic, OpenAI or Gemini." }),
     f("lib10", "Whiteboard photo", "IMG_2210.heic", "image", 4.2, "failed", "admins", 0, 2, { statusDetail: "HEIC photos can't be read yet. Export it as a JPG or PDF and upload that." }),
     f("lib11", "Onboarding checklist", "onboarding.md", "text", 0.01, "ready", "everyone", 15, 400),
   ];
