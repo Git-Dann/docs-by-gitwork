@@ -110,7 +110,7 @@ jobs:
       postgres:
         # The same Postgres major and pgvector image production runs (docker-compose.yml),
         # so the suite never passes on a database version production doesn't have.
-        image: pgvector/pgvector:pg17
+        image: pgvector/pgvector:0.8.7-pg17-bookworm
         env:
           POSTGRES_USER: foundry
           POSTGRES_PASSWORD: foundry
@@ -168,7 +168,7 @@ jobs:
     services:
       postgres:
         # pgvector, as production, so first-time setup runs the same statements.
-        image: pgvector/pgvector:pg17
+        image: pgvector/pgvector:0.8.7-pg17-bookworm
         env:
           POSTGRES_USER: foundry
           POSTGRES_PASSWORD: foundry
