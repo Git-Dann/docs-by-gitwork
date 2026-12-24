@@ -98,7 +98,7 @@ import { RENEWAL_OVERDUE_DAYS, renewalTone } from "@/lib/wiki-platforms";
 import { ClientDriveFiles } from "@/components/clients/client-drive-files";
 import { driveFolderIdFromUrl } from "@/lib/client-drive";
 import { portalSectionNumbers } from "@/lib/client-portal-layout";
-import { meetingStatusChip } from "@/lib/meeting-status";
+import { meetingStatusChip, recordedLabel } from "@/lib/meeting-status";
 import { ClientDevelopersCard } from "@/components/clients/client-developers-card";
 import { AssignDevelopersPanel } from "@/components/codeclear/assign-developers-dialog";
 import { ClientLifecycleCard } from "@/components/clients/client-lifecycle";
@@ -140,6 +140,8 @@ import {
   TranscriptView,
   type MeetingClient,
 } from "@/components/clients/meetings/meeting-bits";
+import { AudioPlayer, type PlayerHandle } from "@/components/recordings/audio-player";
+import { clock } from "@/lib/recordings";
 import { TASK_STATUS_LABELS } from "@/types/tasks";
 import type {
   ClientBankReveal,
@@ -1535,7 +1537,7 @@ export function ClientDetail({ slug }: { slug: string }) {
 }
 
 // ---------------------------------------------------------------------------
-// MeetingNotesSection — Scribe: client-scoped Google Meet notes, surfaced quietly here.
+// MeetingNotesSection — Scribe: this client's notes, from Google Meet and from phone recordings.
 function formatTimeRange(startISO?: string | null, endISO?: string | null): string {
   if (!startISO) return "";
   try {
@@ -1852,10 +1854,10 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
             className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
           >
             <PlusIcon className="h-3 w-3" />
-            Grab note
+            Meet notes
           </button>
           <span className="widget-header__status">
-            <VideoCameraIcon className="h-3 w-3" />
+            <DocumentTextIcon className="h-3 w-3" />
             Scribe
           </span>
         </div>
@@ -1866,7 +1868,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
         {meetings.length > 0 && (
           <div className="grid grid-cols-2 gap-1 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1" role="tablist" aria-label="Meeting notes view">
             {([
-              ["calls", "Calls", meetings.length + candidates.length],
+              ["calls", "Notes", meetings.length + candidates.length],
               ["actions", "To action", untriaged],
             ] as const).map(([id, label, count]) => (
               <button
@@ -1898,7 +1900,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           untriaged === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-[6px] border border-dashed border-[var(--border-2)] px-4 py-8 text-center">
               <CheckCircleIcon className="h-5 w-5 text-[var(--success-text)]" />
-              <p className="text-sm text-[var(--text-2)]">Every action from these calls is on the board or done.</p>
+              <p className="text-sm text-[var(--text-2)]">Every action from these notes is on the board or done.</p>
             </div>
           ) : (
             <div className="max-h-[460px] overflow-y-auto pr-0.5">
@@ -1939,7 +1941,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
         {Boolean(data) && (rows.length > 0 || activeSeries || query) && (
           <div className="relative">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-4)]" />
-            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Search calls…"
+            <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Search notes…"
               className="w-full rounded-[6px] border border-[var(--border-2)] bg-white py-1.5 pl-8 pr-3 text-sm text-[var(--text-1)] placeholder:text-[var(--text-4)] focus:border-[var(--accent)] focus:outline-none" />
           </div>
         )}
@@ -1956,7 +1958,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 !activeSeries ? "border-[var(--text-1)] bg-[var(--text-1)] text-[var(--surface-0)]" : "border-[var(--border-2)] text-[var(--text-3)] hover:border-[var(--accent)] hover:text-[var(--accent)]",
               )}
             >
-              All calls
+              Everything
             </button>
             {series.map((s) => {
               const on = activeSeries?.key === s.key;
@@ -1991,7 +1993,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
         {!isLoading && rows.length === 0 && (
           <div className="flex flex-1 items-center justify-center rounded-[6px] border border-dashed border-[rgba(0,0,0,0.12)] px-4 py-8 text-center">
             <p className="text-sm text-[var(--text-4)]">
-              {data?.calendarConnected ? (query ? `No calls matching "${query}".` : "No recent calls with this client.") : "Connect Google Calendar to capture Scribe notes from your Meet calls."}
+              {query ? `Nothing matches "${query}".` : `Nothing yet. Record any call, meeting or voice note with Foundry on your phone and file it here.${data?.calendarConnected ? " Google Meet notes arrive by themselves." : " Connect Google Calendar and Google Meet notes arrive by themselves."}`}
             </p>
           </div>
         )}
@@ -2038,7 +2040,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                       <p className="widget-timestamp mt-0.5 truncate">
                         {formatDate(m.startedAt ?? m.createdAt)}
                         {time ? ` · ${time}` : ""}
-                        {m.source === "FOUNDRY_OS" ? " · Voice note" : kind ? ` · ${MEETING_KIND_LABEL[kind]}` : ""}
+                        {m.source === "FOUNDRY_OS" ? ` · ${recordedLabel(m.osUpload?.mode)}` : kind ? ` · ${MEETING_KIND_LABEL[kind]}` : ""}
                       </p>
                     </div>
                   </div>
@@ -2220,7 +2222,7 @@ function GrabNoteModal({
               Grab a note
             </h3>
             <p className="mt-1 text-xs text-[var(--text-3)]">
-              Pick any recent Meet call to pull its notes into this client — handy when a call wasn&apos;t auto-matched.
+              Pick a recent Google Meet call to pull its notes in. For Zoom, Teams or any other call, record it with Foundry on your phone and file it here.
             </p>
           </div>
           <button
@@ -2457,7 +2459,16 @@ function MeetingNotesModal({
     queryFn: () => getClientMeeting(slug, meeting.id),
     staleTime: 5 * 60 * 1000,
   });
-  const source = parseTranscript(detailQ.data?.meeting.transcriptText);
+  // A phone recording keeps its words as timed turns; a call's come out of Google's notes doc (§481).
+  const voice = meeting.source === "FOUNDRY_OS";
+  const lines = (voice && detailQ.data?.meeting.transcriptData) || [];
+  const source = voice
+    ? { turns: lines.map((t) => ({ speaker: t.speaker, text: t.text, at: clock(t.startTime) })), notes: null }
+    : parseTranscript(detailQ.data?.meeting.transcriptText);
+  const sound = detailQ.data?.recording ?? null;
+  const player = useRef<PlayerHandle>(null);
+  const [heard, setHeard] = useState<number | null>(null);
+  const hearing = heard === null ? -1 : lines.findLastIndex((t) => t.startTime <= heard + 0.05);
   const [tab, setTab] = useState<"notes" | "transcript" | "source">("notes");
 
   async function handleAddDecision() {
@@ -2507,7 +2518,7 @@ function MeetingNotesModal({
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-1)] px-4 py-4 sm:gap-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="hidden sm:block">
-              <MeetingKindTile kind={kind} client={people.client} size={44} />
+              <MeetingKindTile kind={kind} client={people.client} voice={voice} size={44} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -2515,7 +2526,7 @@ function MeetingNotesModal({
                   className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-700)]"
                   style={{ fontFamily: "var(--font-mono)" }}
                 >
-                  {kind ? MEETING_KIND_LABEL[kind] : "Call"}
+                  {voice ? recordedLabel(meeting.osUpload?.mode) : kind ? MEETING_KIND_LABEL[kind] : "Call"}
                   {kind === "client" && people.client ? ` · ${people.client.name}` : ""}
                 </span>
                 {series ? <SeriesChip series={series} /> : null}
@@ -2568,6 +2579,15 @@ function MeetingNotesModal({
           </div>
         </div>
         <ShareToWikiBar slug={slug} meeting={meeting} onSharedChange={onSharedChange} />
+        {sound ? (
+          <div className="border-b border-[var(--border-1)] px-4 pb-3 sm:px-6">
+            {sound.audio ? <AudioPlayer ref={player} id={meeting.id} durationMs={detailQ.data?.meeting.durationMs ?? null} onTime={setHeard} /> : null}
+            <p className="mt-2 text-[11px] text-[var(--text-4)]">
+              {!sound.mine ? "Only the person who recorded this can play it." : sound.audio ? `Only you can play this.${sound.audioUntil ? ` Foundry keeps the audio until ${formatDate(sound.audioUntil)}.` : ""} ` : "The audio has been deleted. The notes stay. "}
+              {sound.mine ? <Link href={`/app/recordings?r=${meeting.id}`} className="font-medium text-[var(--accent)] hover:underline">Open in Recordings</Link> : null}
+            </p>
+          </div>
+        ) : null}
 
         {/* Tabs — the note we wrote, and the record it came from: speaker turns when the Gemini doc
             has a transcript, else the doc's own notes. Shown only once there is something there. */}
@@ -2576,7 +2596,7 @@ function MeetingNotesModal({
             {([
               ["notes", "Notes"],
               ...(source.turns.length > 0 ? [["transcript", `Transcript · ${source.turns.length}`]] : []),
-              ...(source.notes ? [["source", "Gemini notes"]] : []),
+              ...(source.notes ? [["source", "Original notes"]] : []),
             ] as Array<[typeof tab, string]>).map(([id, label]) => (
               <button
                 key={id}
@@ -2605,10 +2625,10 @@ function MeetingNotesModal({
         >
           {tab === "transcript" && source.turns.length > 0 ? (
             <NoteCard n={1} label={`Transcript · ${source.turns.length} lines`}>
-              <TranscriptView turns={source.turns} resolve={people.resolve} client={people.client} />
+              <TranscriptView turns={source.turns} resolve={people.resolve} client={people.client} playing={hearing} onPlay={sound?.audio ? (i) => player.current?.playFrom(lines[i].startTime) : undefined} />
             </NoteCard>
           ) : tab === "source" && source.notes ? (
-            <NoteCard n={1} label="Gemini notes" right={<span className="widget-header__status">As Google wrote them</span>}>
+            <NoteCard n={1} label="Original notes" right={<span className="widget-header__status">From Google Meet</span>}>
               <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-2)]">{source.notes}</p>
             </NoteCard>
           ) : (
@@ -2786,7 +2806,7 @@ function MeetingNotesModal({
                       ) : null}
                     </ul>
                   ) : (
-                    <p className="text-xs leading-5 text-[var(--text-4)]">Nothing from this call is on the board yet.</p>
+                    <p className="text-xs leading-5 text-[var(--text-4)]">Nothing from this {voice ? "recording" : "call"} is on the board yet.</p>
                   )}
                 </NoteCard>
 

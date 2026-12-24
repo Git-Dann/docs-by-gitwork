@@ -455,6 +455,8 @@ export function listClientMeetings(workspaceId: string, clientId: string, q?: st
       decisions: true,
       modelUsed: true,
       summaryError: true,
+      // What a phone recording was of: a voice note, or a call or meeting it listened to (§481).
+      osUpload: { select: { mode: true } },
       // Portal marks a call shared to the client's wiki (§197).
       sharedWithClientAt: true,
       createdAt: true,
@@ -474,6 +476,7 @@ export function getMeeting(workspaceId: string, id: string) {
     include: {
       actionItems: { orderBy: { createdAt: "asc" } },
       client: { select: { id: true, name: true, slug: true } },
+      osUpload: { select: { mode: true } },
     },
   });
 }

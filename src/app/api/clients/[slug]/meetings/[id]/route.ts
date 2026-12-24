@@ -8,6 +8,7 @@ import {
   removeMeetingDecision,
   setActionItemDone,
 } from "@/server/meetings";
+import { filedRecordingSound } from "@/server/recordings";
 import { meetingUpdateSchema } from "@/server/validators";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { assertClientAccess, assertClientAccessBySlug } from "@/server/client-assignments";
@@ -37,11 +38,12 @@ export async function GET(req: NextRequest, context: RouteContext) {
   try {
     const workspaceId = await workspaceIdForRequest(req);
     const { slug, id } = await context.params;
-    await assertClientAccessBySlug(await getEffectiveUserOrNull(req), slug);
+    const user = await getEffectiveUserOrNull(req);
+    await assertClientAccessBySlug(user, slug);
     if (!(await meetingOnClient(workspaceId, slug, id))) return apiError("Meeting not found", 404);
     const meeting = await getMeeting(workspaceId, id);
     if (!meeting) return apiError("Meeting not found", 404);
-    return apiOk({ meeting });
+    return apiOk({ meeting, recording: await filedRecordingSound(user, meeting) });
   } catch (error) {
     return fromError(error);
   }

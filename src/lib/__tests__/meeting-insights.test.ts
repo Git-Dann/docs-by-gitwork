@@ -180,6 +180,10 @@ describe("makePeopleResolver", () => {
   const portal = makePeopleResolver({ team, homeDomain: "gitwork.co.uk", clientName: "Northwind", unknownIsClient: true });
   const wiki = makePeopleResolver({ team, homeDomain: null, clientName: "Northwind", unknownIsClient: false });
 
+  it("doesn't call an unnamed voice one of the client's people", () => {
+    expect(portal.byName("Speaker 2")).toMatchObject({ name: "Speaker 2", side: "unknown", role: null });
+  });
+
   it("finds a teammate by address, full name or a first name only they have", () => {
     expect(portal.byEmail("ALEX@gitwork.co.uk")).toMatchObject({ name: "Alex Rivera", src: "/a.png", side: "us", href: "/app/staff/c1" });
     expect(portal.byName("alex rivera").side).toBe("us");
