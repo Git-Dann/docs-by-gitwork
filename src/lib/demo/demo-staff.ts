@@ -24,7 +24,8 @@ import {
   type SupplierRecord,
   canEditPublicPage,
 } from "@/lib/hr";
-import { EMPTY_EXTRAS } from "@/lib/public-profile";
+import { EMPTY_EXTRAS, profileCompleteness } from "@/lib/public-profile";
+import { cleanSkills } from "@/lib/profile-skills";
 import type { MyPublicProfile } from "@/server/public-profile";
 import {
   STAFF_DOCUMENT_LABEL,
@@ -516,18 +517,20 @@ const candidateNotes = new Map<string, CodeClearNoteRecord[]>([
   ["r3", [{ id: "n1", candidateId: "r3", body: "Strong on React Native performance work; pair him with Tom on the Acme release.", createdBy: "Tom Okafor", createdAt: "2026-09-14T10:00:00.000Z" }]],
 ]);
 
-const demoPages = new Map<string, MyPublicProfile>();
+type DemoPage = Omit<MyPublicProfile, "preview" | "page" | "completeness">;
+const demoPages = new Map<string, DemoPage>();
 
 /** A public page's settings in the demo, kept in memory. Only the person may switch theirs on. */
 function resolveDemoPublicProfile(recordId: string, self: boolean, method: string, body: Record<string, unknown>): unknown {
   const person = people.find((x) => x.recordId === recordId);
   if (!person) return { error: "Not found", __status: 404 };
   const slug = person.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  const current: MyPublicProfile = demoPages.get(recordId) ?? {
+  const current = demoPages.get(recordId) ?? {
     enabled: false,
     slug: "",
     suggestedSlug: slug,
-    headline: person.jobTitle ?? "",
+    pronouns: "",
+    headline: "",
     bio: "",
     summary: "",
     location: "",
@@ -535,19 +538,64 @@ function resolveDemoPublicProfile(recordId: string, self: boolean, method: strin
     portfolioUrl: "",
     achievements: [],
     links: [],
+    skills: cleanSkills([person.primaryStack]),
+    yearsExperience: null,
     card: null,
     bookingUrl: "",
     extras: EMPTY_EXTRAS,
-    preview: { name: person.name, company: "Northwind", avatarUrl: person.avatarUrl ?? null },
-    completeness: { percent: 20, missing: ["headline", "bio", "photo"] },
   };
-  if (method !== "PATCH") return current;
-  if (body.enabled === true && !self && !current.enabled) {
+  if (method === "PATCH" && body.enabled === true && !self && !current.enabled) {
     return { error: "Only they can publish their page. You can edit it, and they switch it on.", __status: 403 };
   }
-  const next = { ...current, ...(body as Partial<MyPublicProfile>), preview: current.preview, completeness: current.completeness } as MyPublicProfile;
-  demoPages.set(recordId, next);
-  return next;
+  const next = method === "PATCH" ? ({ ...current, ...body } as DemoPage) : current;
+  if (method === "PATCH") demoPages.set(recordId, next);
+  const company = "Northwind";
+  const avatarUrl = person.avatarUrl ?? null;
+  const links = [
+    ...(next.linkedinUrl ? [{ label: "LinkedIn", url: next.linkedinUrl }] : []),
+    ...(next.portfolioUrl ? [{ label: "Portfolio", url: next.portfolioUrl }] : []),
+    ...next.links,
+  ];
+  const full: MyPublicProfile = {
+    ...next,
+    preview: { name: person.name, company, avatarUrl },
+    page: {
+      slug: next.slug || slug,
+      name: person.name,
+      pronouns: next.pronouns || null,
+      headline: next.headline || person.jobTitle || null,
+      position: person.jobTitle || null,
+      location: next.location || null,
+      bio: next.bio || null,
+      summary: next.summary || null,
+      avatarUrl,
+      company,
+      yearsExperience: next.yearsExperience,
+      skills: next.skills,
+      achievements: next.achievements,
+      links,
+      card: next.card,
+      bookingUrl: next.bookingUrl || null,
+      extras: next.extras,
+    },
+    completeness: profileCompleteness({
+      avatar: Boolean(avatarUrl),
+      headline: Boolean(next.headline || person.jobTitle),
+      bio: Boolean(next.bio),
+      summary: Boolean(next.summary),
+      location: Boolean(next.location),
+      achievements: next.achievements.length > 0,
+      links: links.length > 0,
+      skills: next.skills.length > 0,
+    }),
+  };
+  return full;
+}
+
+/** A new photo saved in the demo shows on the profile, like the real thing. */
+export function setDemoOwnPhoto(avatarUrl: string): void {
+  const me = people.find((x) => x.recordId === DEMO_ME);
+  if (me) me.avatarUrl = avatarUrl === "__initials__" ? null : avatarUrl || null;
 }
 
 /** Who Backstage → Me opens as, in the demo. */

@@ -1258,4 +1258,5 @@ be resolved by reading. Do not renumber either one.
 - **§469** — Studio, Settings, Starters and Handbook, reviewed: access saves that wiped clients, and edits undone by a deploy
 - **§470** — Pulse never writes to a repo, and green and amber words can be read
 - **§471** — Social is for the whole team: AI writing for everyone, and three questions to start
+- **§472** — Profiles: a photo picker that doesn't freeze, skills for everyone, and one profile
 - **§481** — A client's notes card takes any call, and voice notes, not only Google Meet

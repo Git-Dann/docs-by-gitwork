@@ -19,11 +19,14 @@ import { avatarResponse } from "@/server/avatar-response";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
+  let userId: string;
   try {
-    await requireAuthedUser(req);
+    userId = (await requireAuthedUser(req)).id;
   } catch (error) {
     return fromError(error);
   }
   const { id } = await params;
-  return avatarResponse(id, req);
+  // `?whole=1` is the uncropped photo, for re-framing it: only ever your own.
+  const whole = id === userId && new URL(req.url).searchParams.get("whole") === "1";
+  return avatarResponse(id, req, { whole });
 }

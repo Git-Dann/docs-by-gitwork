@@ -77,6 +77,9 @@ function profileOut(p: MyPublicProfile) {
     bio: p.bio,
     summary: p.summary,
     location: p.location,
+    pronouns: p.pronouns,
+    skills: p.skills,
+    yearsExperience: p.yearsExperience,
     linkedinUrl: p.linkedinUrl,
     portfolioUrl: p.portfolioUrl,
     bookingUrl: p.bookingUrl,
@@ -528,7 +531,7 @@ export function buildHrTools({ textResult }: PeopleToolDeps): ToolDef[] {
     {
       name: "get_public_profile",
       description:
-        "Someone's public profile page (the page at /u/<handle>): whether it's published, its handle, headline, bio, summary, " +
+        "Someone's public profile page (the page at /u/<handle>): whether it's published, its handle, headline, bio, summary, skills, " +
         "location, links, achievements, highlights, featured work, testimonials and clients, and what's missing. " +
         "Yours, or anyone's you can edit on Staff. Read-only.",
       inputSchema: { type: "object", properties: { person: RECORD }, required: ["person"], additionalProperties: false },
@@ -542,7 +545,8 @@ export function buildHrTools({ textResult }: PeopleToolDeps): ToolDef[] {
     {
       name: "update_public_profile",
       description:
-        "Edit a public profile page. Send only what changes: slug (the handle), headline, bio, summary, location, linkedinUrl, " +
+        "Edit a public profile page. Send only what changes: slug (the handle), headline, pronouns, bio, summary, location, " +
+        "skills (the whole list, anyone's, not only developers'), yearsExperience, linkedinUrl, " +
         "portfolioUrl, bookingUrl, links [{label, url}], achievements [{title, year, detail, kind: role|education|award}], " +
         "extras {highlights, featured, testimonials, clients}. enabled: true publishes it, and only the person can publish their own; " +
         "anyone who edits it can switch it off.",
@@ -553,6 +557,9 @@ export function buildHrTools({ textResult }: PeopleToolDeps): ToolDef[] {
           enabled: { type: "boolean" },
           slug: { type: "string" },
           headline: { type: "string" },
+          pronouns: { type: "string" },
+          skills: { type: "array", items: { type: "string" } },
+          yearsExperience: { type: ["integer", "null"] },
           bio: { type: "string" },
           summary: { type: "string" },
           location: { type: "string" },

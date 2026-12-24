@@ -98,6 +98,16 @@ export function avatarServePath(userId: string): string {
   return `/api/avatars/${userId}`;
 }
 
+/** The person's own stored photo, sent back unchanged: "keep what I have", not a new address. */
+export function isOwnServedAvatar(value: string, userId: string): boolean {
+  return value.trim().split("?")[0] === avatarServePath(userId);
+}
+
+/** Google serves a 96px photo by default (`…=s96-c`), which is blurry on a profile page. */
+export function largerGooglePhoto(url: string): string {
+  return /^https:\/\/[^/]+\.googleusercontent\.com\//i.test(url) ? url.replace(/=s\d+(-c)?$/i, "=s512-c") : url;
+}
+
 /** True when a value is a base64/data URL (a blob), not a normal URL/path. */
 export function isDataUrl(value: string | null | undefined): boolean {
   return typeof value === "string" && value.startsWith("data:");

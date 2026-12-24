@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { DemoShell } from "@/components/demo/demo-shell";
+import { MeTab } from "@/components/backstage/me-tab";
 import { StaffProfileView } from "@/components/staff/staff-profile";
 
 export const metadata: Metadata = {
@@ -12,7 +13,8 @@ export default async function DemoStaffProfilePage({ params }: { params: Promise
   const { id } = await params;
   return (
     <DemoShell active="Staff" title="Staff" subtitle="A person's record: overview, employment and personal details.">
-      <StaffProfileView recordId={id} basePath="/demo/staff" />
+      {/* /demo/staff/me is Backstage → Me: your own profile, as you see it. */}
+      {id === "me" ? <MeTab basePath="/demo/staff" /> : <StaffProfileView recordId={id} basePath="/demo/staff" />}
     </DemoShell>
   );
 }

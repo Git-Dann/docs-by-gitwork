@@ -117,7 +117,7 @@ export function CodeClearCandidateProfile({ candidateId }: { candidateId: string
         name={candidate.name}
         title={
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <h1 className="truncate font-display text-[26px] font-normal leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] sm:text-[30px]" title={candidate.name}>
+            <h1 style={{ fontFamily: "var(--font-display)" }} className="truncate text-[26px] font-normal leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] sm:text-[30px]" title={candidate.name}>
               {candidate.name}
             </h1>
             <AvailabilityBadge availability={candidate.availability} />
