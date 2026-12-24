@@ -44,6 +44,16 @@ function imagePart(source: unknown): UserPart | null {
   return null;
 }
 
+/**
+ * A PDF (Anthropic's document block) as Chat Completions' file part. OpenAI takes PDFs this way;
+ * Dispatch's library reads scans with it (§486). Gemini's files go through its own API instead.
+ */
+function documentPart(source: unknown): UserPart | null {
+  const s = source as { type?: string; media_type?: string; data?: string } | undefined;
+  if (s?.type !== "base64" || s.media_type !== "application/pdf" || !s.data) return null;
+  return { type: "file", file: { filename: "document.pdf", file_data: `data:application/pdf;base64,${s.data}` } };
+}
+
 function resultText(block: { content?: unknown; is_error?: boolean }): { text: string; images: UserPart[] } {
   const images: UserPart[] = [];
   let text = "";
@@ -108,6 +118,9 @@ export function toChatMessages(system: { type?: string; text: string }[], messag
       } else if (b.type === "image") {
         const img = imagePart(b.source);
         if (img) parts.push(img);
+      } else if (b.type === "document") {
+        const doc = documentPart(b.source);
+        if (doc) parts.push(doc);
       }
     }
     if (resultImages.length) parts.unshift({ type: "text", text: "The pictures from the lookup above:" }, ...resultImages);
