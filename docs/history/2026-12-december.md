@@ -10137,6 +10137,11 @@ A pass over HQ for fixes, not features.
 **Did something without asking**
 - The Desk's Push AM and Push PM went to every client channel on one click. They open My Day's preview
   (`push-confirm-modal.tsx`, moved out of `my-day.tsx`). The per-task button asks as well.
+- **The preview reads what the post reads.** The post carries subtasks and My Day's lists don't, so a
+  client the preview never showed could get an update, and someone whose only work was subtasks was
+  told there was nothing to send. `MyDayDTO.posting` is the post's own read. A channel that refuses
+  is named with its client.
+- A business without Docs or Backstage isn't told those "couldn't load": it was refused, for good.
 
 **Didn't work**
 - An expenses reviewer never saw a claim on the Desk: it checked the leave permission for both. An

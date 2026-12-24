@@ -153,12 +153,15 @@ export async function getMyDay(user: EffectiveUser, dateStr?: string): Promise<M
   const tasks = await listTasks(user, { assigneeId: "me" });
   const { doing, done, upcoming } = partition(tasks, workDate);
 
-  const [row, fromPlan] = await Promise.all([
+  const [row, fromPlan, posted] = await Promise.all([
     prisma.dailyUpdate.findUnique({
       where: { userId_workDate: { userId: user.id, workDate } },
     }),
     loadFromPlan(user, tasks),
+    // The same read postStandupToSlack makes, so the preview is what goes out.
+    listTasks(user, { assigneeId: "me", includeSubtasks: true }),
   ]);
+  const posting = partition(posted, workDate);
 
   return {
     date: workDate.toISOString(),
@@ -168,6 +171,7 @@ export async function getMyDay(user: EffectiveUser, dateStr?: string): Promise<M
     doing,
     done,
     upcoming,
+    posting: { doing: posting.doing, done: posting.done },
     fromPlan: fromPlan.tasks,
     fromPlanTotal: fromPlan.total,
   };
@@ -601,7 +605,8 @@ async function postStandupToSlack(
         const reason = result.ok ? "no message ts returned" : result.error || "unknown error";
         const isExternal = target === externalChannel && target !== channel;
         console.error("[standup] Slack post failed", { clientId, target, external: isExternal, reason });
-        failures.push(`${isExternal ? "external" : "internal"} channel: ${reason}`);
+        const client = nameByClient.get(clientId) ?? "a client";
+        failures.push(`${client}'s ${isExternal ? "external" : "internal"} channel (${reason})`);
       }
     }
   }

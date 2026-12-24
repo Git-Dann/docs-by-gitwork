@@ -2,7 +2,7 @@
  * The standup preview, grouped exactly as the server posts it (src/server/tasks-standup.ts).
  * Pure so the composer and its tests agree with the post.
  */
-import type { TaskDTO } from "@/types/tasks";
+import type { MyDayDTO, TaskDTO } from "@/types/tasks";
 
 /** One heading in the standup preview. */
 export interface PreviewGroup {
@@ -18,9 +18,13 @@ export interface PreviewGroup {
  */
 export function standupPreviewGroups(
   phase: "AM" | "PM" | null,
-  data: { doing: TaskDTO[]; done: TaskDTO[] },
+  day: Pick<MyDayDTO, "doing" | "done" | "posting">,
 ): PreviewGroup[] {
   if (!phase) return [];
+  // ⚠️ The post carries subtasks and the day's own lists don't, so preview what will be posted:
+  // otherwise a client could get an update the preview never showed, and someone whose only work
+  // is subtasks was told there was nothing to send.
+  const data = day.posting ?? day;
   const inReview = data.doing.filter((t) => t.status === "IN_REVIEW" || t.status === "UI_DONE");
   const active = data.doing.filter((t) => t.status !== "IN_REVIEW" && t.status !== "UI_DONE");
   return phase === "AM"
