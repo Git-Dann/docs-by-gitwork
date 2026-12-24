@@ -62,6 +62,7 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
   const lines = r.transcriptData ?? [];
   const current = heard === null ? -1 : lines.findLastIndex((t) => t.startTime <= heard + 0.05);
   const decisions = r.decisions ?? [];
+  const bookmarks = r.bookmarks ?? [];
   const dates = r.analysis?.dates ?? [];
   const people = r.analysis?.people ?? [];
   const loose = [...(r.analysis?.followUps ?? []), ...(r.analysis?.openQuestions ?? [])].map((x) => x.text);
@@ -71,6 +72,7 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
     r.summary ? "summary" : null,
     r.actionItems.length ? "actions" : null,
     decisions.length ? "decisions" : null,
+    bookmarks.length ? "bookmarks" : null,
     dates.length || people.length || loose.length ? "details" : null,
     turns.length ? "transcript" : null,
   ].filter(Boolean);
@@ -179,6 +181,18 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
         </NoteCard>
       ) : null}
 
+      {bookmarks.length ? (
+        <NoteCard n={n("bookmarks")} label="Bookmarks">
+          <ul className="-mx-2">
+            {bookmarks.map((b) => (
+              <li key={b.at}>
+                <Moment at={clock(b.at / 1000)} words={b.words} onPlay={hasAudio ? () => player.current?.playFrom(b.at / 1000) : undefined} />
+              </li>
+            ))}
+          </ul>
+        </NoteCard>
+      ) : null}
+
       {cards.includes("details") ? (
         <NoteCard n={n("details")} label="People and dates" bodyClassName="space-y-4">
           {people.length ? <Group title="People" items={people.map((p) => (p.role ? `${p.name}, ${p.role}` : p.name))} /> : null}
@@ -227,6 +241,24 @@ function IconButton({ label, danger, onClick, children }: { label: string; dange
     >
       {children}
     </button>
+  );
+}
+
+/** A bookmark: when, and what was being said. It plays from there while the audio is kept. */
+function Moment({ at, words, onPlay }: { at: string; words: string | null; onPlay?: () => void }) {
+  const body = (
+    <>
+      <span className={`w-12 shrink-0 pt-0.5 font-mono text-[11px] tabular-nums ${onPlay ? "font-medium text-[var(--accent)]" : "text-[var(--text-2)]"}`}>{at}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 break-words">{words ?? "Bookmark"}</span>
+    </>
+  );
+  const row = "flex w-full gap-2 rounded-[6px] px-2 py-2 text-left text-sm leading-relaxed text-[var(--text-1)]";
+  return onPlay ? (
+    <button type="button" onClick={onPlay} aria-label={`Play from ${at}${words ? `: ${words}` : ""}`} className={`${row} transition-colors hover:bg-[var(--surface-1)]`}>
+      {body}
+    </button>
+  ) : (
+    <div className={row}>{body}</div>
   );
 }
 

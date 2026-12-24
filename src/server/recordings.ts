@@ -12,7 +12,7 @@ import { assertClientAccess } from "@/server/client-assignments";
 import type { OsActor } from "@/server/os/auth";
 import { deleteOsRecording, fileOsMeeting, filingClients, renameOsMeeting } from "@/server/os/filing";
 import { completeUpload, OsIngestError } from "@/server/os/ingest";
-import { getOsMeeting, listOsMeetings, setOsActionItemDone } from "@/server/os/meetings";
+import { getOsMeeting, listOsMeetings, setOsActionItemDone, setOsBookmarks } from "@/server/os/meetings";
 import { nameOsSpeakers } from "@/server/os/speakers";
 import { isExternalRole } from "@/types/auth";
 
@@ -79,13 +79,14 @@ export async function filedRecordingSound(user: EffectiveUser | null, meeting: P
   return { mine: meeting.ownerUserId === user?.id, allowed: true, audio, audioUntil: audio ? (upload?.audioDeleteAfter?.toISOString() ?? null) : null };
 }
 
-/** Rename, file, name the speakers, or any of them together. Answers with whichever changed. */
-export async function changeRecording(actor: OsActor, id: string, change: { title?: string; clientId?: string | null; speakers?: Record<string, string> }) {
+/** Rename, file, name the speakers, mark moments, or any of them together. Answers with whichever changed. */
+export async function changeRecording(actor: OsActor, id: string, change: { title?: string; clientId?: string | null; speakers?: Record<string, string>; bookmarks?: number[] }) {
   // Filing first: it is the one that can be refused, and then nothing has changed.
   const filed = change.clientId === undefined ? {} : await fileOsMeeting(actor, id, change.clientId);
   const renamed = change.title === undefined ? {} : await renameOsMeeting(actor, { meetingId: id }, change.title);
   const named = change.speakers === undefined ? {} : await nameOsSpeakers(actor, { meetingId: id }, change.speakers);
-  return { ...filed, ...renamed, ...named };
+  const marked = change.bookmarks === undefined ? {} : await setOsBookmarks(actor, id, change.bookmarks);
+  return { ...filed, ...renamed, ...named, ...marked };
 }
 
 export async function deleteRecording(user: EffectiveUser, id: string) {

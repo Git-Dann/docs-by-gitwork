@@ -33,6 +33,33 @@ export function clock(seconds: number): string {
   return h ? `${h}:${pad(m)}:${pad(s % 60)}` : `${m}:${pad(s % 60)}`;
 }
 
+type Said = { text: string; startTime: number; endTime?: number };
+const EXCERPT = 200;
+
+/**
+ * What was being said at a moment (§492), or null in a silence. One person's speech is kept as one
+ * long entry, so the place in it is judged by how far through the entry the moment falls, and the
+ * excerpt starts at that sentence.
+ */
+export function wordsAt(lines: Said[], seconds: number): string | null {
+  const line = lines.findLast((l) => l.startTime <= seconds + 0.05);
+  if (!line) return null;
+  const end = line.endTime ?? line.startTime;
+  if (seconds > end + 5) return null;
+  const text = line.text.trim();
+  if (text.length <= EXCERPT) return text || null;
+  const share = end > line.startTime ? Math.min(1, Math.max(0, (seconds - line.startTime) / (end - line.startTime))) : 0;
+  const near = Math.floor(text.length * share);
+  const before = text.slice(0, near);
+  let from = Math.max(...[". ", "? ", "! "].map((stop) => before.lastIndexOf(stop) + 2));
+  if (from < 2) from = 0;
+  // A sentence that runs on: start a little before the moment instead.
+  if (near - from > EXCERPT / 2) from = text.indexOf(" ", near - EXCERPT / 2) + 1;
+  const rest = text.slice(from);
+  const cut = rest.length > EXCERPT ? `${rest.slice(0, rest.lastIndexOf(" ", EXCERPT))}…` : rest;
+  return from ? `…${cut}` : cut;
+}
+
 export type RecordingFilter = "all" | "filed" | "unfiled";
 
 export function filterRecordings(rows: RecordingRow[], filter: RecordingFilter, query: string): RecordingRow[] {

@@ -40,5 +40,7 @@ export interface RecordingDetail extends RecordingRow {
   transcriptData: { speaker: string; voice?: string; text: string; startTime: number; endTime?: number }[] | null;
   /** The audio is kept for 30 days. */
   osUpload: { id: string; audioDeleteAfter: string | null; audioDeletedAt: string | null } | null;
+  /** Moments marked while recording (§492): milliseconds from the start, and what was being said. */
+  bookmarks: { at: number; words: string | null }[];
   actionItems: RecordingAction[];
 }

@@ -5071,6 +5071,8 @@ model OsUpload {
   mode              String?
   capturedAt        DateTime?
   durationMs        Int?
+  /// Moments marked while recording, in milliseconds from the start (§492).
+  bookmarks         Int[]           @default([])
   format            Json?
   /// The manifest the phone declared: [{ index, bytes, sha256, durationMs? }]. Every segment
   /// must match it before the upload can complete.

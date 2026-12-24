@@ -10321,3 +10321,15 @@ takes the apps' own sign-in. Sending one didn't: `/api/os/v1` only accepts a Fou
 - **`POST /api/recordings/{id}/ask`** (`src/server/recordings-ask.ts`) answers a question about one of
   your own recordings: one light-tier call over that transcript and its summary, with no tools, and
   nothing kept. It needs Dispatch, and stops at the AI budget.
+
+## §492 — Recordings: a silent one says so, and bookmarks reach Foundry
+
+- **Nothing heard.** The phone's empty transcript was refused (422), so the recording said "No
+  transcript yet" for ever. `submitPhoneTranscript` now marks it `NO_TRANSCRIPT` and answers 200. ⚠️ The
+  upload stays `QUEUED` on purpose: the phone's model may only have failed to follow the language, and
+  the transcription worker's transcript still replaces it.
+- **Bookmarks.** `OsUpload.bookmarks` (milliseconds from the start), set through
+  `PATCH /api/recordings/{id}` and shown on the Recordings page as a card: the time, what was being
+  said, and play from there. They're the recorder's, so a client's page doesn't show them.
+- A silent recording filed under a client stays on that client's page. Google Meet calls with no notes
+  are still hidden there.

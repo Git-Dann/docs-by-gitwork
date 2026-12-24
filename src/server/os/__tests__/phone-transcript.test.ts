@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown>;
 const db = vi.hoisted(() => ({ upload: {} as Row, meeting: {} as Row, claimedMeanwhile: false }));
-const matches = (row: Row, where: Row) => Object.entries(where).every(([k, v]) => row[k] === v);
+const matches = (row: Row, where: Row) => Object.entries(where).every(([k, v]) => (v && typeof v === "object" ? (v as { in: unknown[] }).in.includes(row[k]) : row[k] === v));
 
 vi.mock("@/lib/prisma", () => {
   const prisma = {
@@ -19,7 +19,14 @@ vi.mock("@/lib/prisma", () => {
         return { count: 1 };
       },
     },
-    meeting: { update: async ({ data }: { data: Row }) => Object.assign(db.meeting, data) },
+    meeting: {
+      update: async ({ data }: { data: Row }) => Object.assign(db.meeting, data),
+      updateMany: async ({ where, data }: { where: Row; data: Row }) => {
+        const count = matches(db.meeting, where) ? 1 : 0;
+        if (count) Object.assign(db.meeting, data);
+        return { count };
+      },
+    },
     $transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn(prisma),
   };
   return { prisma };
@@ -40,7 +47,7 @@ const status = (p: Promise<unknown>) => p.then(() => 200, (e: { status?: number 
 beforeEach(() => {
   vi.mocked(analyseOsMeeting).mockClear();
   db.upload = { id: "up1", userId: "u1", workspaceId: "w1", status: "QUEUED", meetingId: "m1" };
-  db.meeting = { id: "m1", status: "AWAITING_TRANSCRIPT", summaryError: null };
+  db.meeting = { id: "m1", status: "AWAITING_TRANSCRIPT", summaryError: null, transcriptText: null };
   db.claimedMeanwhile = false;
 });
 
@@ -79,8 +86,22 @@ describe("a transcript from the phone", () => {
     expect(await status(submitPhoneTranscript({ ...me, workspaceId: "w2" }, "up1", body))).toBe(404);
   });
 
-  it("with no words is left for the worker", async () => {
-    expect(await status(submitPhoneTranscript(me, "up1", { segments: [{ start: 0, end: 1, text: " " }], turns: [] }))).toBe(422);
+  const silent = { segments: [{ start: 0, end: 1, text: " " }], turns: [] };
+
+  it("with no words says nothing was heard, and the worker may still find some (§492)", async () => {
+    expect(await submitPhoneTranscript(me, "up1", silent)).toMatchObject({ lines: 0, analysis: { ok: false } });
+    expect(db.meeting.status).toBe("NO_TRANSCRIPT");
     expect(db.upload.status).toBe("QUEUED");
+    expect(analyseOsMeeting).not.toHaveBeenCalled();
+    await submitPhoneTranscript(me, "up1", body);
+    expect(db.meeting.status).toBe("TRANSCRIBED");
+  });
+
+  it("with no words never replaces words that arrived first", async () => {
+    Object.assign(db.meeting, { status: "ERROR", transcriptText: "Speaker 1: Shall we start?" });
+    await submitPhoneTranscript(me, "up1", silent);
+    expect(db.meeting.status).toBe("ERROR");
+    db.upload.status = "PROCESSING";
+    expect(await status(submitPhoneTranscript(me, "up1", silent))).toBe(409);
   });
 });
