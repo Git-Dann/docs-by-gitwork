@@ -46,6 +46,8 @@ export interface ProviderInfo {
   namedStatuses?: boolean;
   /** Its columns are the client's own, so the team can say which is which. Its adapter has `columns` (§481). */
   ownColumns?: boolean;
+  /** Who's on an item can follow both ways, and whether it has room for one or many (§484). Its adapter has `people`. */
+  assigns?: "one" | "many";
   /** What the picker calls it, where its own name doesn't say when to choose it. */
   offeredAs?: string;
   /** Its versions, milestones or projects become releases on the client's Plan (§448). */
@@ -69,6 +71,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: [],
     helpUrl: null,
     writes: true,
+    assigns: "one",
     releases: true,
     revoke: "remove “Foundry by Gitwork” under Connected apps in your Atlassian account settings",
   },
@@ -84,6 +87,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["Open Linear's settings, then Security & access.", "Under Personal API keys, make a new key that can read, and create and update issues.", "Copy it here."],
     helpUrl: "https://linear.app/settings/account/security",
     writes: true,
+    assigns: "one",
     releases: true,
     revoke: "delete the key in Linear's settings, under Security & access",
   },
@@ -103,6 +107,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://github.com/settings/personal-access-tokens/new",
     writes: true,
+    assigns: "many",
     releases: true,
     revoke: "delete the token in GitHub's Developer settings",
   },
@@ -125,6 +130,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     ],
     helpUrl: "https://trello.com/power-ups/admin",
     writes: true,
+    assigns: "many",
     namedStatuses: true,
     revoke: "revoke the token in your Trello account settings, under Applications",
   },
@@ -140,6 +146,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["Open Asana's developer console.", "Under Personal access tokens, make a new token.", "Copy it here."],
     helpUrl: "https://app.asana.com/0/my-apps",
     writes: true,
+    assigns: "one",
     namedStatuses: true,
     revoke: "delete the token in Asana's developer console",
   },
@@ -155,6 +162,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["Open your ClickUp settings, then Apps.", "Under API Token, choose Generate (or Copy).", "Paste it here."],
     helpUrl: "https://app.clickup.com/settings/apps",
     writes: true,
+    assigns: "many",
     namedStatuses: true,
     revoke: "regenerate the API token in your ClickUp settings, under Apps",
   },
@@ -170,6 +178,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     steps: ["Open your GitLab settings, then Access tokens.", "Make a token with the api scope.", "Copy it here."],
     helpUrl: "https://gitlab.com/-/user_settings/personal_access_tokens",
     writes: true,
+    assigns: "one",
     releases: true,
     revoke: "revoke the token in your GitLab settings, under Access tokens",
   },

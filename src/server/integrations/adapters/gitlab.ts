@@ -1,12 +1,13 @@
 /** GitLab.com: a project's issues and milestones, with an access token (CLAUDE.md §448, §452). */
 
+import { itemPeople, toolPerson, type ToolPerson } from "@/lib/integrations/people";
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { githubPriority, githubStatus, labelChanges } from "@/server/integrations/adapters/github";
 import { COMMENTS_PER_ITEM, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { RefusedError, type ProviderAdapter, type ProviderComments, type ProviderScope } from "@/server/integrations/adapters/types";
-import { makeWriter } from "@/server/integrations/adapters/writer";
+import { peopleFor, makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://gitlab.com/api/v4";
 const PAGE = 100;
@@ -33,6 +34,8 @@ export function gitlabItem(issue: unknown): ExternalItem | null {
     }),
     parentId: null,
     releaseId: text(prop(prop(issue, "milestone"), "id"), 100),
+    // Several is a paid extra there, and a project without it keeps only one.
+    people: itemPeople(true, asArray(prop(issue, "assignees")).map((a) => ({ id: prop(a, "id"), name: prop(a, "name") }))),
     archived: false,
     meta: { key: `#${iid}`, status: text(prop(issue, "state"), 50), assignee: text(prop(asArray(prop(issue, "assignees"))[0], "name"), 200) },
   };
@@ -64,6 +67,8 @@ const gitlabWriter = makeWriter<unknown>({
     if (wants("dueDate")) body.due_date = changes.dueDate ?? "";
     // Nought takes it out of its milestone.
     if (wants("release")) body.milestone_id = changes.release === null ? 0 : Number(changes.release);
+    const people = peopleFor(job, "GitLab");
+    if (people) body.assignee_ids = [people.one ? Number(people.one) : 0];
     // Only ones the project has: GitLab makes any other it's sent.
     const labels = await labelChanges(job, async () => {
       const out: string[] = [];
@@ -110,6 +115,15 @@ export const gitlabAdapter: ProviderAdapter = {
   provider: "GITLAB",
   writer: gitlabWriter,
   comments: gitlabComments,
+  async people({ secrets, scopeKey }) {
+    const out: ToolPerson[] = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const list = asArray(await get(secrets.apiKey, `${project(scopeKey)}/members/all?per_page=${PAGE}&page=${page}`));
+      out.push(...list.flatMap((u) => (prop(u, "state") === "active" ? toolPerson({ id: prop(u, "id"), name: prop(u, "name") }) : [])));
+      if (list.length < PAGE) break;
+    }
+    return out;
+  },
   // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {

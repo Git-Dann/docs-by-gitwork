@@ -9539,6 +9539,31 @@ go back.
 - Schema, all additive: `TaskComment.via`, `externalId`, `externalAuthor`, `sendState`, `sendError`,
   `sendAt`, an index, and `IntegrationConnection.commentsFrom`.
 
+## §484 — Integrations: who's on it, both ways
+
+Who's on a card now follows the client's tool, and the tool follows the card, for the seven tools
+whose people can be listed: Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp. Runbook:
+`docs/integrations.md` → People.
+
+- **As a field.** `assignee` is one more field in the three-way compare, holding the tool's own ids of
+  the *matched* people only (`src/lib/integrations/people.ts`, pure). Anybody else is invisible to the
+  compare, so can't be moved by it. `peopleChange` is the one place that decides what to change
+  there, and it refuses to replace a person of the client's.
+- **Matches** live in the connection's `config.people`, one per member: `set` means a person said so.
+  `settlePeople` (`src/server/integrations/people.ts`) looks again once a day and drops anyone who
+  has left. When the matches change, `forgetPeople` takes `assignee` out of every link's agreed
+  values, so a difference that was already there is held and not sent in bulk.
+- **Matched by member, not by their person**: a Jira site can have hundreds of people, and only ours
+  matter.
+- ⚠️ **Prisma doesn't move `updatedAt` when only a many-to-many list changes**, and that's how the
+  engine finds cards to send. Every place that changes `Task.assignees` on a card that exists now
+  sets `updatedAt` too (tasks, the task clean-up, absence cover). Do the same in a new one, or the
+  change won't be sent until something else on the card is touched. The tests' database behaves this
+  way as well.
+- GitLab is treated as having room for one: without a paid plan it silently keeps the first.
+- Notion, Airtable and monday.com are left out: a people column there is the client's own, and needs
+  matching as a column first.
+
 ## §465 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces

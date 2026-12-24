@@ -7,9 +7,10 @@
  */
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
+import { integrationFailure } from "@/server/integrations/failure";
 import { requireIntegrationAdmin } from "@/server/integrations/access";
 import { integrationSettingsSchema } from "@/server/validators";
-import { disconnectConnection, removeConnection, setColumns, setSendChanges, setStatusNames } from "@/server/integrations/connections";
+import { disconnectConnection, removeConnection, setColumns, setPeople, setSendChanges, setStatusNames } from "@/server/integrations/connections";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,10 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
     const body = integrationSettingsSchema.parse(await req.json().catch(() => ({})));
     const where = { workspaceId: user.workspaceId, clientId, connectionId: id, actorId: user.id };
     if ("columns" in body) return apiOk({ connection: await setColumns({ ...where, columns: body.columns }) });
+    if ("people" in body) return apiOk({ connection: await setPeople({ ...where, people: body.people }) });
     return apiOk({ connection: "statusNames" in body ? await setStatusNames({ ...where, statusNames: body.statusNames }) : await setSendChanges({ ...where, sendChanges: body.sendChanges }) });
   } catch (err) {
-    return fromError(err);
+    return integrationFailure(err);
   }
 }
 

@@ -63,6 +63,8 @@ export interface IntegrationConnectionDTO {
   statuses: StatusPlace[] | null;
   /** Its columns are the client's own, so the team can say which is which (§481). */
   ownColumns: boolean;
+  /** Its people can be matched to the team, so who's on a card follows (§484). */
+  ownPeople: boolean;
   stuckCount: number;
   stuck: { taskId: string; key: string | null; title: string; reasons: string[] }[];
   createdAt: string;

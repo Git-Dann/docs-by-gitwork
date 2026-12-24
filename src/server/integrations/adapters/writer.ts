@@ -6,6 +6,7 @@
  */
 
 import { ITEM_DESCRIPTION_MAX, ITEM_TITLE_MAX, type ExternalItem, type FoundryTaskStatus } from "@/lib/integrations/item";
+import { peopleChange, withPeople } from "@/lib/integrations/people";
 import { mapStatus, parseStatusMap } from "@/lib/integrations/status-map";
 import type { FieldMap, FieldValue } from "@/lib/integrations/three-way";
 import { chooseStatus, namedOptions, whyNotMoved } from "@/lib/integrations/write-back";
@@ -45,6 +46,22 @@ interface Parts<Raw> {
   create(ctx: WriteContext, title: string, description: string | null, wanted: FieldMap): Promise<ItemRef | null>;
 }
 
+/** Who to put on and take off. Null when that's been refused, or isn't being changed. */
+export function peopleFor<Raw>(job: Job<Raw>, label: string): { add: string[]; remove: string[]; one: string | null } | null {
+  if (!job.wants("assignee")) return null;
+  const change = peopleChange(job.item, job.changes.assignee, label);
+  if ("why" in change) {
+    job.refuse("assignee", change.why);
+    return null;
+  }
+  // Theirs, where ours was only to come off: there's nothing to do.
+  if (!change.add.length && !change.remove.length) {
+    job.asIs("assignee");
+    return null;
+  }
+  return { ...change, one: change.add[0] ?? null };
+}
+
 const oneLine = (v: FieldValue | undefined) => String(v ?? "").replace(/\s+/g, " ").trim();
 /** The same but for spacing, which tools tidy as they save. */
 const alike = (a: FieldValue | undefined, b: FieldValue | undefined) => oneLine(a) === oneLine(b);
@@ -53,7 +70,7 @@ export function makeWriter<Raw>(parts: Parts<Raw>): ProviderWriter {
   const { label } = parts;
   const read = (raw: Raw, ctx: WriteContext) => {
     const item = parts.item(raw, ctx);
-    return item && mapStatus(item, parseStatusMap(ctx.config));
+    return item && withPeople(mapStatus(item, parseStatusMap(ctx.config)), ctx.config);
   };
   const valueOf = (item: ExternalItem, f: string): FieldValue => (f === "release" ? (item.releaseId ?? null) : (item.fields[f] ?? null));
 

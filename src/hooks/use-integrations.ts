@@ -11,9 +11,11 @@ import {
   getCardIntegration,
   getClientIntegrations,
   getIntegrationColumns,
+  getIntegrationPeople,
   getIntegrationReviews,
   removeClientIntegration,
   setIntegrationColumns,
+  setIntegrationPeople,
   setIntegrationSending,
   setIntegrationStatuses,
   syncClientIntegration,
@@ -73,6 +75,15 @@ export function useIntegrationColumns(slug: string, id: string) {
 
 export function useSetIntegrationColumns(slug: string) {
   return useMutation({ mutationFn: (v: { id: string; columns: Choices }) => setIntegrationColumns(slug, v.id, v.columns), onSuccess: useRefresh(slug, false) });
+}
+
+/** Read from the tool each time too: somebody may have just joined it (§484). */
+export function useIntegrationPeople(slug: string, id: string) {
+  return useQuery({ queryKey: ["integration-people", slug, id], queryFn: () => getIntegrationPeople(slug, id), staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
+}
+
+export function useSetIntegrationPeople(slug: string) {
+  return useMutation({ mutationFn: (v: { id: string; people: { userId: string; id: string | null }[] }) => setIntegrationPeople(slug, v.id, v.people), onSuccess: useRefresh(slug, false) });
 }
 
 /** What a card is linked to in the client's own tool (§447). */

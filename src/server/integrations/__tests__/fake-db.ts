@@ -38,17 +38,21 @@ export interface Tables {
   releases: Row[];
   audit: Row[];
   nudges: Row[];
+  members: Row[];
 }
 
 /** A write as Postgres keeps it: JSON null is null, and a card's updatedAt always moves on. */
 let clock = Date.parse("2026-12-02T00:00:00.000Z");
 function written(name: string, data: Row): Row {
-  const out = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === Prisma.DbNull ? null : v]));
+  const list = (v: unknown) => (v as { set?: Row[]; connect?: Row[] }).set ?? (v as { connect?: Row[] }).connect ?? v;
+  const out = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, v === Prisma.DbNull ? null : k === "assignees" ? list(v) : v]));
+  // Except that a list in a table of its own doesn't count as the card changing.
+  if (name === "tasks" && Object.keys(out).length === 1 && "assignees" in out) return out;
   return name === "tasks" ? { ...out, updatedAt: new Date((clock += 1000)) } : out;
 }
 
 export function fakeDb() {
-  const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], releases: [], audit: [], nudges: [] };
+  const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], releases: [], audit: [], nudges: [], members: [] };
   let n = 0;
   const table = (name: keyof Tables, defaults: () => Row = () => ({})) => {
     const rows = () => tables[name];
@@ -102,12 +106,20 @@ export function fakeDb() {
     integrationConnection: table("connections", () => ({ status: "PENDING", credentials: null, pendingSites: null, scopeKey: null, siteId: null, siteUrl: null, siteName: null, sendChanges: false, lastSyncedAt: null, syncLockedUntil: null, config: null })),
     integrationLink: table("links", () => ({ holds: null, localSeenAt: null, stuck: false, externalUpdatedAt: null })),
     integrationReview: table("reviews", () => ({ status: "PENDING" })),
-    task: table("tasks", () => ({ parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, releaseId: null, itemType: null, productCardId: null, description: null, dueDate: null })),
+    task: table("tasks", () => ({ parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, releaseId: null, itemType: null, productCardId: null, description: null, dueDate: null, assigneeId: null, assignees: [] })),
     clientRelease: table("releases", () => ({ version: "", name: null, startDate: null, endDate: null, orderKey: 0, changelogVersion: null, client: { releasesUseChangelog: false } })),
     taskComment: table("comments"),
     integrationNudge: { ...table("nudges"), createMany: async ({ data }: { data: Row[] }) => void data.forEach((d) => tables.nudges.push({ id: `nudges-${++n}`, createdAt: new Date(), ...d })) },
     workspace: { findUniqueOrThrow: async () => ({ id: "ws1", name: "Gitwork" }) },
-    $executeRaw: async () => 1,
+    workspaceMember: table("members"),
+    candidate: { findMany: async () => tables.members.flatMap((m) => (m.github ? [{ githubHandle: m.github, member: { userId: (m.user as Row).id } }] : [])) },
+    /** The engine's raw writes: a lock, which one thread doesn't need, and forgetPeople. */
+    $executeRaw: async (sql: TemplateStringsArray, ...given: unknown[]) => {
+      if (sql.join("").includes("- 'assignee'")) {
+        for (const l of tables.links.filter((x) => x.connectionId === given[0])) for (const k of ["base", "holds"]) if (l[k]) l[k] = Object.fromEntries(Object.entries(l[k] as Row).filter(([f]) => f !== "assignee"));
+      }
+      return 1;
+    },
     /** The engine's one raw read: links whose card has moved on since they last looked. */
     $queryRaw: async (_sql: TemplateStringsArray, connectionId: string, retry: boolean) =>
       tables.links.flatMap((l) => {

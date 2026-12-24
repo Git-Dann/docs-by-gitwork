@@ -1,5 +1,6 @@
 /** Linear: a team's issues, over its GraphQL API with a personal key (CLAUDE.md §445). */
 
+import { itemPeople, toolPerson } from "@/lib/integrations/people";
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { chooseStatus, statusLabel } from "@/lib/integrations/write-back";
@@ -7,7 +8,7 @@ import { COMMENT_PAGES, externalComment, madeComment } from "@/server/integratio
 import { apiJson } from "@/server/integrations/adapters/http";
 import { hookId, signed } from "@/server/integrations/adapters/hook-parts";
 import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments, type ExternalComment } from "@/server/integrations/adapters/types";
-import { makeWriter } from "@/server/integrations/adapters/writer";
+import { peopleFor, makeWriter } from "@/server/integrations/adapters/writer";
 
 const ENDPOINT = "https://api.linear.app/graphql";
 
@@ -63,12 +64,13 @@ export function linearItem(n: unknown): ExternalItem | null {
     }),
     parentId: text(prop(prop(n, "parent"), "id"), 100),
     releaseId: text(prop(prop(n, "project"), "id"), 100),
+    people: itemPeople(true, prop(n, "assignee") ? [{ id: prop(prop(n, "assignee"), "id"), name: prop(prop(n, "assignee"), "displayName") }] : []),
     archived: Boolean(prop(n, "archivedAt")),
     meta: { key, status: text(prop(prop(n, "state"), "name"), 200), assignee: text(prop(prop(n, "assignee"), "displayName"), 200) },
   };
 }
 
-const ISSUE = "id identifier title description url updatedAt archivedAt dueDate priority state { name type } parent { id } project { id } assignee { displayName }";
+const ISSUE = "id identifier title description url updatedAt archivedAt dueDate priority state { name type } parent { id } project { id } assignee { id displayName }";
 const ISSUES = `query Issues($team: ID!, $after: String, $since: DateTimeOrDuration) {
   issues(first: 100, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } }, updatedAt: { gte: $since } }) {
     nodes { ${ISSUE} }
@@ -93,7 +95,8 @@ const linearWriter = makeWriter<unknown>({
   },
   item: linearItem,
   description: (n) => prop(n, "description"),
-  async change({ ctx, ref, raw, changes, wants, refuse, asIs, attempt }) {
+  async change(job) {
+    const { ctx, ref, raw, changes, wants, refuse, asIs, attempt } = job;
     const key = ctx.secrets.apiKey;
     const input: Record<string, unknown> = {};
     if (wants("title")) input.title = changes.title;
@@ -102,6 +105,8 @@ const linearWriter = makeWriter<unknown>({
     if (wants("priority")) input.priority = PRIORITY[String(changes.priority)] ?? 3;
     if (wants("dueDate")) input.dueDate = changes.dueDate;
     if (wants("release")) input.projectId = changes.release;
+    const people = peopleFor(job, "Linear");
+    if (people) input.assigneeId = people.one;
     if (wants("status")) {
       const states = asArray(prop(prop(prop(await query(key, STATES, { team: ctx.scopeKey }), "team"), "states"), "nodes")).flatMap((s) => {
         const id = text(prop(s, "id"), 100);
@@ -179,6 +184,10 @@ export const linearAdapter: ProviderAdapter = {
   writer: linearWriter,
   hooks: linearHooks,
   comments: linearComments,
+  async people({ secrets, scopeKey }) {
+    const data = await query(secrets.apiKey, "query People($team: String!) { team(id: $team) { members(first: 250) { nodes { id name email active } } } }", { team: scopeKey });
+    return asArray(prop(prop(prop(data, "team"), "members"), "nodes")).flatMap((u) => (prop(u, "active") === false ? [] : toolPerson({ id: prop(u, "id"), name: prop(u, "name"), email: prop(u, "email") })));
+  },
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await query(secrets.apiKey, "{ viewer { name } }"), "viewer"), "name"), 200);

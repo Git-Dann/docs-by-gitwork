@@ -1,12 +1,13 @@
 /** Trello: a board's cards, with a key and token (CLAUDE.md §445). A card's list is its status. */
 
+import { itemPeople, toolPerson } from "@/lib/integrations/people";
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
 import { namedOptions, planLabels } from "@/lib/integrations/write-back";
 import { externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import { RefusedError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderComments } from "@/server/integrations/adapters/types";
 import { hookId } from "@/server/integrations/adapters/hook-parts";
-import { makeWriter, placeAndTick, placeStatus, type Place } from "@/server/integrations/adapters/writer";
+import { peopleFor, makeWriter, placeAndTick, placeStatus, type Place } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.trello.com/1";
 const PAGE = 1000;
@@ -37,13 +38,14 @@ export function trelloItem(card: unknown, lists: ReadonlyMap<string, string>): E
       dueDate: prop(card, "due"),
     }),
     parentId: null,
+    people: itemPeople(false, asArray(prop(card, "idMembers")).map((id) => ({ id }))),
     archived: prop(card, "closed") === true,
     finished: prop(card, "dueComplete") === true,
     meta: { key, status: list, assignee: null },
   };
 }
 
-const CARD = "name,desc,due,dueComplete,closed,idList,idShort,labels,dateLastActivity,shortUrl";
+const CARD = "name,desc,due,dueComplete,closed,idList,idShort,idMembers,labels,dateLastActivity,shortUrl";
 
 interface TrelloCard {
   card: unknown;
@@ -85,7 +87,14 @@ const trelloWriter = makeWriter<TrelloCard>({
       // In a Done list it's done already; without one, tick it off where it is.
       if (tick === false || (tick && !to)) body.dueComplete = tick;
     }
-    if (Object.keys(body).length) await job.attempt(Object.keys(changes).filter((f) => f !== "priority" && wants(f)), () => apiJson("Trello", at, { ...h, method: "PUT", body }));
+    if (Object.keys(body).length) await job.attempt(Object.keys(changes).filter((f) => f !== "priority" && f !== "assignee" && wants(f)), () => apiJson("Trello", at, { ...h, method: "PUT", body }));
+    const people = peopleFor(job, "Trello");
+    if (people) {
+      await job.attempt(["assignee"], async () => {
+        for (const id of people.add) await apiJson("Trello", `${at}/idMembers?value=${encodeURIComponent(id)}`, { ...h, method: "POST" });
+        for (const id of people.remove) await apiJson("Trello", `${at}/idMembers/${encodeURIComponent(id)}`, { ...h, method: "DELETE" });
+      });
+    }
     if (wants("priority")) {
       const all = asArray(await apiJson("Trello", `${API}/boards/${encodeURIComponent(ctx.scopeKey)}/labels?limit=1000&fields=name`, { headers: h.headers }));
       const idOf = (from: unknown[], name: string) => encodeURIComponent(text(prop(from.find((l) => text(prop(l, "name"), 100) === name), "id"), 100) ?? "");
@@ -152,6 +161,10 @@ export const trelloAdapter: ProviderAdapter = {
   writer: trelloWriter,
   hooks: trelloHooks,
   comments: trelloComments,
+  async people({ secrets, scopeKey }) {
+    const list = asArray(await apiJson("Trello", `${API}/boards/${encodeURIComponent(scopeKey)}/members?fields=fullName`, { headers: headers(secrets) }));
+    return list.flatMap((m) => toolPerson({ id: prop(m, "id"), name: prop(m, "fullName") }));
+  },
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(await apiJson("Trello", `${API}/members/me?fields=fullName`, { headers: headers(secrets) }), "fullName"), 200);

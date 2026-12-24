@@ -338,6 +338,7 @@ export async function runTaskCleanse(opts: CleanseOptions): Promise<CleanseRepor
     const data: Prisma.TaskUpdateInput = {};
     if (p.assignee && (t.assignees.length !== 1 || t.assignees[0]?.id !== p.assignee.id)) {
       data.assignees = { set: [{ id: p.assignee.id }] };
+      data.updatedAt = new Date();
       data.assignee = { disconnect: true };
     }
     if (p.dueDate && ymd(t.dueDate) !== p.dueDate) data.dueDate = parseYmd(p.dueDate);
