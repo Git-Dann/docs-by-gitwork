@@ -66,6 +66,9 @@ Contract: `docs/api/foundry-os-ingest-v1.openapi.yaml` in the Android repo. Hand
 **The main Foundry apps** (iPhone and Android) send recordings to `/api/recordings/uploads` (§491):
 the same steps and bodies, on the app's ordinary sign-in. `complete` answers `{uploadId, recordingId}`.
 They read them back through `/api/recordings`, and ask about one at `POST /api/recordings/{id}/ask`.
+A transcript with no words marks the recording "Nothing heard" but leaves the upload queued for the
+worker. Bookmarks are sent to `PATCH /api/recordings/{id}` as `bookmarks: [ms, …]` (all of them), and
+come back as `bookmarks: [{ at, words }]` (§492).
 
 ## Audio retention
 

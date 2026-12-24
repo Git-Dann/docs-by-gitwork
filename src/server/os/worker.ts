@@ -178,8 +178,15 @@ export async function submitPhoneTranscript(actor: OsActor, uploadId: string, bo
   if (!upload.meetingId || (upload.status !== "QUEUED" && upload.status !== "FAILED")) {
     throw new OsIngestError("This recording isn't waiting for a transcript.", 409);
   }
-  // An empty one may only mean the phone's English model couldn't follow it: the worker decides.
-  if (!body.segments.some((s) => s.text.trim())) throw new OsIngestError("The transcript has no words in it.", 422);
+  if (!body.segments.some((s) => s.text.trim())) {
+    // The phone heard nothing, so stop saying it's waiting (§492). The upload stays queued: the phone's
+    // model may only have failed to follow the language, and the worker's transcript still replaces this.
+    await prisma.meeting.updateMany({
+      where: { id: upload.meetingId, status: { in: ["AWAITING_TRANSCRIPT", "ERROR"] }, transcriptText: null },
+      data: { status: "NO_TRANSCRIPT", summaryError: null },
+    });
+    return { lines: 0, analysis: { ok: false as const, reason: "Nothing was said." } };
+  }
   return storeTranscript(upload.meetingId, body, { id: upload.id, status: upload.status }, "This recording has just been claimed.");
 }
 

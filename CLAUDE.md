@@ -1278,3 +1278,4 @@ be resolved by reading. Do not renumber either one.
 - **§489** — The who's-off post reads bookings either side of a bank holiday as one break
 - **§490** — Dispatch's library reads scans and pictures on an OpenAI or Gemini key, not only Anthropic's
 - **§491** — The Foundry apps can record: uploads on the ordinary sign-in, and questions about a recording
+- **§492** — Recordings: a silent one says so, and bookmarks reach Foundry

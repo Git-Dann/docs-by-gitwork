@@ -3143,10 +3143,16 @@ export const osTranscriptSchema = z.object({
 });
 export const osWorkerFailSchema = z.object({ error: z.string().min(1).max(1000) });
 export const osFileUnderClientSchema = z.object({ clientId: z.string().min(1).max(64).nullable() });
-/** Changes to one of your own recordings (§449): its name, where it's filed, or both. */
+/** Changes to one of your own recordings (§449): its name, where it's filed, who spoke, its bookmarks. */
 export const osRecordingPatchSchema = z
-  .object({ title: z.string().trim().min(1).max(200).optional(), clientId: z.string().min(1).max(64).nullable().optional(), speakers: osSpeakerNames.optional() })
-  .refine((b) => b.title !== undefined || b.clientId !== undefined || b.speakers !== undefined, "Nothing to change.");
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    clientId: z.string().min(1).max(64).nullable().optional(),
+    speakers: osSpeakerNames.optional(),
+    /** All of them, in milliseconds from the start (§492). */
+    bookmarks: z.array(z.number().int().min(0).max(2_147_483_647)).max(1000).optional(),
+  })
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to change.");
 export const osUploadPatchSchema = z
   .object({ title: z.string().trim().min(1).max(200).optional(), speakers: osSpeakerNames.optional() })
   .refine((b) => b.title !== undefined || b.speakers !== undefined, "Nothing to change.");

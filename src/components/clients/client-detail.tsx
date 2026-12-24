@@ -1806,7 +1806,8 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
   // Hide calls where Scribe found no notes doc (NO_TRANSCRIPT) — they're noise (e.g. internal
   // standups with no Gemini notes). Summarised / in-progress / errored stay; the manual
   // "Grab note" picker can still re-pull any recent call.
-  const meetings = (data?.meetings ?? []).filter((m) => m.status !== "NO_TRANSCRIPT");
+  // A phone recording with no words stays: someone chose to file it here, and it can be played.
+  const meetings = (data?.meetings ?? []).filter((m) => m.status !== "NO_TRANSCRIPT" || m.source === "FOUNDRY_OS");
   const candidates = data?.candidates ?? [];
   const people = useMeetingPeople(slug, meetings);
   // Recurring series (§195): the same call week after week gets one colour and a cadence, and a
