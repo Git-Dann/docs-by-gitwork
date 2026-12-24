@@ -49,7 +49,6 @@ export async function buildAvailabilityDigest(
   return formatAvailabilityDigest(
     leave.map((l) => ({
       name: l.user.name?.trim() ? l.user.name : l.user.email,
-      type: l.type,
       startDate: l.startDate,
       endDate: l.endDate,
       halfDayStart: l.halfDayStart,

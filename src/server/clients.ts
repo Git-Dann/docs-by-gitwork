@@ -1468,8 +1468,17 @@ export async function getDerivedClientDetail(
   const proposals = await prisma.document.findMany({
     where: {
       workspaceId: workspace.id,
-      documentType: { in: ["PROPOSAL", "SOW", "MSA", "NDA", "DSA"] },
       OR: [{ clientName: { not: null } }, { clientId: { not: null } }],
+      AND: [
+        {
+          OR: [
+            { documentType: { in: ["PROPOSAL", "SOW", "MSA", "NDA", "DSA"] } },
+            // Listed on the page only: a Press document never creates a client, and an invoice sent
+            // or signed is not a commercial sign-off.
+            { documentType: "PRESS", archivedAt: null },
+          ],
+        },
+      ],
     },
     select: clientProposalSelect,
     orderBy: {
@@ -1477,7 +1486,11 @@ export async function getDerivedClientDetail(
     },
   });
 
-  const client = mergeClients(manualClients, proposals, hiddenSlugs).find((entry) => entry.slug === slug);
+  const client = mergeClients(
+    manualClients,
+    proposals.filter((p) => p.documentType !== "PRESS"),
+    hiddenSlugs,
+  ).find((entry) => entry.slug === slug);
   if (!client) {
     return null;
   }
@@ -1697,7 +1710,7 @@ export async function getDerivedClientDetail(
     touchpoints,
     lifecycle: buildClientLifecycle({
       client,
-      proposals: matchingProposals.map((proposal) => ({
+      proposals: matchingProposals.filter((p) => p.documentType !== "PRESS").map((proposal) => ({
         id: proposal.id,
         // The documents list below leaves out what this person can't open; the timeline names it.
         title: viewer === undefined || rowVisibleTo(viewer, proposal) ? proposal.title : "A document",

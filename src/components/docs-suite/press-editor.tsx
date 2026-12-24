@@ -97,6 +97,7 @@ export function PressEditor({
   // signature. Mirrored in a ref because the save callback is registered once.
   const [blocked, setBlocked] = useState<{ kind: "conflict" | "locked"; message: string } | null>(null);
   const blockedRef = useRef(false);
+  const blockedKindRef = useRef<"conflict" | "locked" | null>(null);
   // The version of the stored file this tab last loaded or saved, sent back as `If-Match`.
   const versionRef = useRef<string | null>(null);
   // Press follows Foundry's theme, not the OS's (§215). The editor reads its own preference out
@@ -152,7 +153,17 @@ export function PressEditor({
 
   const stopSaving = useCallback((kind: "conflict" | "locked", message: string) => {
     blockedRef.current = true;
+    blockedKindRef.current = kind;
     setBlocked({ kind, message });
+  }, []);
+
+  // Withdrawing a signature request lifts the lock it put on. A conflict is a different refusal and
+  // stays: the file on the server isn't the one on screen.
+  const unlock = useCallback(() => {
+    if (blockedKindRef.current !== "locked") return;
+    blockedRef.current = false;
+    blockedKindRef.current = null;
+    setBlocked(null);
   }, []);
 
   // The last save in flight, so Send for signature and Cover can wait for the file they are about
@@ -409,7 +420,7 @@ export function PressEditor({
             <span className="ml-2 inline-flex items-center gap-1.5">
               <PressStyleCheck readText={readText} goTo={goTo} />
               {documentId && canSign ? (
-                <PressSignControls documentId={documentId} saveNow={flush} insertBoth={() => insertHtml(signatureBlockHtml("both"))} />
+                <PressSignControls documentId={documentId} saveNow={flush} insertBoth={() => insertHtml(signatureBlockHtml("both"))} onWithdrawn={unlock} />
               ) : null}
             </span>
             {toolbarExtra}

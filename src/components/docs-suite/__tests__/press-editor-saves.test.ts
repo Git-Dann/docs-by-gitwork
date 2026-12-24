@@ -20,6 +20,13 @@ describe("the Press editor", () => {
     expect(source).toContain("if (blockedRef.current) return;");
   });
 
+  it("withdrawing a signature lifts the lock, and never a conflict", () => {
+    const unlock = source.slice(source.indexOf("const unlock"), source.indexOf("const unlock") + 260);
+    expect(unlock).toContain('if (blockedKindRef.current !== "locked") return;');
+    expect(unlock).toContain("blockedRef.current = false;");
+    expect(source).toContain("onWithdrawn={unlock}");
+  });
+
   it("does not mount the editor until the file has loaded, and offers Retry", () => {
     expect(source).toContain('if (load !== "ready")');
     expect(source).toContain("Retry");

@@ -12,8 +12,7 @@
  * - Writes refuse external roles (guests and client users).
  * - Updates: publishing, editing and unpublishing also need 'Manage clients', as the routes do.
  * - Adding a Foundry document to Resources shares it publicly (the wiki card opens its
- *   `/docs/[token]` page). The from-doc route doesn't ask, but the Docs share route does, so a
- *   document that isn't shared yet needs 'Share documents' here. The document must also be one the
+ *   `/docs/[token]` page), so it needs 'Share documents', as the from-doc route does. The document must also be one the
  *   caller can see in Docs (`documentScopeWhere` + their document types) and one the app would
  *   accept for this client (`listLinkableDocuments`).
  * - Every id is checked against the client before anything is written: another client's resource
@@ -265,7 +264,7 @@ export function buildResourceUpdateTools({ resolveClient, textResult }: Resource
         "Add a resource to a client wiki's Resources and switch the section on. Either a link (`title` + " +
         "an http(s) `url`), or a Foundry document (`document`: its id or exact title; see list_resources " +
         "with includeLinkable). Adding a document shares it publicly, because the client opens its share " +
-        "page, and assigns it to this client if it had no client; a document not yet shared needs the " +
+        "page, and assigns it to this client if it had no client; it needs the " +
         "'Share documents' permission. Uploading files isn't supported here. Gitwork team only.",
       inputSchema: {
         type: "object",
@@ -288,6 +287,8 @@ export function buildResourceUpdateTools({ resolveClient, textResult }: Resource
           return textResult(resourceView(doc, null), `${client.name} — "${doc.title}" added to Resources.`);
         }
 
+        // A document on the wiki is a document the client can read, already shared or not.
+        assertCan(user, canShareDocs, "put a document on a client's wiki");
         const want = parsed.document!;
         const linkable = await linkableForCaller(user, client.id);
         let target = linkable.find((d) => d.id === want);
@@ -306,7 +307,6 @@ export function buildResourceUpdateTools({ resolveClient, textResult }: Resource
               "Docs, belong to this client or to no client, and not be there already.",
           );
         }
-        if (!target.isShared) assertCan(user, canShareDocs, "share documents publicly");
         const doc = await addDocumentToWiki(client.id, target.id);
         if (!doc) throw new NotFoundError("Document not found for this client.");
         return textResult(
