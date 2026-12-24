@@ -10226,8 +10226,16 @@ the old GitHub-run client helpers, DevSignal's own notice component, and `window
   photos, @mentions, dev counts, cost, Analytics, the CV and MCP all read an end date as "gone" the
   moment it was typed. They use the one rule now. Pausing, archiving or deleting a client ends those
   placements too, where it used to miss them.
-
 - **A paused, archived or deleted client gives nobody access**, whatever its placements' end dates say:
   `placementClientIds` asks the client as well. Pausing one used to leave placements that already had
   an end date, and those count again under the rule above. The task pickers use the same rule, so
   someone is still offered on their last day.
+
+## §489 — The who's-off post reads bookings either side of a bank holiday as one break
+
+On 24 December it said Dan was on their "last day, back Tue 29 Dec". They were back on 4 January: the
+24th and the 29th to the 31st were two bookings, with only Christmas between them, and each was read
+alone. `joinBreaks` (`src/lib/availability-digest-format.ts`) now joins one person's bookings when no
+working day falls between them, so the server fetches later leave as well and the formatter lists only
+who is off in the day or week the post is about. A half day at the join is time in work, so it keeps
+them apart. The people count goes by person, not by name.

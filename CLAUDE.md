@@ -1273,3 +1273,4 @@ be resolved by reading. Do not renumber either one.
 - **§485** — Everyone on a client's team can play the recordings filed there
 - **§486** — The dashboard, reviewed: failures drawn as "all clear", Slack posts that didn't ask, and dead cards taken out
 - **§487** — Staff and Hiring, reviewed: anyone could open a developer's details from /apply, and "current" meant five different things
+- **§489** — The who's-off post reads bookings either side of a bank holiday as one break

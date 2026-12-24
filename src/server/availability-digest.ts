@@ -27,14 +27,13 @@ export async function buildAvailabilityDigest(
   const today = new Date(Date.UTC(ref.getUTCFullYear(), ref.getUTCMonth(), ref.getUTCDate()));
   const monday = mondayOf(today);
   const rangeStart = mode === "weekly" ? monday : today;
-  // Mon–Fri: the weekly post is about the working week, and says so in its heading.
-  const rangeEnd = mode === "weekly" ? new Date(monday.getTime() + 4 * 86_400_000) : today;
 
   const leave = await prisma.leaveRequest.findMany({
     where: {
       workspaceId,
       status: "APPROVED",
-      startDate: { lte: rangeEnd },
+      // No end to the range: a booking after this one can move the day they're back. The
+      // formatter names only the people off in the day or week it's about.
       endDate: { gte: rangeStart },
       // Someone who has left keeps their approved leave on file, but isn't "off".
       user: {
@@ -48,6 +47,7 @@ export async function buildAvailabilityDigest(
 
   return formatAvailabilityDigest(
     leave.map((l) => ({
+      personId: l.userId,
       name: l.user.name?.trim() ? l.user.name : l.user.email,
       startDate: l.startDate,
       endDate: l.endDate,

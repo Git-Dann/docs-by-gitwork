@@ -13,6 +13,7 @@ const d = (s: string) => new Date(`${s}T00:00:00Z`);
 
 function leave(over: Partial<DigestLeave> = {}): DigestLeave {
   return {
+    personId: over.name ?? "dan",
     name: "Dan Lindsay",
     startDate: d("2026-11-11"),
     endDate: d("2026-11-11"),
@@ -156,5 +157,46 @@ describe("bank holidays", () => {
   it("the whole post uses the same calendar", () => {
     const l = leave({ startDate: d("2026-12-21"), endDate: d("2026-12-24") });
     expect(formatAvailabilityDigest([l], "daily", d("2026-12-24"), gb)).toContain("back Tue 29 Dec");
+  });
+});
+
+describe("bookings with no working day between them", () => {
+  const gb = (day: Date) => isNonWorkingDay(day, "GB");
+  const eve = leave({ startDate: d("2026-12-24"), endDate: d("2026-12-24") });
+  const newYear = leave({ startDate: d("2026-12-29"), endDate: d("2026-12-31") });
+  const post = (rows: DigestLeave[], mode: "daily" | "weekly", day: string) => formatAvailabilityDigest(rows, mode, d(day), gb);
+
+  it("are one break: off on Christmas Eve, back on 4 January (the 24 Dec 2026 post)", () => {
+    const text = post([newYear, eve], "daily", "2026-12-24")!;
+    expect(text).toContain("• *Dan Lindsay* — until Thu 31 Dec · back Mon 4 Jan 2027 · 4 working days left");
+    expect(text).not.toContain("last day");
+    expect(text).toContain("1 person off today");
+    expect(post([eve, newYear], "weekly", "2026-12-21")).toContain("Thu 24 – Thu 31 Dec · back Mon 4 Jan 2027");
+    expect(post([newYear], "weekly", "2026-12-29")).toContain("Tue 29 – Thu 31 Dec · back Mon 4 Jan 2027");
+  });
+
+  it("stay apart when there's a working day between them, and a later one isn't listed yet", () => {
+    const later = leave({ startDate: d("2026-12-30"), endDate: d("2026-12-31") });
+    const text = post([eve, later], "daily", "2026-12-24")!;
+    expect(text).toContain("last day, back Tue 29 Dec");
+    expect(text).not.toContain("31 Dec");
+    expect(post([later], "daily", "2026-12-24")).toBeNull();
+  });
+
+  it("stay apart at a half day, which is a day they're in", () => {
+    const half = leave({ startDate: d("2026-12-29"), endDate: d("2026-12-29"), halfDayEnd: true });
+    expect(post([eve, half], "daily", "2026-12-24")).toContain("last day, back Tue 29 Dec");
+    expect(post([eve, { ...newYear, halfDayStart: true }], "daily", "2026-12-24")).toContain("back Tue 29 Dec");
+  });
+
+  it("are never joined across two people, even with the same name", () => {
+    const text = post([eve, { ...newYear, personId: "another-dan" }], "daily", "2026-12-24")!;
+    expect(text).toContain("last day, back Tue 29 Dec");
+  });
+
+  it("one inside another doesn't shorten it, and the rows passed in aren't changed", () => {
+    const long = leave({ startDate: d("2026-12-21"), endDate: d("2026-12-31") });
+    expect(post([long, eve], "daily", "2026-12-24")).toContain("until Thu 31 Dec");
+    expect(eve.endDate).toEqual(d("2026-12-24"));
   });
 });
