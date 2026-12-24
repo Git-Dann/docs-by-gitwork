@@ -35,3 +35,19 @@ export function meetingStatusChip(
       return { label: "No notes", cls: "bg-[var(--surface-1)] text-[var(--text-3)]", title: phone ? "Nothing was said, or there was nothing to write down." : "No Gemini notes were saved for this call." };
   }
 }
+
+/** What a phone recording is called on a client's page. A recorded video call is a meeting, whatever app it was in. */
+export function recordedLabel(mode: string | null | undefined): string {
+  switch (mode) {
+    case "VOICE_NOTE":
+    case null:
+    case undefined:
+      return "Voice note";
+    case "MEETING":
+      return "Recorded meeting";
+    case "INTERVIEW":
+      return "Interview";
+    default:
+      return "Recording";
+  }
+}

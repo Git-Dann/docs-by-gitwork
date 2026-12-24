@@ -1255,3 +1255,4 @@ be resolved by reading. Do not renumber either one.
 - **§468** — Pulse, monitors and scheduled work, reviewed: outages nobody was told about, and re-scans that weren't comparable
 - **§469** — Studio, Settings, Starters and Handbook, reviewed: access saves that wiped clients, and edits undone by a deploy
 - **§470** — Pulse never writes to a repo, and green and amber words can be read
+- **§481** — A client's notes card takes any call, and voice notes, not only Google Meet
