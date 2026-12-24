@@ -171,6 +171,8 @@ export function AppShell({
   const { viewAs, viewAsUser, setViewAs, setViewAsUser, effectivePermissions, previewLabel } = useViewAs(isAdmin);
   const realPermissions = useMemo(() => account.data?.permissions ?? [], [account.data?.permissions]);
   const workspaceModules = account.data?.workspaceModules ?? null;
+  // Everyone inside the business reads the Handbook; a guest never does (canReadHandbook).
+  const canReadHandbook = Boolean(account.data) && !isExternalRole(account.data?.role ?? "");
   const isFullAccessAdmin = isAdmin && realPermissions.length === 0;
 
   /**
@@ -370,12 +372,12 @@ export function AppShell({
             </nav>
           </div>
           <div className="mt-auto space-y-1 border-t border-[var(--border-2)] px-3 py-3">
-            {isAdmin && workspaceHasModule("handbook", workspaceModules) ? (
+            {canReadHandbook && workspaceHasModule("handbook", workspaceModules) ? (
               <SidebarNavItem
                 item={{
                   href: "/app/handbook",
                   label: "Handbook",
-                  description: "Developer knowledgebase",
+                  description: "How we work",
                   icon: BookOpenIcon,
                 }}
                 active={Boolean(isActivePath(pathname, "/app/handbook"))}
@@ -572,6 +574,7 @@ function ExpandedRail({
   // Same query the shell reads (cached), so the rail needs no extra props for these.
   const accountData = useAccount().data;
   const workspaceModules = accountData?.workspaceModules ?? null;
+  const canReadHandbook = Boolean(accountData) && !isExternalRole(accountData?.role ?? "");
   return (
     <div className="flex h-full min-h-0 w-full flex-col">
       <div
@@ -630,12 +633,12 @@ function ExpandedRail({
 
         <div className="mt-4">
           <div className="space-y-2">
-            {isAdmin && workspaceHasModule("handbook", workspaceModules) ? (
+            {canReadHandbook && workspaceHasModule("handbook", workspaceModules) ? (
               <SidebarNavItem
                 item={{
                   href: "/app/handbook",
                   label: "Handbook",
-                  description: "Developer knowledgebase",
+                  description: "How we work",
                   icon: BookOpenIcon,
                 }}
                 active={Boolean(isActivePath(pathname, "/app/handbook"))}

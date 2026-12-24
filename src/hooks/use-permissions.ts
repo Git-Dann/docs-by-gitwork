@@ -89,8 +89,8 @@ export function usePermissions() {
     // Analytics ("GA4 for Foundry") is Super-Admin-ONLY — cross-workspace delivery, output and
     // AI-usage insight. Role-gated, not a grantable feature perm (like Curator / Starters).
     canViewAnalytics: isSuperAdmin(role),
-    // Handbook (internal developer knowledgebase): everyone reads it, but only Admin + Super Admin
-    // create/edit/delete. Developers and staff NEVER write to it (role-gated, not grantable).
+    // Handbook: everyone inside the business reads what's published. Only Admin + Super Admin
+    // create, edit and delete, or see drafts and archived articles (role-gated, not grantable).
     canManageHandbook: isAtLeast(role, "ADMIN"),
     // May TRIGGER fresh AI generation (spends tokens): Docs authoring, Care drafts + report
     // narratives, meeting/Slack summaries, Pulse scans + discovery. Admin/Super Admin by default;

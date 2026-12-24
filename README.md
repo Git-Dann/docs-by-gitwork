@@ -49,8 +49,8 @@ The full map, including which server module backs each route, is in
 
 ## Getting started
 
-You need **Node 22** (`.nvmrc`; Node 26 runs the app but 19 jsdom tests fail on it) and Docker
-for a local database.
+You need **Node 26** (`.nvmrc`; `npm install` refuses any other version) and Docker for a local
+database.
 
 ```bash
 nvm use
@@ -66,18 +66,25 @@ docker run -d --name foundry-db -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e PO
 Copy the example environment and fill in what you need:
 
 ```bash
-cp .env.example .env.local
+cp .env.example .env
 ```
+
+Call it `.env`: Next.js reads `.env.local` too, but the Prisma commands below don't.
 
 The minimum is `DATABASE_URL`, `DIRECT_URL` (both pointing at the local database), `AUTH_SECRET`
 (`openssl rand -base64 32`) and `INITIAL_ADMIN_EMAIL` / `INITIAL_ADMIN_PASSWORD` for the first
 sign-in. Everything else switches on one integration each: AI keys, GitHub, DocuSeal, SMTP,
 Turnstile. Never point a local `.env` at production.
 
-Build the vendored document editor, create the schema and start the app:
+Build the vendored document editor, switch on pgvector (the push fails without it), create the
+schema and start the app:
 
 ```bash
 npm run build:editor
+```
+
+```bash
+docker exec foundry-db psql -U postgres -d foundry -c 'CREATE EXTENSION IF NOT EXISTS vector'
 ```
 
 ```bash

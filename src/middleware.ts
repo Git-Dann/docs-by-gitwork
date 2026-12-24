@@ -341,10 +341,11 @@ export default auth(async (req) => {
       return NextResponse.redirect(new URL("/app/starters", req.url));
     }
 
-    // The Handbook (internal developer knowledgebase) is Admin + Super Admin only — both viewing and
-    // writing. Runs before the Admin-bypass module gate. Developers and staff have no access.
-    if (pathname.startsWith("/app/handbook") && !isAtLeast(req.auth.user.role, "ADMIN")) {
-      return NextResponse.redirect(new URL("/app", req.url));
+    // Everyone inside the business reads the Handbook (guests are refused by
+    // INTERNAL_ONLY_PREFIXES). Writing it is for Admins, so only they reach New article. The API
+    // checks the same, and keeps drafts and archived articles from readers.
+    if (/^\/app\/handbook\/new(\/|$)/.test(pathname) && !isAtLeast(req.auth.user.role, "ADMIN")) {
+      return NextResponse.redirect(new URL("/app/handbook", req.url));
     }
 
     // Module gate — Admins and Super Admins reach every module (nav safety: never lock

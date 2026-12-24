@@ -119,7 +119,7 @@ non-obvious** (worked out 2026-08-22 while auditing the live `/production-ready`
 
 1. `npm i --no-save playwright-core` **fails outright** with `EBADENGINE`. It is not
    playwright's engines field — it is this repo's own: `package.json` pins
-   `engines: {node: "22.x"}`, so npm refuses *any* install here on a newer node.
+   `engines: {node: "26.x"}`, so npm refuses *any* install here on another major version.
    Add `--engine-strict=false`.
 2. Do **not** install it into a Claude Code worktree. Those share one `node_modules`
    by symlink, so an install lands in the tree other sessions are running tests
