@@ -164,6 +164,9 @@ tracker, `airtable.ts` for a table whose columns are the client's own.
      the client's own columns, `table.ts` decides which column gets what.
    - `columns` (only if they're the client's own) lists them for Match columns. Set
      `ownColumns: true`, and pass `parseChoices(config)` to `rowItem` and `columnFor`.
+   - `people` (optional) lists who an item can be given to, for Match people. Set `assigns` to `one`
+     or `many`, give each item its `people` (`itemPeople`), and use `peopleFor` in the writer. Add
+     `on` and `give` to its stand-in and the same tests run.
    - `hooks` (optional) to be told of changes: how to ask, how to cancel, how to tell a real call,
      and which items it names. It needs a `writer`, whose `read` fetches the item. Add it to
      `hooks.test.ts`.
@@ -179,13 +182,13 @@ Two-way: Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp, Notion, Airtable 
 Feeds, automations and the AI collector only feed the board: what's changed in Foundry stays there.
 
 **What goes back**, within five minutes (monday.com 30, Airtable three hours; **Sync now** is at once): a linked card's title, description, status, priority, due
-date and release, whoever changed them (the team, the client on their wiki board, Dispatch). In the
+date, release and who's on it (see People below), whoever changed them (the team, the client on their wiki board, Dispatch). In the
 tool's history the change is by whoever connected it, which is why a shared user is a good idea.
 
 **What never does by itself**: a note on a card. It goes only when whoever writes it ticks **Also send
 this note to Jira** (or whichever tool): see Comments below.
 
-**What never does**: assignees, subtasks, files, deleting or archiving, a release's own name and dates, and any card
+**What never does**: subtasks, files, deleting or archiving, a release's own name and dates, and any card
 nobody chose to add. Foundry never makes a list, section, status or label in a client's tool.
 
 | Tool | Status goes to | Priority goes to | Due date | Release |
@@ -214,6 +217,30 @@ nobody chose to add. Foundry never makes a list, section, status or label in a c
 
 ⚠️ ClickUp's rich extras (mentions, banners, colours) don't survive a description edited in Foundry:
 we only get its Markdown. Edit those in ClickUp.
+
+## People (§484)
+
+Jira, Linear, GitHub, GitLab, Trello, Asana and ClickUp. Not Notion, Airtable, monday.com, feeds or
+automations.
+
+Give work to one of the team in the client's tool and the card here is theirs too, and with **Send
+changes** on, the other way round. It only ever concerns people matched to somebody in the team:
+
+- **Matched by itself** when it's certain: the same email, the same GitHub login as on their Staff
+  record, or the same full name with nobody else sharing it. Looked at again once a day.
+- **Match people**, on the connection, for the rest: a row for each of the team. Most tools don't
+  give out email addresses, so expect to do this once. **Not matched** sticks too.
+- **The client's own people are never moved.** Where an item has room for one person (Jira, Linear,
+  Asana, and GitLab, where more is a paid extra) and one of theirs has it, giving the card to
+  somebody here stays here, and a note on the card says who has it. Trello, GitHub and ClickUp have
+  room for both.
+- **Nobody the tool doesn't know comes off a card** because of what happens there. With room for one,
+  a card here can have several people on it: the tool has whichever of them it had.
+- **Nothing moves when people are first matched**, or the matches change: an empty card is filled in,
+  and what already differs stays as it is on both sides until somebody changes it.
+- Somebody given work there is told, as if it had been given here. Not on the first sync.
+
+Names are kept with the match. Email addresses are only compared, never kept.
 
 ## Comments (§483)
 

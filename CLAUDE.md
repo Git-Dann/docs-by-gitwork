@@ -1245,6 +1245,7 @@ be resolved by reading. Do not renumber either one.
 - **§481** — Integrations: say which column is which ⚠️ *(one of two §481)*
 - **§482** — Client work: what's late, stuck or waiting, across every client
 - **§483** — Integrations: comments, both ways
+- **§484** — Integrations: who's on it, both ways
 - **§465** — Recordings: hear them on the web, and say who's speaking; tasks and calendar for the phone
 - **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left
 - **§462** — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly

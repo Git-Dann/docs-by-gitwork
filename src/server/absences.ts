@@ -212,7 +212,7 @@ async function applyCover(params: {
     if (t.assignees.some((a) => a.id === coverUserId)) continue; // already on it — leave untouched
     await prisma.task.update({
       where: { id: t.id },
-      data: { assignees: { connect: { id: coverUserId } } },
+      data: { assignees: { connect: { id: coverUserId } }, updatedAt: new Date() },
     });
     addedTaskIds.push(t.id);
   }
@@ -247,7 +247,7 @@ async function revertCover(row: {
     try {
       await prisma.task.update({
         where: { id: taskId },
-        data: { assignees: { disconnect: { id: row.coverUserId } } },
+        data: { assignees: { disconnect: { id: row.coverUserId } }, updatedAt: new Date() },
       });
     } catch {
       // Task deleted or cover already off — ignore.

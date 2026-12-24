@@ -1309,6 +1309,9 @@ export async function updateTask(
     // `set` replaces the full assignee list. Also clear the legacy single column
     // so it can't shadow an intentional "no assignees".
     data.assignees = { set: input.assigneeIds.map((id) => ({ id })) };
+    // The list is in a table of its own, so by itself this wouldn't count as the card changing, and
+    // two-way sync looks for cards that have (§484).
+    data.updatedAt = new Date();
     data.assignee = { disconnect: true };
   }
   if (input.featureBlockId !== undefined) {
@@ -1390,6 +1393,7 @@ export async function updateTask(
             where: { id: s.id },
             data: {
               assignees: { set: input.assigneeIds!.map((aid) => ({ id: aid })) },
+              updatedAt: new Date(),
               assignee: { disconnect: true },
             },
           }),
@@ -1734,6 +1738,7 @@ export async function batchUpdateTasks(
     if (patch.archived !== undefined) data.archivedAt = patch.archived ? new Date() : null;
     if (patch.assigneeIds !== undefined) {
       data.assignees = { set: patch.assigneeIds.map((id) => ({ id })) };
+      data.updatedAt = new Date();
       data.assignee = { disconnect: true };
     }
     if (patch.featureBlockId !== undefined) {

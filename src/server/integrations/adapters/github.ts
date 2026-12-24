@@ -1,12 +1,13 @@
 /** GitHub: a repository's issues, with a fine-grained token (CLAUDE.md §445). Pull requests are left out. */
 
+import { itemPeople, toolPerson, type ToolPerson } from "@/lib/integrations/people";
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { planLabels, type LabelPlan } from "@/lib/integrations/write-back";
 import { COMMENT_PAGES, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope, ProviderComments, ExternalComment } from "@/server/integrations/adapters/types";
-import { makeWriter, type Job } from "@/server/integrations/adapters/writer";
+import { peopleFor, makeWriter, type Job } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.github.com";
 const MAX_REPO_PAGES = 5;
@@ -55,6 +56,7 @@ export function githubItem(issue: unknown): ExternalItem | null {
     }),
     parentId: null,
     releaseId: text(prop(prop(issue, "milestone"), "id"), 100),
+    people: itemPeople(false, asArray(prop(issue, "assignees")).map((a) => ({ id: prop(a, "login"), name: prop(a, "login") }))),
     archived: false,
     meta: { key: `#${number}`, status: text(prop(issue, "state"), 50), assignee: text(prop(prop(issue, "assignee"), "login"), 200) },
   };
@@ -138,6 +140,14 @@ const githubWriter = makeWriter<unknown>({
       if (changes.status === "DONE" && !closed) set("status", { state: "closed", state_reason: "completed" });
       else if (changes.status !== "DONE" && closed) set("status", { state: "open", state_reason: "reopened" });
     }
+    // One by one, like the labels: whoever the client adds meanwhile stays on.
+    const people = peopleFor(job, "GitHub");
+    if (people) {
+      await job.attempt(["assignee"], async () => {
+        if (people.add.length) await apiJson("GitHub", `${at}/assignees`, { ...h, method: "POST", body: { assignees: people.add } });
+        if (people.remove.length) await apiJson("GitHub", `${at}/assignees`, { ...h, method: "DELETE", body: { assignees: people.remove } });
+      });
+    }
     const answer = fields.length ? await job.attempt(fields, () => apiJson("GitHub", at, { ...h, method: "PATCH", body })) : null;
     if (!labels.add.length && !labels.remove.length) return answer;
     // One at a time rather than the whole set: a label the client adds meanwhile stays on.
@@ -190,6 +200,16 @@ export const githubAdapter: ProviderAdapter = {
   provider: "GITHUB",
   writer: githubWriter,
   comments: githubComments,
+  async people({ secrets, scopeKey }) {
+    const out: ToolPerson[] = [];
+    for (let page = 1; page <= MAX_REPO_PAGES; page++) {
+      const list = asArray(await apiJson("GitHub", `${API}/repos/${repoPath(scopeKey)}/assignees?per_page=100&page=${page}`, { headers: headers(secrets.apiKey) }));
+      // Only their login: a name or an address would be a question for each of them.
+      out.push(...list.flatMap((u) => toolPerson({ id: prop(u, "login"), name: prop(u, "login") })));
+      if (list.length < 100) break;
+    }
+    return out;
+  },
   // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {

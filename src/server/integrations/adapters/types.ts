@@ -5,6 +5,7 @@
  */
 
 import type { ExternalItem } from "@/lib/integrations/item";
+import type { ToolPerson } from "@/lib/integrations/people";
 import type { ExternalRelease } from "@/lib/integrations/release";
 import type { FieldMap } from "@/lib/integrations/three-way";
 import type { TableColumns } from "@/server/integrations/adapters/table";
@@ -142,6 +143,8 @@ export interface ProviderAdapter {
   writer?: ProviderWriter;
   hooks?: ProviderHooks;
   comments?: ProviderComments;
+  /** Everybody an item there can be given to (§484). Its items then say who's on them, and its writer changes it. */
+  people?(ctx: WriteContext): Promise<ToolPerson[]>;
   /** For a table whose columns are the client's own: what they are now, for the team to match (§481). */
   columns?(ctx: WriteContext): Promise<TableColumns>;
 }

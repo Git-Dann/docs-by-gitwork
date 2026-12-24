@@ -3,6 +3,7 @@
  * Pure. Every value comes from someone else's system, so the readers here take unknown and cap it.
  */
 
+import type { ItemPeople } from "@/lib/integrations/people";
 import type { FieldMap } from "@/lib/integrations/three-way";
 
 export type FoundryTaskStatus = "BACKLOG" | "TODO" | "DOING" | "IN_REVIEW" | "UI_DONE" | "DONE";
@@ -30,6 +31,8 @@ export interface ExternalItem {
   epicId?: string | null;
   /** It IS one of those: it becomes a product card, and its items the work that delivers it. */
   isEpic?: boolean;
+  /** Who's on it there (§484). Left out as above. */
+  people?: ItemPeople;
   /** Archived or closed off there: never makes a new card, but a linked card still follows it. */
   archived: boolean;
   /** Ticked off as done there, whichever list or status it is under. */

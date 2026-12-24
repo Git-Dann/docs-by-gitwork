@@ -6,11 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Row } from "./fake-db";
 
+const told = vi.hoisted(() => [] as Record<string, unknown>[]);
 const h = vi.hoisted(() => ({ db: null as unknown as ReturnType<typeof import("./fake-db").fakeDb> }));
 vi.mock("@/lib/prisma", async () => {
   h.db = (await import("./fake-db")).fakeDb();
   return { prisma: h.db.prisma };
 });
+vi.mock("@/server/notifications", () => ({ dispatchNotification: (n: Row) => void told.push(n) }));
 vi.mock("@/server/workspaces/gate", () => ({ ACTIVE_WORKSPACE: {} }));
 vi.mock("@/server/audit-log", () => ({ recordAuditEntry: vi.fn(async () => undefined) }));
 vi.mock("@/server/public-links", () => ({ loadPublicHost: async () => null }));
@@ -28,7 +30,7 @@ import { PROVIDERS } from "@/lib/integrations/providers";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { ADAPTERS } from "@/server/integrations/adapters";
 import { addCardToTool, cardIntegration } from "@/server/integrations/cards";
-import { listClientConnections, listColumns, setColumns, setStatusNames } from "@/server/integrations/connections";
+import { listClientConnections, listColumns, listPeople, setColumns, setPeople, setStatusNames } from "@/server/integrations/connections";
 import { runConnectionSync } from "@/server/integrations/engine";
 import { airtable, asana, clickup, github, gitlab, json, linear, monday, notion, trello, type FakeTool } from "./two-way-tools";
 
@@ -930,5 +932,141 @@ describe("matched columns", () => {
     conn().syncLockedUntil = new Date(Date.now() + 60_000);
     await expect(save({ status: null })).rejects.toThrow("syncing right now");
     await expect(listColumns({ ...scope, clientId: "c2", connectionId: "conn1" })).rejects.toThrow("not found");
+  });
+});
+
+describe.each(TOOLS.filter((t) => t.give).map((t) => [t.provider, t] as const))("%s: who's on it (§484)", (provider, t) => {
+  const { assigns } = PROVIDERS.find((p) => p.id === provider)!;
+  /** As a save in the app does: the list alone doesn't count as the card changing. */
+  const assign = (...ids: string[]) => edit({ assignees: ids.map((id) => ({ id })), updatedAt: new Date() });
+  const on = () => (card().assignees as Row[]).map((a) => a.id).sort();
+  const here = { ...scope, connectionId: "conn1", actorId: "u1" };
+  const member = (id: string, name: string, github: string | null = null, role = "ADMIN") => T().members.push({ workspaceId: "ws1", role, github, user: { id, name, email: `${id}@gitwork.test` } });
+
+  beforeEach(() => {
+    connect(t);
+    told.length = 0;
+    member("sam", "Sam Jones", "12");
+    member("kit", "Kit Moss", "13");
+    member("lee", "Lee Other");
+    t.put("1");
+  });
+
+  it("follows both ways, and settles", async () => {
+    t.give!("1", ["12"]);
+    await sync();
+    expect(on()).toEqual(["sam"]);
+    await settled();
+    await assign("kit", "lee");
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.on!("1")).toEqual(["13"]);
+    await settled();
+    // Lee isn't anybody there, so stays put whatever they do.
+    t.give!("1", ["12"]);
+    expect(await sync()).toMatchObject({ updated: 1 });
+    expect(on()).toEqual(["lee", "sam"]);
+    await settled();
+    await assign("lee");
+    await sync();
+    expect(t.on!("1")).toEqual([]);
+    await settled();
+  });
+
+  it("tells somebody given work there, but not about what was already theirs", async () => {
+    t.give!("1", ["12"]);
+    await sync();
+    expect(told).toEqual([]);
+    card().client = { slug: "acme" };
+    t.give!("1", ["13"]);
+    await sync();
+    expect(told).toMatchObject([{ event: "tasks.assigned", target: { userIds: ["kit"] }, clientId: "c1" }]);
+  });
+
+  it("never moves the client's own person", async () => {
+    t.give!("1", ["11"]);
+    await sync();
+    expect(on()).toEqual([]);
+    await assign("sam");
+    const r = await sync();
+    if (assigns === "one") {
+      expect(r).toMatchObject({ refused: 1 });
+      expect(t.on!("1")).toEqual(["11"]);
+      expect(notes().join()).toContain("isn't matched to anyone here");
+    } else expect(t.on!("1").sort()).toEqual(["11", "12"]);
+    await settled();
+    await assign();
+    await sync();
+    expect(t.on!("1")).toEqual(["11"]);
+    await settled();
+  });
+
+  it("changes nobody already on a card when it's linked, or when the matches change", async () => {
+    t.give!("1", ["12"]);
+    T().tasks.push({ id: "t1", ...scope, title: "Item 1", description: null, status: "TODO", priority: "MEDIUM", dueDate: null, parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, releaseId: null, itemType: null, productCardId: null, orderKey: 1, assigneeId: null, assignees: [{ id: "kit" }], updatedAt: new Date() });
+    await sync();
+    await settled();
+    expect([on(), t.on!("1")]).toEqual([["kit"], ["12"]]);
+    await setPeople({ ...here, people: [{ userId: "sam", id: "13" }, { userId: "kit", id: "12" }] });
+    await sync();
+    await settled();
+    expect([on(), t.on!("1")]).toEqual([["kit"], ["12"]]);
+    // It's Kit's there now too, so taking Kit off here does count.
+    await assign("sam");
+    await sync();
+    expect(t.on!("1")).toEqual(["13"]);
+  });
+
+  it("fills in who's on it for cards linked before people were matched", async () => {
+    T().members = [];
+    t.give!("1", ["12"]);
+    await sync();
+    await settled();
+    expect(on()).toEqual([]);
+    member("sam", "Sam Jones", "12");
+    vi.setSystemTime(new Date("2026-12-04T00:00:00Z"));
+    await sync();
+    expect(on()).toEqual(["sam"]);
+    expect(told).toEqual([]);
+    await settled();
+  });
+
+  it("offers the team, never a guest or an address, and keeps what's said", async () => {
+    member("guest", "Ana Client", null, "GUEST");
+    await sync();
+    const found = await listPeople(here);
+    expect(found.team).toEqual([{ userId: "kit", name: "Kit Moss", id: "13" }, { userId: "lee", name: "Lee Other", id: null }, { userId: "sam", name: "Sam Jones", id: "12" }]);
+    expect(found.people.map((p) => p.id).sort()).toEqual(["11", "12", "13"]);
+    expect(JSON.stringify(found) + JSON.stringify(conn().config)).not.toContain("@");
+    await setPeople({ ...here, people: [{ userId: "sam", id: null }, { userId: "lee", id: "12" }] });
+    vi.setSystemTime(new Date("2026-12-04T00:00:00Z"));
+    await sync();
+    expect((await listPeople(here)).team.map((p) => p.id)).toEqual(["13", "12", null]);
+    await expect(setPeople({ ...here, people: [{ userId: "sam", id: "12" }] })).rejects.toThrow("only be one of the team");
+    await expect(setPeople({ ...here, people: [{ userId: "sam", id: "99" }] })).rejects.toThrow("any more");
+  });
+
+  it("carries on without it when the people can't be read", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    instead = (_m, u, b) => (/members?(\/all)?$|assignees$|projects\/proj1$/.test(u.pathname) || String(b.query).startsWith("query People") ? t.denied() : null);
+    expect(await sync()).toMatchObject({ created: 1 });
+    vi.restoreAllMocks();
+  });
+});
+
+describe("room for one", () => {
+  it("others still on the card aren't put on the item when the client takes one off", async () => {
+    const t = linear();
+    connect(t);
+    T().members.push(...["sam:Sam Jones", "kit:Kit Moss"].map((m) => ({ workspaceId: "ws1", role: "ADMIN", user: { id: m.slice(0, 3), name: m.slice(4), email: null } })));
+    t.put("1");
+    t.give!("1", ["12"]);
+    await sync();
+    await edit({ assignees: [{ id: "sam" }, { id: "kit" }], updatedAt: new Date() });
+    await sync();
+    expect(t.on!("1")).toEqual(["12"]);
+    t.give!("1", []);
+    await sync();
+    await settled();
+    expect([card().assignees, t.on!("1")]).toEqual([[{ id: "kit" }], []]);
   });
 });

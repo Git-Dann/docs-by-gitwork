@@ -194,6 +194,7 @@ export type AuditAction =
   | "integrations.push_address.created"
   | "integrations.statuses.changed"
   | "integrations.columns.changed"
+  | "integrations.people.changed"
   | "integrations.card.added"
   | "integrations.note.sent";
 

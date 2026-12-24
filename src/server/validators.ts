@@ -3015,6 +3015,8 @@ export const integrationSettingsSchema = z.union([
         }, "Each column can only be used once."),
     })
     .strict(),
+  // Who each of the team is in the tool (§484). Null: nobody.
+  z.object({ people: z.array(z.object({ userId: z.string().min(1).max(100), id: z.string().min(1).max(200).nullable() }).strict()).max(1000) }).strict(),
 ]);
 export const integrationCardSchema = z.object({ connectionId: connectionRef }).strict();
 /** Set up the AI collector (§445). */
