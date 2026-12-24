@@ -77,7 +77,8 @@ export function AgentPanel({
   onDiscoverySuccess,
 }: {
   scan: PulseScanRecord;
-  onMonitor: () => void;
+  /** Null for someone who may not set one up. */
+  onMonitor: (() => void) | null;
   creatingMonitor: boolean;
   monitorWebhookUrl: string | null;
   onDiscoverySuccess: () => void;
@@ -197,10 +198,10 @@ export function AgentPanel({
       id: "ai",
       label: "AI Synthesis",
       description: "LLM analysis — project classification, gaps, roadmap",
-      status: scan.llmAnalysis ? "completed" : scan.aiError ? "error" : "available",
+      status: scan.llmAnalysis ? "completed" : scan.unread ? "na" : scan.aiError ? "error" : "available",
       summary: scan.llmAnalysis
         ? `${scan.llmAnalysis.projectClassification.type}${scan.llmAnalysis.projectClassification.subtype ? ` · ${scan.llmAnalysis.projectClassification.subtype}` : ""} · ${scan.llmAnalysis.criticalGaps.length} critical gap${scan.llmAnalysis.criticalGaps.length !== 1 ? "s" : ""}`
-        : scan.aiError ? describeAiError(scan.aiError) : "AI synthesis did not run",
+        : scan.unread ? "Nothing was read, so there was nothing to write up" : scan.aiError ? describeAiError(scan.aiError) : "AI synthesis did not run",
     },
     // Discovery Prep
     {
@@ -239,7 +240,7 @@ export function AgentPanel({
         ? `Webhook active — register in your CI/CD pipeline`
         : "Get alerted when your health score drops after a deploy",
       actionLabel: monitorWebhookUrl ? undefined : "Set up monitor",
-      onAction: onMonitor,
+      onAction: onMonitor ?? undefined,
       loading: creatingMonitor,
     },
     // Research study (optional, admin-only) — interview AI personas to validate this scan's
@@ -286,7 +287,7 @@ export function AgentPanel({
       (slot.id !== "infra" || surface !== "description") &&
       (slot.id !== "browser" || (surface === "web" && webProduct)) &&
       (slot.id !== "deploy" || Boolean(scan.deployInsights?.platform || scan.deployInsights?.recentDeployments != null)) &&
-      (slot.id !== "monitor" || surface !== "description"),
+      (slot.id !== "monitor" || (surface !== "description" && onMonitor !== null)),
   );
 
   return (

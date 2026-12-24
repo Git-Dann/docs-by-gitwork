@@ -5,43 +5,43 @@ export const PLATFORM_AUTH_REPO_GUIDANCE: GuidanceTable = {
   "auth_x_password_hashing_modern": {
     problem: "No proper password hashing was found in the sign-in code",
     why: "If the database ever leaks, passwords stored as plain text or a fast hash can be read or guessed quickly. Many people reuse passwords, so your customers' email and bank accounts are at risk too.",
-    fix: "Hash passwords with Argon2id (`argon2.hash(password, { type: argon2.argon2id })`), or bcrypt with a cost of at least 10, and check them with the library's own `verify` or `compare`. Never use MD5, SHA-1 or a bare SHA-256. Rehash existing users the next time they sign in. If a provider such as Clerk, Auth0 or Supabase holds the passwords, there is nothing to change.",
+    fix: "Hash passwords with Argon2id, or bcrypt with a cost of at least 10, using a well-known library, and check them with the library's own verify function. Never use MD5, SHA-1 or a bare SHA-256. Rehash existing users the next time they sign in. If a provider such as Clerk, Auth0 or Supabase holds the passwords, there is nothing to change.",
     effort: "M",
   },
   "auth_x_session_rotation": {
     problem: "The session ID may stay the same after someone signs in",
     why: "An attacker who plants a session cookie in someone's browser before sign-in would then share their signed-in account. The victim sees nothing unusual.",
-    fix: "Issue a new session ID straight after the password or code is accepted, before setting the user on it. In Express use `req.session.regenerate(cb)`; in Rails `reset_session`; in PHP `session_regenerate_id(true)`. Do the same when someone's role changes. To test, compare the session cookie before and after signing in: the value must differ.",
+    fix: "Issue a new session ID straight after the password or code is accepted, before setting the user on it. Most frameworks have one call for this, and many built-in sign-in features already make it. Do the same when someone's role changes. To test, compare the session cookie before and after signing in: the value must differ.",
     effort: "S",
   },
   "auth_x_token_expiry": {
     problem: "No expiry was found on the access tokens this code issues",
     why: "A token with no expiry works for ever. If one is copied from a laptop, a log or a browser extension, whoever holds it stays signed in as that customer.",
-    fix: "Set a short life when signing: `jwt.sign(payload, key, { expiresIn: \"15m\" })` with jsonwebtoken, or `.setExpirationTime(\"15m\")` with jose, and use a refresh token to stay signed in. If this code only verifies tokens issued elsewhere, set the lifetime at the issuer and reject tokens with no `exp`. Decode a fresh token and check it carries `exp`.",
+    fix: "Set a short life, such as 15 minutes, when signing the token, and use a refresh token to stay signed in. If this code only verifies tokens issued elsewhere, set the lifetime at the issuer and reject tokens with no `exp`. Decode a fresh token and check it carries `exp`.",
     effort: "S",
   },
   "auth_x_jwt_algorithm_pinned": {
     problem: "Token checks do not say which signing algorithm to accept",
     why: "Some token libraries trust the algorithm named inside the token itself. An attacker can then forge a token that passes the check and sign in as anyone, including an administrator.",
-    fix: "Pass the one algorithm you use whenever you verify: `jwt.verify(token, key, { algorithms: [\"RS256\"] })` in jsonwebtoken, `jwtVerify(token, key, { algorithms: [\"RS256\"] })` in jose, or `jwt.decode(token, key, algorithms=[\"RS256\"])` in PyJWT. Upgrade jsonwebtoken to version 9 or later. Add a test that a token with `alg: none` is rejected.",
+    fix: "Pass your library the one algorithm you use, such as `RS256`, every time you verify a token, and never let the token choose. Keep the library up to date. Add a test that a token with `alg: none` is rejected.",
     effort: "S",
   },
   "auth_x_login_rate_limit": {
     problem: "No limit on repeated sign-in attempts was found",
     why: "Criminals try lists of leaked passwords against every sign-in form they can find. With no limit, a script can test thousands against your customers' accounts.",
-    fix: "Limit attempts on the sign-in, password-reset and code routes by both account and IP address, for example 5 failures in 15 minutes, using `express-rate-limit`, `@upstash/ratelimit`, Rack::Attack or django-axes. Keep the counter in Redis or the database so every server shares it, and answer with 429 and `Retry-After`. If a firewall or gateway already limits these paths, confirm the rule covers them.",
+    fix: "Limit attempts on the sign-in, password-reset and code routes by both account and IP address, for example 5 failures in 15 minutes. Most frameworks have this built in or as a small add-on. Keep the counter in Redis or the database so every server shares it, and answer with 429 and `Retry-After`. If a firewall or gateway already limits these paths, confirm the rule covers them.",
     effort: "M",
   },
   "auth_x_timing_safe_compare": {
     problem: "A secret or signature is compared with an ordinary equals check",
     why: "An ordinary comparison stops at the first wrong character, and that tiny time difference can help an attacker guess a key or signature piece by piece. It is hard to do over the internet, but the fix is one line.",
-    fix: "Use a constant-time comparison for signatures, API keys and shared secrets. In Node, hash both values with SHA-256 first so the lengths match, then call `crypto.timingSafeEqual(a, b)`. In Python use `hmac.compare_digest(a, b)`, in Ruby `ActiveSupport::SecurityUtils.secure_compare`, in PHP `hash_equals`.",
+    fix: "Use your language's constant-time comparison for signatures, API keys and shared secrets, in place of an ordinary equals. It is in the standard crypto library almost everywhere. Hash both values with SHA-256 first if they can be different lengths.",
     effort: "S",
   },
   "auth_x_mfa_available": {
     problem: "No second sign-in step was found in the code",
     why: "With a password alone, one leaked or reused password is enough to take over an account. This matters most for administrators and anyone who can see customer data.",
-    fix: "Offer an authenticator app or passkeys, and require one for administrators. Most providers have it ready to switch on: Supabase through `supabase.auth.mfa.enroll({ factorType: \"totp\" })`, Clerk and Auth0 in their dashboards. For your own sign-in, use `@simplewebauthn/server` or a TOTP library, and issue recovery codes. If your provider already enforces it, no code change is needed.",
+    fix: "Offer an authenticator app or passkeys, and require one for administrators. Most sign-in providers have it ready to switch on. For your own sign-in, use a maintained WebAuthn or TOTP library, and issue recovery codes. If your provider already enforces it, no code change is needed.",
     effort: "M",
   },
   "auth_x_password_reset_token_ttl": {
@@ -53,25 +53,25 @@ export const PLATFORM_AUTH_REPO_GUIDANCE: GuidanceTable = {
   "auth_x_oauth_state": {
     problem: "Third-party sign-in has no visible protection against forged callbacks",
     why: "Without a check that the reply belongs to the request that started it, an attacker can link their own Google or GitHub account to someone else's profile and get in later.",
-    fix: "Create a random `state` for every sign-in, keep it in a short-lived HttpOnly cookie, and reject the callback if it does not match. Send a PKCE `code_challenge` with `code_challenge_method=S256` as well. Auth.js, Passport's OAuth2 strategy with `state: true` and most provider SDKs do this for you, so prefer them to hand-written code.",
+    fix: "Create a random `state` for every sign-in, keep it in a short-lived HttpOnly cookie, and reject the callback if it does not match. Send a PKCE `code_challenge` with `code_challenge_method=S256` as well. Most sign-in libraries and provider SDKs do this for you, so prefer them to hand-written code.",
     effort: "M",
   },
   "auth_x_logout_invalidates": {
     problem: "Signing out may leave the old session working",
     why: "Someone who signs out on a shared computer expects to be safe. If only the cookie is cleared, a copy of the session or token taken earlier still opens the account.",
-    fix: "End the session on the server as well as clearing the cookie: `req.session.destroy(cb)` in Express, delete the session row for database sessions, or revoke the refresh token for JWTs. Test it by copying the cookie, signing out and calling an account route with the copy: it should return 401.",
+    fix: "End the session on the server as well as clearing the cookie: destroy the stored session, delete its row in the database, or revoke the refresh token for JWTs. Test it by copying the cookie, signing out and calling an account route with the copy: it should return 401.",
     effort: "S",
   },
   "auth_depth_session_cookie_flags": {
     problem: "The session cookie is missing some of its safety settings",
     why: "The session cookie is what keeps a customer signed in. Without these settings a script on the page can read it, or the browser can send it over an unencrypted connection.",
-    fix: "Set all three on the session cookie: `cookie: { httpOnly: true, secure: true, sameSite: \"lax\" }` in express-session, with `app.set(\"trust proxy\", 1)` when behind a proxy. If `secure: false` is only for local work, make it depend on `NODE_ENV`. Confirm in production by reading the `Set-Cookie` header in the browser's network tab.",
+    fix: "Set `HttpOnly`, `Secure` and `SameSite=Lax` on the session cookie in your framework's session settings. If `Secure` is off only for local work, make it depend on the environment. Behind a proxy, tell the framework to trust it, or it may think the site is on plain http. Confirm in production by reading the `Set-Cookie` header in the browser's network tab.",
     effort: "S",
   },
   "auth_depth_csrf_state_change": {
     problem: "No protection against forged form submissions was found",
     why: "Browsers attach cookies automatically, so another website may be able to submit a request as your signed-in customer, such as changing their email address.",
-    fix: "Set the session cookie to `SameSite=Lax` or `Strict`, never change data on a GET, and reject POST, PUT, PATCH and DELETE requests whose `Origin` header is not your own site. Add your framework's CSRF token where forms are used: Django and Rails include one, and `csrf-csrf` works for Express. Next.js Server Actions already compare the origin; your own route handlers do not.",
+    fix: "Set the session cookie to `SameSite=Lax` or `Strict`, never change data on a GET, and reject POST, PUT, PATCH and DELETE requests whose `Origin` header is not your own site. Turn on your framework's CSRF token where forms are used, and check nobody has switched it off for a route.",
     effort: "M",
   },
   "auth_depth_sensitive_reauthentication": {
@@ -95,7 +95,7 @@ export const PLATFORM_AUTH_REPO_GUIDANCE: GuidanceTable = {
   "auth_depth_session_absolute_expiry": {
     problem: "No maximum session length was found",
     why: "A session that renews every time it is used can last for ever. If one is stolen, the thief keeps access for as long as they keep using it.",
-    fix: "Store when each session was created and refuse it after a fixed limit, such as 30 days for customers and 12 hours for administrators, however active it is. A rolling cookie `maxAge` only covers idle time, so check `createdAt` on the server too. Auth.js, Supabase and Clerk have session lifetime settings to review.",
+    fix: "Store when each session was created and refuse it after a fixed limit, such as 30 days for customers and 12 hours for administrators, however active it is. A rolling cookie lifetime only covers idle time, so check the start time on the server too. Sign-in providers have session lifetime settings to review.",
     effort: "S",
   },
   "auth_depth_admin_step_up": {
@@ -107,7 +107,7 @@ export const PLATFORM_AUTH_REPO_GUIDANCE: GuidanceTable = {
   "auth_depth_oauth_redirect_allowlist": {
     problem: "The address people return to after sign-in may not be checked",
     why: "If the return address can be set to anything, a link that starts on your real site can end on a fake one. That makes phishing convincing, and it can leak sign-in codes.",
-    fix: "Never pass `callbackUrl` or `returnTo` straight to a redirect. Resolve it with `new URL(value, APP_URL)`, compare its `origin` with your own, and fall back to a fixed page if they differ. Register exact redirect addresses with each provider, with no wildcards. Test with `?callbackUrl=https://example.com` and `?callbackUrl=//example.com`: both must stay on your site.",
+    fix: "Never pass a `returnTo` or `next` value straight to a redirect. Resolve it against your own address, compare scheme and host with your own, and fall back to a fixed page if they differ. Register exact redirect addresses with each provider, with no wildcards. Test with `?next=https://example.com` and `?next=//example.com`: both must stay on your site.",
     effort: "S",
   },
   "web_jwt_verification": {

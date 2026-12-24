@@ -7,6 +7,7 @@ import { githubRepoLabel } from "@/lib/github";
 import { summariseScan } from "@/lib/plain-report";
 import { TIER_WORDS } from "@/lib/pulse-issues";
 import { STATUS_WORDS } from "@/lib/pulse-status-words";
+import { UNREAD_WHY, UNREAD_WORDS, type Unread } from "@/lib/pulse-unread";
 import type { ReleaseDecisionState } from "@/types/pulse";
 import type { ScanView } from "./use-scan-view";
 
@@ -18,6 +19,7 @@ import type { ScanView } from "./use-scan-view";
 export function renderScanHeader(v: ScanView) {
   const { gate, handleTitleChange, heroDated, issueCounts, issueTiers, llm, scan, scanTitle, setActiveTab, subject } = v;
   const s = summariseScan(scan.checks, 0, gate ? { decision: gate.decision, blocking: gate.blocking.length } : null, { urgent: issueTiers.P1, serious: issueTiers.P1 + issueTiers.P2 });
+  const headline = scan.unread ? UNREAD_WHY[scan.unread] : s.headline;
   const passing = scan.checks.filter((c) => c.status === "PASS").length;
   const delta = scan.previousHealthScore !== null && scan.healthScore !== null ? scan.healthScore - scan.previousHealthScore : 0;
   const link = scan.inputUrl && /^https?:\/\//.test(scan.inputUrl) ? scan.inputUrl : null;
@@ -26,6 +28,7 @@ export function renderScanHeader(v: ScanView) {
     subject,
     llm?.projectClassification ? llm.projectClassification.type : null,
     heroDated,
+    scan.scoringChanged ? "scoring has changed since the last scan" : null,
     delta !== 0 ? `${delta > 0 ? "up" : "down"} ${Math.abs(delta)} since the last scan` : null,
   ].filter(Boolean);
 
@@ -42,7 +45,7 @@ export function renderScanHeader(v: ScanView) {
   return (
     <section aria-label="Scan result" className="widget-card">
       <div className="flex items-start gap-4 p-4 sm:gap-6 sm:p-5">
-        {scan.healthScore !== null && <ScoreDial score={scan.healthScore} />}
+        {scan.healthScore !== null ? <ScoreDial score={scan.healthScore} /> : scan.unread ? <NoScore unread={scan.unread} /> : null}
         <div className="min-w-0 flex-1">
           <input
             aria-label="Project name"
@@ -57,10 +60,10 @@ export function renderScanHeader(v: ScanView) {
             {scan.inputUrl && scan.inputGithubRepo && <span> with {githubRepoLabel(scan.inputGithubRepo)}</span>}
             {facts.length > 0 && `${source ? " · " : ""}${facts.join(" · ")}`}
           </p>
-          <div className="mt-3 hidden sm:block">{verdict(s.headline, v)}</div>
+          <div className="mt-3 hidden sm:block">{verdict(headline, v)}</div>
         </div>
       </div>
-      <div className="px-4 pb-4 sm:hidden">{verdict(s.headline, v)}</div>
+      <div className="px-4 pb-4 sm:hidden">{verdict(headline, v)}</div>
       {scan.healthScore !== null && (
         <div className="grid grid-cols-3 border-t border-[var(--border-2)] sm:grid-cols-5">
           {counts.map((c) => (
@@ -90,7 +93,8 @@ const GATE_TONE: Record<ReleaseDecisionState, string> = {
 
 function verdict(headline: string, v: ScanView) {
   const { gate } = v;
-  if (!gate) return <p className="text-sm font-medium leading-6 text-[var(--text-1)]">{headline}</p>;
+  // Nothing was read, so nothing was decided: "Blocked" would be about Pulse, not the product.
+  if (!gate || v.scan.unread) return <p className="text-sm font-medium leading-6 text-[var(--text-1)]">{headline}</p>;
   const reasons = gate.decision === "BLOCKED" ? gate.blocking
     : gate.decision === "INCONCLUSIVE" ? gate.unverified
       : gate.conditional;
@@ -116,6 +120,15 @@ function verdict(headline: string, v: ScanView) {
         </ul>
       </details>
     </div>
+  );
+}
+
+/** Where the dial would be. A site nobody could open has no score, and 0 would read as a bad one. */
+function NoScore({ unread }: { unread: Unread }) {
+  return (
+    <p className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-[6px] border-[var(--surface-2)] p-1 text-center text-[10px] font-medium leading-3 text-[var(--text-2)] sm:h-20 sm:w-20 sm:text-[11px] sm:leading-[14px]">
+      {UNREAD_WORDS[unread]}
+    </p>
   );
 }
 

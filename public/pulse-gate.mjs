@@ -84,10 +84,14 @@ export function decide(verdict, o) {
   const extra = [];
   if (o.strict && gate.decision === "CONDITIONAL") extra.push("CONDITIONAL under --strict");
   if (o.failOnConfirmed && (verdict.confirmedIssues?.length ?? 0) > 0) extra.push(`${verdict.confirmedIssues.length} confirmed ${verdict.confirmedIssues.length === 1 ? "issue" : "issues"}`);
-  if (o.minScore > 0 && verdict.healthScore < o.minScore) extra.push(`health ${verdict.healthScore} is under ${o.minScore}`);
+  if (o.minScore > 0 && verdict.healthScore == null) extra.push("there is no health score, because Pulse could not open it");
+  else if (o.minScore > 0 && verdict.healthScore < o.minScore) extra.push(`health ${verdict.healthScore} is under ${o.minScore}`);
   if (extra.length > 0) return { code: 4, text: `Failed: ${extra.join("; ")}.` };
   return { code: 0, text: `Passed (${gate.decision}).` };
 }
+
+/** A target Pulse could not open has no score, which is not the same as 0. */
+const score = (v) => (v.healthScore == null ? "couldn't open it" : `${v.healthScore}/100`);
 
 /** Text from a scanned page can hold anything: keep it on one line, out of the markup around it. */
 const flat = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
@@ -108,7 +112,7 @@ export function summaryMarkdown(verdict, result, o) {
   const list = (items) => items.map((i) => `- **${md(i.problem)}** (${md(i.priority)})${i.fix ? `<br>${md(i.fix)}` : ""}`).join("\n");
   const out = [
     `## ${result.code === 0 ? "✅" : "❌"} Pulse: ${md(result.text)}`,
-    `| Scanned | Decision | Health | Coverage |\n|---|---|---|---|\n| ${md(verdict.url)} | ${verdict.gate?.decision ?? "none"} | ${verdict.healthScore}/100 | ${verdict.gate?.metrics?.coverage ?? 0}% |`,
+    `| Scanned | Decision | Health | Coverage |\n|---|---|---|---|\n| ${md(verdict.url)} | ${verdict.gate?.decision ?? "none"} | ${score(verdict)} | ${verdict.gate?.metrics?.coverage ?? 0}% |`,
   ];
   if (c?.comparedWith) {
     out.push(`Compared with the scan of ${c.comparedWith.scannedAt.slice(0, 10)}: **${c.newIssues.length} new**, ${c.fixed.length} fixed, ${c.stillOpen} still open${c.notCheckedBefore ? `, ${c.notCheckedBefore} not checked last time` : ""}${c.setAside ? `, ${c.setAside} set aside by the team` : ""}.`);
@@ -123,10 +127,11 @@ export function summaryMarkdown(verdict, result, o) {
 
 function printVerdict(v) {
   const gate = v.gate;
+  const verdictScore = v.healthScore == null ? score(v) : `${gate?.metrics?.health}/100`;
   console.log(`\nPulse: ${flat(v.url)}`);
   if (gate?.decision) {
     console.log(`  Decision: ${gate.decision}   (policy ${gate.policy.id}@${gate.policy.version})`);
-    console.log(`  Health ${gate.metrics.health}/100, coverage ${gate.metrics.coverage}%`);
+    console.log(`  Health ${verdictScore}, coverage ${gate.metrics.coverage}%`);
   }
   console.log(`  ${flat(v.summary)}`);
   const section = (title, lines) => { if (lines?.length) { console.log(`  ${title}:`); for (const l of lines) console.log(`    • ${flat(l)}`); } };

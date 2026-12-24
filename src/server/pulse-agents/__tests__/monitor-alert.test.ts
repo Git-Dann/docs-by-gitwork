@@ -25,4 +25,8 @@ describe("a Pulse monitor's alert (§468)", () => {
   it("still alerts when the score falls past the threshold", () => {
     expect(evaluateMonitorAlert({ ...base, newScore: 74, prevCriticalKeys: null, newCriticalKeys: [] }).alert).toBe(true);
   });
+  it("doesn't call it a fall when the scoring changed, but still names a new problem", () => {
+    expect(evaluateMonitorAlert({ ...base, newScore: 40, scoringChanged: true, prevCriticalKeys: ["hsts"], newCriticalKeys: ["hsts"] })).toMatchObject({ alert: false, scoreDrop: 0 });
+    expect(evaluateMonitorAlert({ ...base, newScore: 40, scoringChanged: true, prevCriticalKeys: [], newCriticalKeys: ["rls"] }).reasons).toEqual(["1 new confirmed problem: Row-level security is on"]);
+  });
 });

@@ -1347,7 +1347,7 @@ export async function getPulseScan(scanId: string): Promise<{ scan: PulseScanRec
   return apiFetch<{ scan: PulseScanRecord }>(`/api/pulse/scans/${scanId}`);
 }
 
-export interface PulseScanHistoryPoint { id: string; completedAt: string | null; healthScore: number | null }
+export interface PulseScanHistoryPoint { id: string; completedAt: string | null; healthScore: number | null; newScoring?: boolean }
 export async function getPulseScanHistory(scanId: string): Promise<{ history: PulseScanHistoryPoint[] }> {
   return apiFetch<{ history: PulseScanHistoryPoint[] }>(`/api/pulse/scans/${scanId}/history`);
 }
@@ -1651,6 +1651,8 @@ export interface MonitorRecord {
   webhookUrl: string;
   digestEmails: string[];
   lastDigestAt: string | null;
+  /** When Pulse first couldn't open it. Null while it can. */
+  blockedSince?: string | null;
 }
 
 export async function listMonitors(): Promise<{ monitors: MonitorRecord[] }> {

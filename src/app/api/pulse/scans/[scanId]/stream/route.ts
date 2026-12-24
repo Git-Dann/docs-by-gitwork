@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { unreadFromChecks } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { requireScanAccess } from "@/server/pulse";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
@@ -149,7 +150,7 @@ export async function GET(
             if (!ok) return;
           }
 
-          if (!send(sseEvent("meta", { scan: scalars(scan), totalChecks: scan.checks.length }))) return;
+          if (!send(sseEvent("meta", { scan: { ...scalars(scan), ...(unreadFromChecks(scan.checks) ? { healthScore: null } : {}) }, totalChecks: scan.checks.length }))) return;
 
           if (scan.status !== "RUNNING") {
             send(sseEvent("complete", {}));

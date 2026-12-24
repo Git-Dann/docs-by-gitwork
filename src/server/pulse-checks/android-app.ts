@@ -29,6 +29,7 @@ import { escapeRegex } from "@/lib/escape-regex";
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
+import { movesLargeFiles, NO_LARGE_TRANSFERS } from "./heavy-use";
 import { isVendoredPath, nestsBlockComments, stripCStyleComments, sampleCoverage } from "./native-mobile";
 
 /** Below this sampled-file coverage, absence findings self-downgrade to LOW. */
@@ -1675,14 +1676,17 @@ function qualityChecks(ctx: AndroidContext): PulseScanCheckInput[] {
     /isActiveNetworkMetered|NET_CAPABILITY_NOT_METERED|NetworkType\.UNMETERED\b|NETWORK_TYPE_UNMETERED\b|setRequiredNetworkType\s*\(\s*UNMETERED\b|setAllowedOverMetered\s*\(\s*false|setAllowedNetworkTypes\s*\(\s*(?:DownloadManager\.)?(?:Request\.)?NETWORK_WIFI\s*\)/i.test(
       ctx.source,
     );
+  const largeFiles = movesLargeFiles(ctx.source);
   checks.push(absence(ctx, {
     category: CATEGORIES.PERFORMANCE,
     checkKey: "android_metered_network",
     label: "Large transfers respect metered connections",
     status: meteredGate
-      ? "PASS" : "WARN",
+      ? "PASS" : largeFiles ? "WARN" : "SKIPPED",
     detail: meteredGate
       ? `Metered-connection checks are present before large transfers.`
+      : !largeFiles
+      ? NO_LARGE_TRANSFERS
       : `No metered-network check found. Downloads and media prefetch then run identically on Wi-Fi and on cellular, ` +
         `which is what turns into "the app used all my data". Gate large transfers on ` +
         `ConnectivityManager.isActiveNetworkMetered, or a WorkManager constraint.`,

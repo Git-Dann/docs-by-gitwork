@@ -8,6 +8,7 @@ import { NotFoundError, canSeeAllClients, type EffectiveUser, getEffectiveUserOr
 import { Prisma } from "@prisma/client";
 import { resolveDocumentOwnerName, type DocumentOwnerIdentity } from "@/lib/document-owner";
 import { prisma } from "@/lib/prisma";
+import { withoutTracking } from "@/lib/pulse-clean-url";
 import { assignedClientIds } from "@/server/tasks";
 import { dispatchNotification } from "@/server/notifications";
 import { ensureBaseRecords } from "@/server/bootstrap";
@@ -21,6 +22,7 @@ import {
   getDefaultAssetPayload,
 } from "@/server/proposals";
 import { calculateHealthScore, SCAN_VERSION } from "@/server/pulse-scan";
+import { ecosystemOf } from "@/server/pulse-checks/ecosystem";
 import { guidanceFor } from "@/server/pulse-checks/guidance";
 import { resolveTargetMarkets, isJurisdictionCode, type JurisdictionCode } from "@/server/pulse-checks/jurisdictions";
 import { computeComplianceScorecard } from "@/server/pulse-checks/compliance-scorecard";
@@ -39,6 +41,9 @@ import { runUrlChecks } from "@/server/pulse-scan";
 import { reconcilePulseTasksAfterScan } from "@/server/tasks";
 import { projectWork, sortWork, type WorkItem } from "@/lib/pulse-work";
 import { countOpenFindingsForScans, issuesForScans } from "@/server/pulse-findings";
+import { seesScan, viewerFromScope, type ProjectViewer } from "@/server/pulse-project-access";
+import { realScore, scoreFacts, type ScoreFacts } from "@/server/pulse-score-facts";
+import { scoringChanged, unreadFromCaps, unreadFromChecks } from "@/lib/pulse-unread";
 import {
   sendPulseScanCompletedPush,
   sendPulseScanFailedPush,
@@ -93,6 +98,7 @@ function asJson<T>(value: Prisma.JsonValue | null | undefined, fallback: T): T {
 }
 
 export function serializePulseScan(record: PulseScanDbRecord): PulseScanRecord {
+  const unread = unreadFromChecks(record.checks) ?? unreadFromCaps((record.scoreBreakdown as { capsApplied?: unknown } | null)?.capsApplied);
   return {
     id: record.id,
     workspaceId: record.workspaceId,
@@ -110,8 +116,11 @@ export function serializePulseScan(record: PulseScanDbRecord): PulseScanRecord {
     startedAt: record.startedAt.toISOString(),
     completedAt: record.completedAt?.toISOString() ?? null,
     checksCompletedAt: record.checksCompletedAt?.toISOString() ?? null,
-    healthScore: record.healthScore,
+    // Scans stored before this was settled carry 0 for something Pulse never opened.
+    healthScore: unread ? null : record.healthScore,
     previousHealthScore: record.previousHealthScore ?? null,
+    unread,
+    scoringChanged: (record.agentData as { scoringChanged?: boolean } | null)?.scoringChanged ?? false,
     techStack: asJson<string[] | null>(record.techStack, null),
     llmAnalysis: asJson<PulseAnalysisOutput | null>(record.llmAnalysis, null),
     discoveryKit: (record.discoveryData as DiscoveryKit | null) ?? null,
@@ -160,17 +169,23 @@ export function serializePulseScan(record: PulseScanDbRecord): PulseScanRecord {
       controlId: check.controlId ?? null,
       detectorStatus: (check.detectorStatus as PulseScanCheckRecord["detectorStatus"]) ?? null,
       detectorDetail: check.detectorDetail ?? null,
-      guidance: guidanceFor(check),
+      guidance: guidanceFor(check, ecosystemOf(record)),
     })),
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString(),
   };
 }
 
+/** The columns a list row is made of. Everything else on a scan is JSON, megabytes of it across a list. */
+export const pulseListSelect = {
+  id: true, workspaceId: true, clientId: true, projectName: true, inputType: true, inputUrl: true, inputGithubRepo: true,
+  status: true, healthScore: true, generatedProposalId: true, isShared: true, shareToken: true, createdAt: true, updatedAt: true,
+  client: { select: { name: true } },
+} satisfies Prisma.PulseScanSelect;
+
 export function serializePulseScanListItem(
-  record: Prisma.PulseScanGetPayload<{
-    include: { client: { select: { name: true } } };
-  }>,
+  record: Prisma.PulseScanGetPayload<{ select: typeof pulseListSelect }>,
+  facts?: ScoreFacts,
 ): PulseScanListItem {
   return {
     id: record.id,
@@ -182,7 +197,9 @@ export function serializePulseScanListItem(
     inputUrl: record.inputUrl,
     inputGithubRepo: record.inputGithubRepo,
     status: record.status,
-    healthScore: record.healthScore,
+    healthScore: realScore(record.healthScore, facts),
+    unread: facts?.unread ?? null,
+    scoreVersion: facts?.scoreVersion ?? null,
     generatedProposalId: record.generatedProposalId,
     isShared: record.isShared,
     // Gated on isShared so an unshared scan's token never leaves the server, even
@@ -232,13 +249,12 @@ export async function listPulseScans(workspaceId: string, params?: {
           : scopedByClient
         : {}),
     },
-    include: {
-      client: { select: { name: true } },
-    },
+    select: pulseListSelect,
     orderBy: { createdAt: "desc" },
   });
 
-  return scans.map(serializePulseScanListItem);
+  const facts = await scoreFacts(scans.map((s) => s.id));
+  return scans.map((s) => serializePulseScanListItem(s, facts.get(s.id)));
 }
 
 /**
@@ -315,28 +331,35 @@ const scanTargetKey = targetKey;
  * Completed scans of the same target as `scan`, oldest first, matched with the shared
  * `targetKey` rule. History and diff used to match the raw URL exactly, so a scan of
  * `example.com/` had no history with `Example.com`.
+ *
+ * Only the scans `viewer` may see: a guest's scan of a client's address used to be given the
+ * team's own scores and findings as its history. Ones Pulse could not open are left out.
  */
-async function sameTargetScans(scan: { id?: string; workspaceId: string; inputType: string; inputUrl: string | null; inputGithubRepo: string | null; projectName: string }) {
+async function sameTargetScans(viewer: ProjectViewer, scan: { id?: string; workspaceId: string; inputType: string; inputUrl: string | null; inputGithubRepo: string | null; projectName: string }) {
   const key = targetKey(scan);
   const rows = await prisma.pulseScan.findMany({
     where: { workspaceId: scan.workspaceId, status: "COMPLETED", inputType: scan.inputType as Prisma.PulseScanWhereInput["inputType"] },
     orderBy: { completedAt: "asc" },
-    select: { id: true, completedAt: true, healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true },
+    select: { id: true, completedAt: true, healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true, clientId: true, triggeredByUserId: true },
   });
+  const same = rows.filter((r) => targetKey(r) === key && seesScan(viewer, r));
+  const facts = await scoreFacts(same.map((r) => r.id));
   // A site scanned with its code answers far more than the site alone, so the two are
   // one project but not one trend: only like is compared with like.
-  return rows.filter((r) => targetKey(r) === key && (r.id === scan.id || comparableScans(r, { inputGithubRepo: scan.inputGithubRepo })));
+  return same
+    .map((r) => ({ ...r, unread: facts.get(r.id)?.unread ?? null, scoreVersion: facts.get(r.id)?.scoreVersion ?? null }))
+    .filter((r) => comparableScans(r, { inputGithubRepo: scan.inputGithubRepo }));
 }
 
 /** Every project (one per scanned target), most urgent first, scoped like the scan list. */
 export async function getPulseProjects(workspaceId: string, params?: { clientIds?: string[] | null; triggeredByUserId?: string | null }): Promise<PulseProject[]> {
-  return withOpenFindings(buildProjects(await listPulseScans(workspaceId, params)));
+  return withOpenFindings(buildProjects(await listPulseScans(workspaceId, params)), viewerFromScope(params));
 }
 
 /** The serious open issues of every project, in the order to do them (src/lib/pulse-work.ts). */
 export async function getPulseWork(workspaceId: string, params: { clientIds?: string[] | null; triggeredByUserId?: string | null; viewerId: string | null }): Promise<WorkItem[]> {
   const projects = buildProjects(await listPulseScans(workspaceId, params));
-  const issues = await issuesForScans(projects.map((p) => p.latestCompletedScanId).filter((x): x is string => Boolean(x)));
+  const issues = await issuesForScans(projects.map((p) => p.latestCompletedScanId).filter((x): x is string => Boolean(x)), viewerFromScope(params));
   const taskIds = [...new Set([...issues.values()].flat().flatMap((i) => i.findings.map((f) => f.task?.id)).filter((x): x is string => Boolean(x)))];
   const mine = params.viewerId && taskIds.length
     ? new Set((await prisma.task.findMany({ where: { id: { in: taskIds }, assignees: { some: { id: params.viewerId } } }, select: { id: true } })).map((t) => t.id))
@@ -345,9 +368,9 @@ export async function getPulseWork(workspaceId: string, params: { clientIds?: st
 }
 
 /** Each project's open-findings figure, for its newest completed scan, in one batched read. */
-async function withOpenFindings(projects: PulseProject[]): Promise<PulseProject[]> {
+async function withOpenFindings(projects: PulseProject[], viewer: ProjectViewer): Promise<PulseProject[]> {
   const ids = projects.map((p) => p.latestCompletedScanId).filter((x): x is string => Boolean(x));
-  const counts = await countOpenFindingsForScans(ids);
+  const counts = await countOpenFindingsForScans(ids, viewer);
   return sortProjects(projects.map((p) => applyFindingCounts(p, p.latestCompletedScanId ? counts.get(p.latestCompletedScanId) ?? null : null)));
 }
 
@@ -359,7 +382,7 @@ export async function getProjectScans(
 ): Promise<{ project: PulseProject; scans: PulseScanListItem[] } | null> {
   const scans = (await listPulseScans(workspaceId, params)).filter((s) => targetKey(s) === key);
   if (scans.length === 0) return null;
-  return { project: (await withOpenFindings(buildProjects(scans)))[0], scans };
+  return { project: (await withOpenFindings(buildProjects(scans), viewerFromScope(params)))[0], scans };
 }
 
 /**
@@ -387,20 +410,22 @@ export async function getPulsePortfolio(
       ? { clientId: { in: params.clientIds.length ? params.clientIds : ["__none__"] } }
       : null;
 
-  const [scans, monitors] = await Promise.all([
+  const [rows, monitors] = await Promise.all([
     prisma.pulseScan.findMany({
       where: {
         workspaceId: workspace.id,
         ...(scopedByClient ? (mine ? { OR: [scopedByClient, { triggeredByUserId: mine }] } : scopedByClient) : {}),
       },
-      include: { client: { select: { name: true } } },
+      select: { id: true, clientId: true, projectName: true, inputType: true, inputUrl: true, inputGithubRepo: true, status: true, healthScore: true, createdAt: true, client: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
     }),
     prisma.pulseMonitor.findMany({
       where: { workspaceId: workspace.id },
-      select: { inputUrl: true, inputGithubRepo: true, isActive: true, lastHealthScore: true, alertThreshold: true },
+      select: { inputUrl: true, inputGithubRepo: true, isActive: true, lastHealthScore: true, lastScanId: true },
     }),
   ]);
+  const facts = await scoreFacts([...new Set([...rows.map((r) => r.id), ...monitors.flatMap((m) => (m.lastHealthScore === 0 && m.lastScanId ? [m.lastScanId] : []))])]);
+  const scans = rows.map((r) => ({ ...r, healthScore: realScore(r.healthScore, facts.get(r.id)), unread: facts.get(r.id)?.unread ?? null, scoreVersion: facts.get(r.id)?.scoreVersion ?? null }));
 
   // Monitor status indexed by target key (OR-combined when several watch one target).
   // ⚠️ Keyed with the same `targetKey` rule as the scans below. It used to be the lower-cased
@@ -412,7 +437,9 @@ export async function getPulsePortfolio(
     const prev = monitorByTarget.get(key) ?? { active: false, alerting: false };
     prev.active = prev.active || m.isActive;
     // alertThreshold is a drop-tolerance: a low last score means the watched target is unhealthy.
-    prev.alerting = prev.alerting || (m.isActive && m.lastHealthScore !== null && m.lastHealthScore < 50);
+    // A 0 from a night it could not be opened is not a low score.
+    const last = realScore(m.lastHealthScore, m.lastScanId ? facts.get(m.lastScanId) : undefined);
+    prev.alerting = prev.alerting || (m.isActive && last !== null && last < 50);
     monitorByTarget.set(key, prev);
   }
 
@@ -432,7 +459,9 @@ export async function getPulsePortfolio(
       .filter((s) => s.status === "COMPLETED" && s.healthScore !== null)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
     const scores = completed.map((s) => s.healthScore as number);
-    const delta = scores.length >= 2 ? scores[scores.length - 1] - scores[scores.length - 2] : null;
+    const [before, newest] = completed.slice(-2);
+    const newRules = completed.length >= 2 && scoringChanged(before.scoreVersion, newest.scoreVersion);
+    const delta = completed.length >= 2 && !newRules ? scores[scores.length - 1] - scores[scores.length - 2] : null;
 
     // Lowest *current* score across the group's distinct targets (attention signal).
     const latestByTarget = new Map<string, number>();
@@ -463,9 +492,11 @@ export async function getPulsePortfolio(
       scanCount: groupScans.length,
       latestScanId: latest.id,
       latestScore: latest.healthScore,
+      latestUnread: latest.unread,
       latestStatus: latest.status,
       lastScannedAt: latest.createdAt.toISOString(),
       delta,
+      scoringChanged: newRules,
       sparkline: scores.slice(-8),
       worstScore,
       monitor,
@@ -513,14 +544,18 @@ export async function renamePulseScan(id: string, workspaceId: string, projectNa
 
 /** Health-score history for the same target (URL / repo) in the workspace — powers
  *  the score-over-time trend. Read-only over existing scans; chronological. */
-export async function getScanHistory(scanId: string): Promise<{ id: string; completedAt: string | null; healthScore: number | null }[]> {
+export async function getScanHistory(scanId: string, viewer: ProjectViewer): Promise<{ id: string; completedAt: string | null; healthScore: number | null; newScoring?: boolean }[]> {
   const scan = await prisma.pulseScan.findUnique({
     where: { id: scanId },
     select: { workspaceId: true, inputType: true, inputUrl: true, inputGithubRepo: true, projectName: true },
   });
   if (!scan || scan.inputType === "FREE_TEXT") return [];
-  const rows = (await sameTargetScans(scan)).filter((r) => r.healthScore !== null);
-  return rows.slice(-12).map((r) => ({ id: r.id, completedAt: r.completedAt?.toISOString() ?? null, healthScore: r.healthScore }));
+  const rows = (await sameTargetScans(viewer, scan)).filter((r) => r.healthScore !== null).slice(-12);
+  return rows.map((r, i) => ({
+    id: r.id, completedAt: r.completedAt?.toISOString() ?? null, healthScore: r.healthScore,
+    // From here on the scores were worked out by newer rules.
+    ...(i > 0 && scoringChanged(rows[i - 1].scoreVersion, r.scoreVersion) ? { newScoring: true } : {}),
+  }));
 }
 
 /**
@@ -560,6 +595,9 @@ export async function recordStarterOutcomeIfApplicable(scanId: string): Promise<
       select: { id: true, healthScore: true, linkedStarterId: true },
     });
     if (!prev || prev.healthScore === null || !prev.linkedStarterId) return;
+    // A scan nothing could open, or scored by other rules, proves nothing about the Starter.
+    const facts = await scoreFacts([prev.id, scanId]);
+    if (facts.get(prev.id)?.unread || facts.get(scanId)?.unread || scoringChanged(facts.get(prev.id)?.scoreVersion, facts.get(scanId)?.scoreVersion)) return;
 
     await prisma.starterOutcome.upsert({
       where: { beforeScanId_afterScanId: { beforeScanId: prev.id, afterScanId: scanId } },
@@ -589,7 +627,7 @@ export async function recordStarterOutcomeIfApplicable(scanId: string): Promise<
  * probe that could not complete would be able to close a finding. `DiffCheck`
  * requires it so narrowing this select is a compile error.
  */
-export async function getScanDiff(scanId: string, againstScanId?: string | null): Promise<PulseScanDiff | null> {
+export async function getScanDiff(scanId: string, againstScanId: string | null, viewer: ProjectViewer): Promise<PulseScanDiff | null> {
   const checkSelect = { select: { checkKey: true, label: true, category: true, status: true, confidence: true } } as const;
   const current = await prisma.pulseScan.findUnique({
     where: { id: scanId },
@@ -605,7 +643,7 @@ export async function getScanDiff(scanId: string, againstScanId?: string | null)
   if (againstScanId) {
     prevId = againstScanId;
   } else {
-    const earlier = (await sameTargetScans(current)).filter((r) => r.completedAt && r.completedAt < current.completedAt!);
+    const earlier = (await sameTargetScans(viewer, current)).filter((r) => r.completedAt && r.completedAt < current.completedAt!);
     prevId = earlier[earlier.length - 1]?.id ?? null;
   }
   if (!prevId) return null;
@@ -616,15 +654,19 @@ export async function getScanDiff(scanId: string, againstScanId?: string | null)
   if (!prev) return null;
 
   const diff = diffChecks(prev.checks, current.checks);
+  const facts = await scoreFacts([prev.id, scanId]);
+  const [previousScore, currentScore] = [realScore(prev.healthScore, facts.get(prev.id)), realScore(current.healthScore, facts.get(scanId))];
+  const newRules = scoringChanged(facts.get(prev.id)?.scoreVersion, facts.get(scanId)?.scoreVersion);
 
   return {
     previousScanId: prev.id,
     previousCompletedAt: prev.completedAt?.toISOString() ?? null,
-    previousScore: prev.healthScore,
-    currentScore: current.healthScore,
+    previousScore,
+    currentScore,
     currentCompletedAt: current.completedAt.toISOString(),
     summary: describeDiff(diff),
-    scoreChange: (current.healthScore ?? 0) - (prev.healthScore ?? 0),
+    scoreChange: previousScore === null || currentScore === null || newRules ? null : currentScore - previousScore,
+    scoringChanged: newRules && previousScore !== null && currentScore !== null,
     fixed: diff.fixed,
     regressed: diff.regressed,
     newIssues: diff.newIssues,
@@ -692,11 +734,12 @@ export async function getPulseStats(workspaceId: string): Promise<PulseStatsResp
     }) as Promise<ScanSummary[]>,
     prisma.pulseScan.findMany({
       where: { workspaceId: workspace.id },
-      include: { client: { select: { name: true } } },
+      select: pulseListSelect,
       orderBy: { createdAt: "desc" },
       take: 5,
     }),
   ]);
+  const facts = await scoreFacts(allScans.map((s) => s.id));
 
   const completedAll = (allScans as ScanSummary[]).filter((s: ScanSummary) => s.status === "COMPLETED");
   // Each project counts once, at its latest score. Averaging every scan let a site scanned
@@ -708,7 +751,7 @@ export async function getPulseStats(workspaceId: string): Promise<PulseStatsResp
     if (!cur || sc.createdAt > cur.createdAt) latestPerTarget.set(k, sc);
   }
   const completed = [...latestPerTarget.values()];
-  const withScore = completed.filter((s: ScanSummary) => s.healthScore !== null);
+  const withScore = completed.filter((s: ScanSummary) => realScore(s.healthScore, facts.get(s.id)) !== null);
 
   const avgHealthScore = withScore.length
     ? Math.round(withScore.reduce((sum: number, s: ScanSummary) => sum + (s.healthScore ?? 0), 0) / withScore.length)
@@ -735,7 +778,7 @@ export async function getPulseStats(workspaceId: string): Promise<PulseStatsResp
     awaitingFollowUp: completed.filter((s: ScanSummary) => !s.generatedProposalId).length,
     totalCriticalGaps,
     healthTiers,
-    recentScans: recentScansRaw.map(serializePulseScanListItem),
+    recentScans: recentScansRaw.map((s) => serializePulseScanListItem(s, facts.get(s.id))),
   };
 }
 
@@ -785,6 +828,7 @@ export async function getIndustryBenchmarks(workspaceId: string, scanId: string)
     select: { id: true, status: true, healthScore: true, platform: true },
   });
   if (!scan || scan.status !== "COMPLETED" || scan.healthScore === null) return null;
+  if ((await scoreFacts([scanId])).get(scanId)?.unread) return null;
 
   const since = new Date(Date.now() - BENCHMARK_WINDOW_DAYS * 24 * 60 * 60 * 1000);
   // Selects only the score — the previous implementation pulled `llmAnalysis` for
@@ -800,9 +844,13 @@ export async function getIndustryBenchmarks(workspaceId: string, scanId: string)
         id: { not: scanId },
         ...(platform ? { platform } : {}),
       },
-      select: { healthScore: true },
+      select: { id: true, healthScore: true },
       orderBy: { createdAt: "desc" },
       take: 5000,
+    }).then(async (peers) => {
+      // Sites Pulse could not open, and scores from other rules, are not peers.
+      const facts = await scoreFacts([scanId, ...peers.map((p) => p.id)]);
+      return peers.filter((p) => !facts.get(p.id)?.unread && !scoringChanged(facts.get(p.id)?.scoreVersion, facts.get(scanId)?.scoreVersion));
     });
 
   let widened = false;
@@ -838,6 +886,9 @@ export async function getIndustryBenchmarks(workspaceId: string, scanId: string)
   };
 }
 
+/** Said once for every caller: what is stored and what is scanned are the same address, without tracking tags. */
+const cleanAddress = <T extends { inputUrl?: string }>(input: T): T => (input.inputUrl ? { ...input, inputUrl: withoutTracking(input.inputUrl) } : input);
+
 export async function createPulseScanRecord(input: {
   projectName: string;
   inputType: "URL" | "GITHUB_REPO" | "FREE_TEXT";
@@ -857,7 +908,10 @@ export async function createPulseScanRecord(input: {
   triggeredByUserId?: string | null;
   /** The workspace the scan belongs to, and whose AI settings it runs on. */
   workspaceId: string;
+  /** Who asked, when they may not see every client: the score before must be one they may see. */
+  viewer?: ProjectViewer;
 }): Promise<{ scan: PulseScanRecord; aiConfig: { provider: "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL"; apiKey: string | null; model: string; baseUrl: string | null } }> {
+  input = cleanAddress(input);
   const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: input.workspaceId } });
   // Use only what the workspace has explicitly configured — no silent fallbacks.
   const p = (input.aiProvider ?? workspace.aiProvider ?? "ANTHROPIC") as "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL";
@@ -889,7 +943,7 @@ export async function createPulseScanRecord(input: {
   // It matched the raw URL exactly, so `example.com/` had no previous score after a scan of
   // `Example.com`, while the project list and history called them one project.
   const newTargetKey = targetKey({ inputUrl: input.inputUrl ?? null, inputGithubRepo: input.inputGithubRepo ?? null, projectName: input.projectName });
-  const previousScan = input.inputType !== "FREE_TEXT"
+  const earlier = input.inputType !== "FREE_TEXT"
     ? (await prisma.pulseScan.findMany({
         where: {
           workspaceId: workspace.id,
@@ -900,9 +954,14 @@ export async function createPulseScanRecord(input: {
           ...(platform ? { platform } : {}),
         },
         orderBy: { createdAt: "desc" },
-        select: { healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true },
-      })).find((s) => targetKey(s) === newTargetKey && comparableScans(s, { inputGithubRepo: input.inputGithubRepo ?? null })) ?? null
-    : null;
+        select: { id: true, healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true, clientId: true, triggeredByUserId: true },
+      })).filter((s) => targetKey(s) === newTargetKey && seesScan(input.viewer ?? null, s))
+    : [];
+  const facts = await scoreFacts(earlier.map((s) => s.id));
+  const previousScan = earlier.find((s) => comparableScans({ ...s, unread: facts.get(s.id)?.unread }, { inputGithubRepo: input.inputGithubRepo ?? null })) ?? null;
+  // Scored by older rules: no "down 20 since the last scan", which would be the rules' doing.
+  const newRules = previousScan !== null && previousScan.healthScore !== null
+    && scoringChanged(facts.get(previousScan.id)?.scoreVersion, computeScoreBreakdown([]).scoreVersion);
 
   // A name Pulse made up for a store link (the store's host) becomes the readable
   // name from the link now, and the store's own name once the listing is read. A
@@ -924,7 +983,8 @@ export async function createPulseScanRecord(input: {
       platform: platform ?? null,
       status: "RUNNING",
       scanVersion: SCAN_VERSION,
-      previousHealthScore: previousScan?.healthScore ?? null,
+      previousHealthScore: newRules ? null : previousScan?.healthScore ?? null,
+      ...(newRules ? { agentData: { scoringChanged: true } } : {}),
       competitorUrls: input.competitorUrls && input.competitorUrls.length > 0
         ? (input.competitorUrls as unknown as Prisma.InputJsonValue)
         : Prisma.JsonNull,
@@ -1024,6 +1084,9 @@ export async function reanalysePulseScan(
   });
   if (!existing) throw new NotFoundError("Scan not found.");
   if (existing.status !== "COMPLETED") throw new Error("Only completed scans can be re-analysed.");
+  if (unreadFromChecks(existing.checks)) {
+    throw Object.assign(new Error("Pulse couldn't open this, so there is nothing to write about. Run the scan again first."), { status: 409 });
+  }
 
   // The scan's own workspace and AI keys, never Gitwork's whoever owns the scan.
   const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: existing.workspaceId } });
@@ -1136,8 +1199,9 @@ export async function reanalysePulseScan(
   const updated = await prisma.pulseScan.update({
     where: { id: scanId },
     data: {
-      llmAnalysis: llmAnalysis ? (llmAnalysis as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
-      discoveryData: discoveryKit ? (discoveryKit as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
+      // Only what was written this time. A failed try used to blank the write-up it was replacing.
+      ...(llmAnalysis ? { llmAnalysis: llmAnalysis as unknown as Prisma.InputJsonValue } : {}),
+      ...(discoveryKit ? { discoveryData: discoveryKit as unknown as Prisma.InputJsonValue } : {}),
       agentData: {
         ...(((fresh ?? existing).agentData as object) ?? {}),
         aiError: aiError ?? undefined,
@@ -1163,10 +1227,10 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
  * Run a scan's analysis reading GitHub as the scan's own workspace (§353): Gitwork's server token
  * for Gitwork, the business's connected token (or none) for anyone else.
  */
-export async function runAnalysis(...args: Parameters<typeof runAnalysisAsWorkspace>) {
-  const owner = await prisma.pulseScan.findUnique({ where: { id: args[0] }, select: { workspaceId: true } });
+export async function runAnalysis(...[id, input, ...rest]: Parameters<typeof runAnalysisAsWorkspace>) {
+  const owner = await prisma.pulseScan.findUnique({ where: { id }, select: { workspaceId: true } });
   const { withWorkspaceGithub } = await import("@/server/github-scope");
-  return withWorkspaceGithub(owner?.workspaceId, () => runAnalysisAsWorkspace(...args));
+  return withWorkspaceGithub(owner?.workspaceId, () => runAnalysisAsWorkspace(id, cleanAddress(input), ...rest));
 }
 
 async function runAnalysisAsWorkspace(
@@ -1199,8 +1263,10 @@ async function runAnalysisAsWorkspace(
     // bail out early rather than corrupting results with double-writes.
     const staleScan = await prisma.pulseScan.findUnique({
       where: { id: scanId },
-      select: { status: true, startedAt: true, targetMarkets: true, workspaceId: true, projectName: true },
+      select: { status: true, startedAt: true, targetMarkets: true, workspaceId: true, projectName: true, agentData: true },
     });
+    // Set when the scan was made (createPulseScanRecord), and agentData is written whole below.
+    const carried = (staleScan?.agentData as { scoringChanged?: boolean } | null)?.scoringChanged ? { scoringChanged: true } : {};
     if (staleScan && staleScan.status !== "RUNNING") return;
     runStartedAt = staleScan?.startedAt;
     const workspaceId = staleScan?.workspaceId;
@@ -1346,6 +1412,8 @@ async function runAnalysisAsWorkspace(
     }
 
     const healthScore = calculateHealthScore(allChecks);
+    // Nothing was read, so there is no score, and nothing for an AI to write about.
+    const unread = unreadFromChecks(allChecks);
     // Jurisdiction compliance: effective markets = declared (authoritative) else
     // auto-detected. Scorecard + score breakdown are deterministic (no AI).
     const effectiveMarkets = resolveTargetMarkets(declaredMarkets, detectedMarkets).effective;
@@ -1401,10 +1469,10 @@ async function runAnalysisAsWorkspace(
     const checksDone = await prisma.pulseScan.updateMany({
       where: thisRun(),
       data: {
-        healthScore: isDescription ? null : healthScore,
+        healthScore: isDescription || unread ? null : healthScore,
         checksCompletedAt: new Date(),
         techStack: techStack as unknown as Prisma.InputJsonValue,
-        agentData: { codeInsights, codeHealth, deployInsights, browserInsights, speedLab, cookies, evidence, pages, productMap, ...fixFactsForAgentData(fixFacts) } as unknown as Prisma.InputJsonValue,
+        agentData: { ...carried, codeInsights, codeHealth, deployInsights, browserInsights, speedLab, cookies, evidence, pages, productMap, ...fixFactsForAgentData(fixFacts) } as unknown as Prisma.InputJsonValue,
         detectedMarkets: detectedMarkets.length > 0 ? (detectedMarkets as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         complianceScorecard: complianceScorecard.length > 0 ? (complianceScorecard as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         scoreBreakdown: isDescription ? Prisma.JsonNull : (scoreBreakdown as unknown as Prisma.InputJsonValue),
@@ -1418,7 +1486,7 @@ async function runAnalysisAsWorkspace(
     // A web PAGE only: a screenshot critique of Apple's listing page or of a JSON response
     // says nothing about the product.
     const visualPromise: Promise<VisualAgentInsights | null> =
-      input.inputType === "URL" && input.inputUrl && !detectStoreTarget(input.inputUrl) && relevance?.target !== "api"
+      input.inputType === "URL" && input.inputUrl && !unread && !detectStoreTarget(input.inputUrl) && relevance?.target !== "api"
         ? runVisualAgent(input.inputUrl, aiConfig, workspaceId).catch(() => null)
         : Promise.resolve(null);
 
@@ -1431,13 +1499,13 @@ async function runAnalysisAsWorkspace(
               try {
                 const resolvedUrl = (await assertScannableUrl(url)).url;
                 const result = await withTimeout(runUrlChecks(resolvedUrl), 90_000, `competitor scan for ${resolvedUrl}`);
-                const score = calculateHealthScore(result.checks);
+                const score = unreadFromChecks(result.checks) ? null : calculateHealthScore(result.checks);
                 const pass = result.checks.filter((c) => c.status === "PASS").length;
                 const warn = result.checks.filter((c) => c.status === "WARN").length;
                 const fail = result.checks.filter((c) => c.status === "FAIL").length;
                 return { url: resolvedUrl, healthScore: score, checksPass: pass, checksWarn: warn, checksFail: fail, techStack: result.techStack };
               } catch {
-                return { url, healthScore: 0, checksPass: 0, checksWarn: 0, checksFail: 0, techStack: [] };
+                return { url, healthScore: null, checksPass: 0, checksWarn: 0, checksFail: 0, techStack: [] };
               }
             }),
           )
@@ -1447,7 +1515,7 @@ async function runAnalysisAsWorkspace(
     // This runs in parallel with competitor work via Promise.all below.
     // Credentials are NEVER stored — only the extracted page content is passed to the AI.
     let authContent: AuthPageContent | null = null;
-    if (input.testEmail && input.testPassword && input.inputType === "URL" && input.inputUrl) {
+    if (!unread && input.testEmail && input.testPassword && input.inputType === "URL" && input.inputUrl) {
       try {
         const authResult = await withTimeout(
           runAuthAgent(input.inputUrl, input.testEmail, input.testPassword),
@@ -1466,6 +1534,7 @@ async function runAnalysisAsWorkspace(
     // wipes out the Phase 1 checks. On failure analysis is null (no mock shown).
     // Hard limit: 200s — covers Opus on a slow API day (typically 90-160s for full response).
     async function safeAnalyse(): Promise<{ analysis: PulseAnalysisOutput | null; aiError: string | null }> {
+      if (unread) return { analysis: null, aiError: null };
       try {
         const analysis = await withTimeout(
           analyseWithClaude(
@@ -1591,7 +1660,7 @@ async function runAnalysisAsWorkspace(
         pricingBands: pricingBands.length > 0 ? (pricingBands as unknown as Prisma.InputJsonValue) : Prisma.JsonNull,
         // Authenticated page signals are intentionally ephemeral. They are
         // locally redacted, used for this synthesis call, and never persisted.
-        agentData: { codeInsights, codeHealth, deployInsights, browserInsights, speedLab, cookies, evidence, pages, productMap, ...fixFactsForAgentData(fixFacts), visualInsights, aiError: aiError ?? undefined } as unknown as Prisma.InputJsonValue,
+        agentData: { ...carried, codeInsights, codeHealth, deployInsights, browserInsights, speedLab, cookies, evidence, pages, productMap, ...fixFactsForAgentData(fixFacts), visualInsights, aiError: aiError ?? undefined } as unknown as Prisma.InputJsonValue,
       },
     });
     if (completed.count === 0) return; // cancelled or retried while the AI was running
@@ -1634,13 +1703,15 @@ async function runAnalysisAsWorkspace(
           checks: { where: { status: "FAIL" }, select: { id: true } },
         },
       });
-      if (finalScan) {
+      // A monitor's run that couldn't open the site is its own alert's to tell, once (monitor.ts).
+      if (finalScan && !(unread && !finalScan.triggeredByUserId)) {
         await sendPulseScanCompletedPush({
           scanId: finalScan.id,
           workspaceId: finalScan.workspaceId,
           triggeredByUserId: finalScan.triggeredByUserId,
           projectName: finalScan.projectName,
           healthScore: finalScan.healthScore,
+          unread: Boolean(unread),
           previousHealthScore: finalScan.previousHealthScore,
           failedCheckCount: finalScan.checks.length,
         });
@@ -1689,7 +1760,8 @@ async function runAnalysisAsWorkspace(
           errorMessage: true,
         },
       });
-      if (failedScan) {
+      // As above: a repository a monitor can't read is said once, by the monitor.
+      if (failedScan && !(errorCode === "REPO_UNREADABLE" && !failedScan.triggeredByUserId)) {
         await sendPulseScanFailedPush({
           scanId: failedScan.id,
           workspaceId: failedScan.workspaceId,

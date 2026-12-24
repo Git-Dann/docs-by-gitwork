@@ -1,6 +1,8 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
+import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { getScanDiff, requireScanAccess } from "@/server/pulse";
+import { projectViewer } from "@/server/pulse-project-access";
 
 export const dynamic = "force-dynamic";
 
@@ -18,7 +20,7 @@ export async function GET(
     await requireScanAccess(request, scanId);
     const against = request.nextUrl.searchParams.get("against");
     if (against) await requireScanAccess(request, against);
-    const diff = await getScanDiff(scanId, against);
+    const diff = await getScanDiff(scanId, against, await projectViewer(await getEffectiveUserOrNull(request)));
     return apiOk({ diff });
   } catch (error) {
     return fromError(error);

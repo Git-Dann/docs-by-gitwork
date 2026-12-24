@@ -1,5 +1,6 @@
 "use client";
 
+import { marketResult, marketTone } from "@/lib/pulse-market";
 import { cn } from "@/lib/format";
 import { AI_MATURITY_LABELS } from "@/types/pulse";
 import { CodeHealthPanel } from "@/components/pulse/code-health-panel";
@@ -81,10 +82,10 @@ export function renderSummaryAnnotations(v: ScanView) {
               return (
                 <span className="inline-flex items-center gap-2" title={`Health score across ${vals.length} scans`}>
                   <svg width={w} height={h} viewBox={`0 0 ${w} ${h}`} className="overflow-visible">
-                    <polyline points={pts} fill="none" stroke={up ? "#10b981" : "#ef4444"} strokeWidth="1.5" />
+                    <polyline points={pts} fill="none" stroke={last === first ? "#94a3b8" : up ? "#10b981" : "#ef4444"} strokeWidth="1.5" />
                   </svg>
-                  <span className={cn("text-xs font-medium tabular-nums", up ? "text-emerald-600" : "text-red-600")}>
-                    {up ? "▲" : "▼"} {Math.abs(last - first)} over {vals.length}
+                  <span className={cn("text-xs font-medium tabular-nums", last === first ? "text-[var(--text-3)]" : up ? "text-emerald-600" : "text-red-600")}>
+                    {last === first ? "No change" : `${up ? "▲" : "▼"} ${Math.abs(last - first)}`} over {vals.length} scans
                   </span>
                 </span>
               );
@@ -136,13 +137,13 @@ export function renderOverviewDashboard(v: ScanView) {
               asks "which part of this is the problem?" — the question the whole
               rollup exists to answer. On the Checks tab it would sit above the
               wall it is meant to save you reading. */}
-          {inSummary && <PillarStrip checks={scan.checks} num={sectionNo()} />}
+          {inSummary && !scan.unread && <PillarStrip checks={scan.checks} headline={scan.healthScore} scoreVersion={scan.scoreBreakdown?.scoreVersion} num={sectionNo()} />}
 
           {/* Repo scans: the full-checkout measure and its tech-debt register. */}
           {inTechnical && scan.codeHealth && <CodeHealthPanel report={scan.codeHealth} num={sectionNo()} showMoney />}
 
           {/* COMPLIANCE BY MARKET — per-jurisdiction posture; deep-links to the Compliance tab */}
-          {inSummary && scorecard.length > 0 && (
+          {inSummary && !scan.unread && scorecard.length > 0 && (
             <button
               type="button"
               onClick={() => setActiveTab("compliance")}
@@ -151,20 +152,21 @@ export function renderOverviewDashboard(v: ScanView) {
               <div className="widget-header">
                 <span className="widget-header-label">{`${sectionNo()} // COMPLIANCE BY MARKET`}</span>
                 <span className={cn("widget-header-right", complianceMissing > 0 ? "text-amber-600" : "text-emerald-600")}>
-                  {complianceMissing > 0 ? `${complianceMissing} missing` : "all clear"}<span className="hidden sm:inline"> · details</span> →
+                  {complianceMissing > 0 ? `${complianceMissing} missing` : "nothing found missing"}<span className="hidden sm:inline"> · details</span> →
                 </span>
               </div>
               <div className="widget-body">
                 <div className="flex flex-wrap gap-2">
                   {scorecard.map((e) => {
-                    const tone = e.compliancePct >= 80 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-                      : e.compliancePct >= 50 ? "border-amber-200 bg-amber-50 text-amber-700"
-                      : "border-red-200 bg-red-50 text-red-700";
+                    const tone = {
+                      good: "border-emerald-200 bg-emerald-50 text-emerald-700",
+                      fair: "border-amber-200 bg-amber-50 text-amber-700",
+                      poor: "border-red-200 bg-red-50 text-red-700",
+                    }[marketTone(e)];
                     return (
                       <div key={e.jurisdiction} className={cn("flex items-center gap-2 rounded-[8px] border px-3 py-1.5", tone)}>
                         <span className="text-sm font-semibold">{e.label}</span>
-                        <span className="text-xs tabular-nums opacity-80">{e.compliancePct}%</span>
-                        {e.failing > 0 && <span className="text-[11px] font-medium">· {e.failing} missing</span>}
+                        <span className="text-xs tabular-nums opacity-80">{marketResult(e)}</span>
                       </div>
                     );
                   })}

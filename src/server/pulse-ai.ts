@@ -1,3 +1,4 @@
+import { rivalScore } from "@/lib/pulse-unread";
 import Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import type { AuthenticatedPageSignals } from "@/server/pulse-agents/auth-content";
@@ -1180,7 +1181,7 @@ export async function generateCompetitorComparison(
   if (workspaceId) await assertAiBudget(workspaceId); // §376
 
   const competitorLines = input.competitors
-    .map((c, i) => `Competitor ${i + 1}: ${c.url} — score ${c.healthScore}/100, pass ${c.checksPass}/${c.checksPass + c.checksWarn + c.checksFail}, tech: ${c.techStack.join(", ") || "unknown"}`)
+    .map((c, i) => rivalScore(c) === null ? `Competitor ${i + 1}: ${c.url}: the site could not be opened, so it has no score and nothing is known about it. Do not compare against it.` : `Competitor ${i + 1}: ${c.url} — score ${c.healthScore}/100, pass ${c.checksPass}/${c.checksPass + c.checksWarn + c.checksFail}, tech: ${c.techStack.join(", ") || "unknown"}`)
     .join("\n");
 
   const userMessage = `Compare the following projects and return a JSON competitor analysis.

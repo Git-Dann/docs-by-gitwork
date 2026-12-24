@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCan, canManagePulse, canGenerateAi, canSeeAllClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { projectViewer } from "@/server/pulse-project-access";
 import { assertClientAccess } from "@/server/client-assignments";
 import { assignedClientIds } from "@/server/tasks";
 import { pulseScanCreateSchema } from "@/server/validators";
@@ -77,6 +78,7 @@ export async function POST(request: NextRequest) {
       // attribution only picked push targets — but the scan list now scopes on it, so a
       // web scan attributed to nobody is a scan its author cannot find.
       triggeredByUserId: requestUser?.id ?? scanUser?.id ?? null,
+      viewer: await projectViewer(scanUser),
     });
 
     after(() =>

@@ -12,14 +12,16 @@ const db = vi.hoisted(() => ({
   states: [] as Record<string, unknown>[],
   tasks: [] as Record<string, unknown>[],
   created: [] as Record<string, unknown>[],
+  assigned: [] as string[],
 }));
 
+vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
     pulseScan: {
       findUnique: async () => db.scan,
-      findMany: async ({ where }: { where: { id: { in: string[] } } }) => { db.queries++; return db.scans.filter((s) => where.id.in.includes(s.id as string)); },
+      findMany: async ({ where }: { where: { id?: { in: string[] } } }) => { db.queries++; return where.id ? db.scans.filter((s) => where.id!.in.includes(s.id as string)) : db.scans; },
     },
     pulseScanCheck: {
       findMany: async ({ where }: { where: { scanId?: { in: string[] }; checkKey?: { in: string[] } } }) => {
@@ -48,6 +50,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("@/server/tasks", () => ({
+  assignedClientIds: async () => db.assigned,
   createTask: async (_u: unknown, input: Record<string, unknown>) => {
     const t = { id: `t${db.tasks.length + 1}`, status: "TODO", title: input.title, clientId: input.clientId, metadata: input.metadata, assignees: [], client: { slug: "acme" } };
     db.tasks.push(t);
@@ -56,9 +59,9 @@ vi.mock("@/server/tasks", () => ({
   },
 }));
 
-import { countOpenFindingsForScans, getFindingStates, sendFindingToBoard, setFindingDecision } from "@/server/pulse-findings";
+import { countOpenFindingsForScans, getFindingStates, issuesForScans, sendFindingToBoard, setFindingDecision } from "@/server/pulse-findings";
 
-const user = { id: "u1", role: "ADMIN" } as unknown as Parameters<typeof sendFindingToBoard>[0];
+const user = { id: "u1", role: "ADMIN", permissions: ["seeAllClients"] } as unknown as Parameters<typeof sendFindingToBoard>[0];
 
 function scan(id: string, clientId: string | null = "c1", createdAt = new Date("2026-10-01")) {
   return {
@@ -87,14 +90,14 @@ describe("finding storage", () => {
   it("a decision made on one scan is read back for the next scan of the same project", async () => {
     await setFindingDecision(user, "s1", "csp_header", "ACCEPTED_RISK", "internal tool only");
     db.scan = { ...scan("s2"), inputUrl: "https://example.com" }; // same site, different spelling
-    const { states } = await getFindingStates("s2");
+    const { states } = await getFindingStates("s2", null);
     expect(states).toEqual([expect.objectContaining({ checkKey: "csp_header", decision: "ACCEPTED_RISK", note: "internal tool only", decidedByName: "Dan" })]);
   });
 
   it("reopening clears the decision and its note", async () => {
     await setFindingDecision(user, "s1", "csp_header", "FALSE_POSITIVE", "wrong");
     await setFindingDecision(user, "s1", "csp_header", null, "ignored");
-    const { states } = await getFindingStates("s1");
+    const { states } = await getFindingStates("s1", null);
     expect(states[0]).toMatchObject({ decision: null, note: null });
   });
 
@@ -109,6 +112,17 @@ describe("finding storage", () => {
     expect(second).toEqual({ taskId: first.taskId, created: false });
     expect(db.created).toHaveLength(1);
     expect(db.created[0]).toMatchObject({ clientId: "c1", title: `[Pulse] ${GUIDANCE.get("csp_header")!.problem}`, priority: "HIGH" });
+  });
+
+  it("the task and the to-do list say how to fix it in the project's own language", async () => {
+    const c = { checkKey: "has_dependabot", label: "Dependabot", category: "Code Quality", status: "WARN", detail: "none", evidence: null };
+    const app = { ...scan("s1"), inputUrl: null, inputGithubRepo: "acme/app", techStack: ["Flutter", "Dart"], platform: "CROSS_PLATFORM_MOBILE", checks: [c] };
+    db.scan = app;
+    db.scans = [app];
+    db.checks = [{ ...c, scanId: "s1" }];
+    await sendFindingToBoard(user, "s1", "has_dependabot");
+    expect(JSON.stringify(db.created[0])).toContain('package-ecosystem: \\\"pub\\\"');
+    expect((await issuesForScans(["s1"], null)).get("s1")![0]!.fix).toContain('"pub"');
   });
 
   it("one decision covers every check of an issue the scan has, and ignores keys it does not", async () => {
@@ -135,7 +149,7 @@ describe("finding storage", () => {
 
   it("a task made with the older '+ Task' button counts as on the board", async () => {
     db.tasks.push({ id: "old", status: "DOING", title: "[Pulse] CSP", clientId: "c1", metadata: { source: "pulse_scan", pulseCheckKey: "csp_header" }, assignees: [], client: { slug: "acme" } });
-    const { states, tasks } = await getFindingStates("s1");
+    const { states, tasks } = await getFindingStates("s1", null);
     expect(states).toEqual([expect.objectContaining({ checkKey: "csp_header", taskId: "old" })]);
     expect(tasks.map((t) => t.id)).toEqual(["old"]);
     expect(tasks[0].clientSlug).toBe("acme");
@@ -144,7 +158,7 @@ describe("finding storage", () => {
 
   it("a task deleted from the board no longer counts as on it", async () => {
     db.states.push({ workspaceId: "ws", targetKey: "url:example.com", checkKey: "csp_header", taskId: "gone", decision: null });
-    const { states } = await getFindingStates("s1");
+    const { states } = await getFindingStates("s1", null);
     expect(states[0].taskId).toBeNull();
   });
 
@@ -164,7 +178,7 @@ describe("finding storage", () => {
       { id: "ta", status: "DOING", title: "x", clientId: "c1", metadata: null, assignees: [] },
       { id: "tc", status: "DONE", title: "x", clientId: "c2", metadata: null, assignees: [] },
     );
-    const counts = await countOpenFindingsForScans(["a", "b", "c"]);
+    const counts = await countOpenFindingsForScans(["a", "b", "c"], null);
     expect(Object.fromEntries([...counts].map(([k, v]) => [k, v.open]))).toEqual({ a: 0, b: 2, c: 2 });
     // scans, checks, states, legacy tasks, live tasks (plus one for later passes when there are decisions):
     // the same reads for three projects as for three hundred.
@@ -182,7 +196,7 @@ describe("finding storage", () => {
     const decidedAt = new Date("2026-09-01");
     db.states.push({ workspaceId: "ws", targetKey: "url:example.com", checkKey: "csp_header", decision: "ACCEPTED_RISK", decidedAt, taskId: null });
     const pass = (at: string, url: string) => ({ checkKey: "csp_header", scan: { createdAt: new Date(at), inputUrl: url, inputGithubRepo: null, projectName: "x" } });
-    const read = async () => (await getFindingStates("s1")).states[0].passedSinceDecision;
+    const read = async () => (await getFindingStates("s1", null)).states[0].passedSinceDecision;
 
     db.passes = [pass("2026-08-01", "https://example.com"), pass("2026-09-15", "https://other.com"), pass("2026-10-05", "https://example.com")];
     expect(await read()).toBe(false); // before the decision, another site, after the scan being read

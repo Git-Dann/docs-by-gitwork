@@ -4,6 +4,7 @@ import { getPulseScan, requireScanAccess } from "@/server/pulse";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { generateDiscoveryKit } from "@/server/pulse-ai";
 import { assertCan, canGenerateAi, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { UNREAD_WHY } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import type { PulseScanCheckInput } from "@/types/pulse";
@@ -25,6 +26,7 @@ export async function POST(
     const scan = await getPulseScan(scanId, await workspaceIdForRequest(request));
     if (!scan) return apiError("Scan not found.", 404);
     if (scan.status !== "COMPLETED") return apiError("Scan must be completed first.", 400);
+    if (scan.unread) return apiError(`${UNREAD_WHY[scan.unread]} There is nothing to prepare from.`, 409);
     if (!scan.llmAnalysis) return apiError("AI synthesis must complete before generating discovery prep.", 400);
     // An already-generated kit is served to anyone; only AI-generation holders pay to create one.
     if (scan.discoveryKit) return apiOk({ kit: scan.discoveryKit });

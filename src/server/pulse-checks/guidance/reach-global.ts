@@ -5,13 +5,13 @@ export const REACH_GLOBAL_GUIDANCE: GuidanceTable = {
   global_depth_locale_fallback: {
     problem: "Translations have no visible fallback language",
     why: "When a phrase is missing in one language, users see a blank or a code such as `checkout.pay_button` instead of words.",
-    fix: "Set the fallback in your translation library: `fallbackLng: \"en\"` in i18next, `defaultLocale` in next-intl or your framework's routing, `fallbackLocale` in Vue I18n. Test it by deleting one key from a non-default language and loading that screen: the default wording should appear.",
+    fix: "Set a default language in your translation library or framework, so a missing phrase shows in that language and not as a key. Test it by deleting one key from a non-default language and loading that screen: the default wording should appear.",
     effort: "S",
   },
   global_depth_translation_parity: {
     problem: "Nothing checks that every language has the same phrases",
     why: "New text is added in one language and forgotten in the others, so customers abroad get half-translated screens and nobody on the team notices.",
-    fix: "Add a CI step that compares each language file with the source and fails on missing or extra keys, for example `i18n-check`, `formatjs verify`, or `lingui compile --strict`, whichever matches your library. Run it on every pull request. Prove it by removing one key and watching the build fail.",
+    fix: "Add a CI step that compares each language file with the source and fails on missing or extra keys. Many translation libraries have a command for it, and a short script does the job if yours doesn't. Run it on every pull request. Prove it by removing one key and watching the build fail.",
     effort: "S",
   },
   global_depth_locale_formatters: {
@@ -23,13 +23,13 @@ export const REACH_GLOBAL_GUIDANCE: GuidanceTable = {
   global_depth_utc_storage: {
     problem: "Stored times do not clearly say they are in UTC",
     why: "A server move or a clock change can shift every booking, deadline or audit entry by an hour or more, and the original time cannot be recovered.",
-    fix: "Use `timestamptz` in PostgreSQL (`@db.Timestamptz` in Prisma) and write `new Date().toISOString()` or `now()`, never a `toLocaleString()` value. Convert to the user's time zone only when displaying. For future local events, also store the zone name, such as `Europe/London`. Test by running the suite with `TZ=America/New_York`.",
+    fix: "Use `timestamptz` in PostgreSQL and write times in UTC, never as text in a local format. Convert to the user's time zone only when displaying. For future local events, also store the zone name, such as `Europe/London`. Test by running the suite with `TZ=America/New_York`.",
     effort: "M",
   },
   global_depth_currency_precision: {
     problem: "Money is stored in a floating-point column",
     why: "Floating-point numbers cannot hold most decimal amounts exactly, so totals drift by a penny and invoices stop matching payments. Customers and accountants notice.",
-    fix: "Change the column to integer minor units (`amountPence Int`) or an exact decimal (`Decimal @db.Decimal(12, 2)` in Prisma, `numeric(12,2)` in SQL), and keep the currency beside it. Migrate in steps: add the new column, backfill with rounding, switch reads and writes, then drop the old one. Compare totals before and after.",
+    fix: "Change the column to a whole number of the smallest unit (`amount_pence integer`) or an exact decimal (`numeric(12,2)` in SQL), and keep the currency beside it. Migrate in steps: add the new column, backfill with rounding, switch reads and writes, then drop the old one. Compare totals before and after.",
     effort: "M",
   },
   global_depth_rtl_logical_layout: {
@@ -41,7 +41,7 @@ export const REACH_GLOBAL_GUIDANCE: GuidanceTable = {
   global_depth_unicode_normalization: {
     problem: "Two usernames that look the same can be separate accounts",
     why: "The same letters can be stored in different ways, so someone can register a name that looks identical to another user's and pass as them.",
-    fix: "Before saving or looking up a username, run `input.normalize(\"NFKC\").trim().toLowerCase()` in one shared function, and put the unique constraint on that normalised value. Check existing rows for collisions first. Test with `\"é\"` typed as one character and as `e` plus an accent: the second sign-up must be refused.",
+    fix: "Before saving or looking up a username, apply Unicode NFKC normalisation, trim it and make it lower case, in one shared function, and put the unique constraint on that value. Check existing rows for collisions first. Test with `\"é\"` typed as one character and as `e` plus an accent: the second sign-up must be refused.",
     effort: "S",
   },
   global_depth_residency_routing: {

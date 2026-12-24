@@ -45,6 +45,7 @@
 // A key therefore belongs in BOTH sets when its adverse verdict is an absence and its
 // PASS is a read. That is the normal case, not a contradiction.
 
+import { NICE_TO_HAVE } from "./nice-to-have";
 import type {
   PulseControlSeverity,
   PulseEvidenceStrength,
@@ -250,9 +251,11 @@ export const CRITICAL_KEYS = new Set([
   "no_exposed_env", "no_exposed_git", "outbound_target_ssrf_safe",
   "auth_content_redaction",
   "framework_known_exploited_version", "dependency_malicious_packages",
+  // A live key anyone with the repository can use, and the one Android key that can't be replaced.
+  "repo_secret_keys", "android_signing_credentials_committed",
 ]);
 
-const NON_TECHNICAL_KEYS = new Set([
+export const NON_TECHNICAL_KEYS = new Set([
   "github_stars", "press_media", "press_coverage", "product_hunt_badge",
   "public_roadmap", "social_media_links", "social_proof", "social_proof_numbers",
   "customer_logo_wall", "named_customer_quotes", "affiliate_program",
@@ -339,18 +342,22 @@ export function deriveTrustBucket(check: PulseScanCheckInput, confidence: CheckC
   return "INCONCLUSIVE";
 }
 
+/**
+ * How much a control matters when its check doesn't say. It must not depend on the outcome: a
+ * warning used to be LOW where the pass it replaced was MEDIUM, so a failing control weighed a
+ * third of a passing one, and a missing HTTPS redirect mattered less than a missing CAA record.
+ */
+export function defaultSeverity(check: Pick<PulseScanCheckInput, "checkKey" | "category">): PulseControlSeverity {
+  if (CRITICAL_KEYS.has(check.checkKey)) return "CRITICAL";
+  if (NICE_TO_HAVE.has(check.checkKey)) return "LOW";
+  return check.category === "Security" || check.category === "AI Safety" ? "HIGH" : "MEDIUM";
+}
+
 /** Stamp confidence + bucket onto a check. Called centrally in ingest(). */
 export function annotateTrust(check: PulseScanCheckInput): PulseScanCheckInput {
   const { confidence, reason } = deriveConfidence(check);
   const trustBucket = deriveTrustBucket(check, confidence);
-  const severity: PulseControlSeverity = check.severity
-    ?? (CRITICAL_KEYS.has(check.checkKey)
-      ? "CRITICAL"
-      : check.category === "Security" || check.category === "AI Safety"
-        ? "HIGH"
-        : check.status === "WARN"
-          ? "LOW"
-          : "MEDIUM");
+  const severity: PulseControlSeverity = check.severity ?? defaultSeverity(check);
   const evidenceStrength: PulseEvidenceStrength = check.evidenceStrength
     ?? (confidence === "HIGH" ? "VERIFIED" : confidence === "MEDIUM" ? "HEURISTIC" : "CLAIMED");
   const scoreEligible = check.scoreEligible

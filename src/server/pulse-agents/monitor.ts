@@ -11,6 +11,8 @@ import { readSecret } from "@/server/stored-secret";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 import { targetKey } from "@/lib/pulse-projects";
+import { scoringChanged, unreadFromChecks } from "@/lib/pulse-unread";
+import { realScore, scoreFacts } from "@/server/pulse-score-facts";
 
 export type MonitorFrequency = "DAILY" | "WEEKLY" | "OFF";
 
@@ -34,6 +36,8 @@ export interface MonitorRecord {
   /** Who receives the weekly summary email. Empty: no digest. */
   digestEmails: string[];
   lastDigestAt: string | null;
+  /** When Pulse first couldn't open it. Null while it can. */
+  blockedSince: string | null;
 }
 
 function serializeMonitor(record: {
@@ -41,13 +45,14 @@ function serializeMonitor(record: {
   inputUrl: string | null; inputGithubRepo: string | null; clientId: string | null;
   webhookSecret: string; lastScanId: string | null; lastHealthScore: number | null;
   alertThreshold: number; isActive: boolean; frequency: string; lastRunAt: Date | null; createdAt: Date;
-  digestEmails?: unknown; lastDigestAt?: Date | null;
+  digestEmails?: unknown; lastDigestAt?: Date | null; lastScoreVersion?: string | null; blockedSince?: Date | null;
 }, appUrl: string): MonitorRecord {
-  const { digestEmails, lastDigestAt, ...rest } = record;
+  const { digestEmails, lastDigestAt, lastScoreVersion: _rules, blockedSince, ...rest } = record;
   return {
     ...rest,
     digestEmails: parseDigestEmails(digestEmails),
     lastDigestAt: lastDigestAt?.toISOString() ?? null,
+    blockedSince: blockedSince?.toISOString() ?? null,
     inputType: record.inputType as "URL" | "GITHUB_REPO" | "FREE_TEXT",
     frequency: (record.frequency as MonitorFrequency) ?? "DAILY",
     lastRunAt: record.lastRunAt?.toISOString() ?? null,
@@ -62,7 +67,9 @@ export async function listMonitors(workspaceId: string, appUrl: string): Promise
     where: { workspaceId: workspace.id },
     orderBy: { createdAt: "desc" },
   });
-  return monitors.map((m) => serializeMonitor(m, appUrl));
+  // Runs from before a blocked site stopped counting left a 0 here. That was never a score.
+  const facts = await scoreFacts(monitors.flatMap((m) => (m.lastHealthScore === 0 && m.lastScanId ? [m.lastScanId] : [])));
+  return monitors.map((m) => serializeMonitor({ ...m, lastHealthScore: realScore(m.lastHealthScore, facts.get(m.lastScanId ?? "")) }, appUrl));
 }
 
 export async function createMonitor(workspaceId: string, input: {
@@ -268,28 +275,50 @@ async function runMonitorScan(
   const completedScan = await prisma.pulseScan.findUnique({
     where: { id: scan.id },
     select: {
-      healthScore: true, status: true,
-      checks: { where: { status: "FAIL", trustBucket: "CONFIRMED" }, select: { checkKey: true, label: true } },
+      healthScore: true, status: true, errorCode: true,
+      checks: { where: { status: { in: ["FAIL", "INCONCLUSIVE"] } }, select: { checkKey: true, label: true, status: true, trustBucket: true } },
     },
   });
 
+  // Not opened: a bot wall, a timeout, a repository Pulse lost access to. That says nothing about
+  // the product, so the last score and problems stand, and people are told once, not every night.
+  const unread = completedScan?.status === "COMPLETED" ? unreadFromChecks(completedScan.checks)
+    : completedScan?.errorCode === "REPO_UNREADABLE" ? "repo" : null;
+  if (unread) {
+    const first = await prisma.pulseMonitor.updateMany({ where: { id: monitorId, blockedSince: null }, data: { blockedSince: new Date() } });
+    await prisma.pulseMonitor.update({ where: { id: monitorId }, data: { lastScanId: scan.id, lastRunAt: new Date() } });
+    if (first.count === 1) {
+      await sendMonitorAlert(monitor, {
+        reasons: [unread === "repo" ? "Pulse couldn't read the repository, so nothing was checked" : "Pulse couldn't open the site, so nothing was checked"],
+        note: "The last score still stands. You won't be told again until Pulse has been able to open it.",
+        scanId: scan.id,
+      });
+    }
+    return;
+  }
+
   if (completedScan?.status === "COMPLETED" && completedScan.healthScore !== null) {
-    const prevScore = monitor.lastHealthScore;
+    const facts = await scoreFacts([scan.id, ...(monitor.lastScanId ? [monitor.lastScanId] : [])]);
+    const scoreVersion = facts.get(scan.id)?.scoreVersion ?? null;
+    // Before a blocked run stopped counting, one left a 0 and an empty list of problems behind.
+    const blockedLastTime = monitor.lastHealthScore === 0 && Boolean(monitor.lastScanId && facts.get(monitor.lastScanId)?.unread);
+    const prevScore = blockedLastTime ? null : monitor.lastHealthScore;
     const newScore = completedScan.healthScore;
-    const prevCriticalKeys = Array.isArray(monitor.lastCriticalKeys)
+    const confirmed = completedScan.checks.filter((c) => c.status === "FAIL" && c.trustBucket === "CONFIRMED");
+    const prevCriticalKeys = !blockedLastTime && Array.isArray(monitor.lastCriticalKeys)
       ? (monitor.lastCriticalKeys as string[]).filter((k): k is string => typeof k === "string")
       : null;
-    const newCriticalKeys = completedScan.checks.map((c) => c.checkKey);
-    const labels = Object.fromEntries(completedScan.checks.map((c) => [c.checkKey, c.label]));
+    const newCriticalKeys = confirmed.map((c) => c.checkKey);
+    const labels = Object.fromEntries(confirmed.map((c) => [c.checkKey, c.label]));
 
-    const decision = evaluateMonitorAlert({ prevScore, newScore, alertThreshold: monitor.alertThreshold, prevCriticalKeys, newCriticalKeys, labels });
+    const decision = evaluateMonitorAlert({ prevScore, newScore, scoringChanged: scoringChanged(monitor.lastScoreVersion, scoreVersion), alertThreshold: monitor.alertThreshold, prevCriticalKeys, newCriticalKeys, labels });
     if (decision.alert) {
-      await sendMonitorAlert(monitor, { ...decision, prevScore, newScore, scanId: scan.id });
+      await sendMonitorAlert(monitor, { reasons: decision.reasons, scanId: scan.id });
     }
 
     await prisma.pulseMonitor.update({
       where: { id: monitorId },
-      data: { lastScanId: scan.id, lastHealthScore: newScore, lastRunAt: new Date(), lastCriticalKeys: newCriticalKeys },
+      data: { lastScanId: scan.id, lastHealthScore: newScore, lastRunAt: new Date(), lastCriticalKeys: newCriticalKeys, lastScoreVersion: scoreVersion, blockedSince: null },
     });
 
     // The weekly summary email, when this monitor has recipients and a week has passed.
@@ -305,18 +334,21 @@ async function runMonitorScan(
 
 /** PURE alert decision — fire on a score drop ≥ threshold OR a newly-appeared CONFIRMED problem.
  *  A monitor's first run has nothing to compare with (`prevCriticalKeys` null), so nothing is
- *  new yet (§468). Pulled out so it's unit-testable. */
+ *  new yet (§468). A score worked out by different rules from the last one is a new baseline, not
+ *  a fall. Pulled out so it's unit-testable. */
 export function evaluateMonitorAlert(args: {
   prevScore: number | null;
   newScore: number;
   alertThreshold: number;
   prevCriticalKeys: string[] | null;
   newCriticalKeys: string[];
+  scoringChanged?: boolean;
   /** What each check is called, for the message. */
   labels?: Record<string, string>;
 }): { alert: boolean; scoreDrop: number; newCriticals: string[]; reasons: string[] } {
-  const scoreDrop = args.prevScore !== null ? args.prevScore - args.newScore : 0;
-  const scoreDropAlert = args.prevScore !== null && scoreDrop >= args.alertThreshold;
+  const comparable = args.prevScore !== null && !args.scoringChanged;
+  const scoreDrop = comparable ? args.prevScore! - args.newScore : 0;
+  const scoreDropAlert = comparable && scoreDrop >= args.alertThreshold;
   const prev = new Set(args.prevCriticalKeys ?? []);
   const newCriticals = args.prevCriticalKeys ? args.newCriticalKeys.filter((k) => !prev.has(k)) : [];
   const reasons: string[] = [];
@@ -327,11 +359,12 @@ export function evaluateMonitorAlert(args: {
 
 async function sendMonitorAlert(
   monitor: { workspaceId: string; projectName: string },
-  alert: { reasons: string[]; newCriticals: string[]; prevScore: number | null; newScore: number; scanId: string },
+  alert: { reasons: string[]; note?: string; scanId: string },
 ): Promise<void> {
   const appUrl = process.env.NEXTAUTH_URL ?? process.env.VERCEL_URL ?? "";
   const scanUrl = appUrl ? `${appUrl}/app/pulse/${alert.scanId}` : null;
   const headline = alert.reasons.join(" · ") || `Pulse change on ${monitor.projectName}`;
+  const note = alert.note ?? "Continuous monitoring flagged this on the latest scan. Review it before it reaches users.";
   const reasonsHtml = alert.reasons.map((r) => `<li style="margin:0 0 4px">${escapeHtml(r)}</li>`).join("");
 
   // In-app bell/Desk alert to the Pulse team.
@@ -357,10 +390,10 @@ async function sendMonitorAlert(
             <h2 style="margin:0 0 8px">⚠️ Pulse monitoring alert</h2>
             <p style="margin:0 0 4px"><strong>Project:</strong> ${escapeHtml(monitor.projectName)}</p>
             <ul style="margin:0 0 12px;padding-left:18px">${reasonsHtml}</ul>
-            <p style="margin:0 0 16px">Continuous monitoring flagged this on the latest scan. Review it before it reaches users.</p>
+            <p style="margin:0 0 16px">${escapeHtml(note)}</p>
             ${scanUrl ? `<p style="margin:0"><a href="${scanUrl}" style="background:#4f46e5;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">View full report →</a></p>` : ""}
           </div>`,
-        text: `Pulse alert: ${monitor.projectName} — ${headline}.${scanUrl ? ` View: ${scanUrl}` : ""}`,
+        text: `Pulse alert: ${monitor.projectName} — ${headline}.${alert.note ? ` ${alert.note}` : ""}${scanUrl ? ` View: ${scanUrl}` : ""}`,
       });
     }
   } catch {
@@ -380,7 +413,7 @@ async function sendMonitorAlert(
       await fetch("https://slack.com/api/chat.postMessage", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ channel, text: `⚠️ *Pulse alert · ${monitor.projectName}*\n${alert.reasons.map((r) => `• ${r}`).join("\n")}${scanUrl ? `\n<${scanUrl}|View full report>` : ""}` }),
+        body: JSON.stringify({ channel, text: `⚠️ *Pulse alert · ${monitor.projectName}*\n${alert.reasons.map((r) => `• ${r}`).join("\n")}${alert.note ? `\n${alert.note}` : ""}${scanUrl ? `\n<${scanUrl}|View full report>` : ""}` }),
       }).catch(() => {});
     }
   } catch {

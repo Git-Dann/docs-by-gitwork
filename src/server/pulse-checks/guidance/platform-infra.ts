@@ -159,31 +159,31 @@ export const PLATFORM_INFRA_GUIDANCE: GuidanceTable = {
   "has_manifest": {
     problem: "No list of the project's code libraries was found",
     why: "Without one, another developer cannot reliably set up or run the project, and nobody can check its libraries for known security problems.",
-    fix: "Add the file your language uses and commit it with its lock file: `package.json` with `package-lock.json` for Node, `pyproject.toml` with `uv.lock` for Python, `go.mod` with `go.sum` for Go. Then clone the project into an empty folder and follow the install steps to prove it works. A site made only of HTML files does not need one.",
+    fix: "Add the file your language uses to list its libraries and commit it with its lock file. Then clone the project into an empty folder and follow the install steps to prove it works. A site made only of HTML files does not need one.",
     effort: "S",
   },
   "dockerfile_present": {
     problem: "No container setup file was found",
     why: "Nice to have if you use a host like Vercel or Netlify. If you run your own servers, it makes sure the app behaves the same on every machine.",
-    fix: "If you need one, add a `Dockerfile` with a fixed base image such as `node:24-slim`, install with `npm ci`, copy only the build output into a final stage and end with `USER node`. Add a `.dockerignore` listing `.env`, `.git` and `node_modules`. Test with `docker build -t app . && docker run -p 3000:3000 app`.",
+    fix: "If you need one, add a `Dockerfile` with a fixed base image for your language, install from the lockfile, copy only the build output into a final stage and end with a `USER` line for an ordinary account. Add a `.dockerignore` listing `.env` and `.git`. Test with `docker build -t app . && docker run -p 3000:3000 app`.",
     effort: "M",
   },
   "has_orm_config": {
     problem: "No database library setup was found in the code",
     why: "This is information, not a fault. The project may have no database, or may use one directly, which is also fine.",
-    fix: "If the app does use a database, make sure every query passes values as parameters, such as `query(\"SELECT * FROM users WHERE id = $1\", [id])`, and never joins them into the text. A tool such as Prisma, Drizzle or SQLAlchemy does this for you. If there is no database, no change is needed.",
+    fix: "If the app does use a database, make sure every query passes values as parameters, such as `SELECT * FROM users WHERE id = $1` with the id sent separately, and never joins them into the text. A database library does this for you. If there is no database, no change is needed.",
     effort: "S",
   },
   "has_migrations": {
     problem: "No history of database changes was found in the code",
     why: "If the database is changed by hand, nobody can rebuild it exactly after a failure, and the test and live versions drift apart until something breaks.",
-    fix: "Record each change as a file in the repository: `npx prisma migrate dev --name add_orders`, `npx drizzle-kit generate`, or `supabase migration new add_orders`. For an existing database, start with a baseline of today's structure. Apply them during release with `npx prisma migrate deploy` or your tool's equivalent. If the project has no database, ignore this.",
+    fix: "Record each change as a file in the repository, with your framework's own migration tool. For an existing database, start with a baseline of today's structure. Apply the files during release, before the new code starts. If the project has no database, ignore this.",
     effort: "M",
   },
   "has_devcontainer": {
     problem: "No ready-made development setup was found",
     why: "Nice to have: a new developer can start work in minutes instead of spending a day installing tools. A clear README does much of the same job.",
-    fix: "Add `.devcontainer/devcontainer.json` with a base image such as `mcr.microsoft.com/devcontainers/typescript-node`, your `forwardPorts` and a `postCreateCommand` of `npm ci`. It then works in VS Code and GitHub Codespaces. Open the project in a new Codespace to check that it starts.",
+    fix: "Add `.devcontainer/devcontainer.json` with a base image for your language from `mcr.microsoft.com/devcontainers`, your `forwardPorts` and a `postCreateCommand` that installs the libraries. It then works in VS Code and GitHub Codespaces. Open the project in a new Codespace to check that it starts.",
     effort: "S",
   },
   "has_infra_code": {
@@ -201,7 +201,7 @@ export const PLATFORM_INFRA_GUIDANCE: GuidanceTable = {
   "infra_depth_database_tls": {
     problem: "The connection to the database may not be properly protected",
     why: "If the database is reached over the internet or a shared network, someone in between could read or change customer records.",
-    fix: "Use `sslmode=verify-full` in the Postgres address together with your provider's certificate, `sslrootcert=/path/ca.pem`, or in node-postgres `ssl: { ca: fs.readFileSync(\"ca.pem\", \"utf8\") }`. Remove `rejectUnauthorized: false` and `sslmode=disable`. If the database is on the same machine or private container network, the risk is much lower; note that decision.",
+    fix: "Use `sslmode=verify-full` in the Postgres address together with your provider's certificate, `sslrootcert=/path/ca.pem`. Remove `sslmode=disable` and any setting that skips the certificate check. If the database is on the same machine or private container network, the risk is much lower; note that decision.",
     effort: "S",
   },
   "infra_depth_resource_limits": {
@@ -231,7 +231,7 @@ export const PLATFORM_INFRA_GUIDANCE: GuidanceTable = {
   "infra_depth_dead_letter_queue": {
     problem: "Background jobs that keep failing may disappear unnoticed",
     why: "A failed job might be an order that was never sent or an invoice that never went out. If it vanishes, the customer finds out before you do.",
-    fix: "Keep failed jobs: set `removeOnFail: false` (or keep the last 1,000) in BullMQ, a `RedrivePolicy` with `maxReceiveCount` of 5 in Amazon SQS, or leave Sidekiq's dead set on. Send an alert when anything lands there, and add a way to run it again. Test by queuing a job that always throws an error.",
+    fix: "Keep failed jobs in place of deleting them, with your queue library's own setting or, in Amazon SQS, a `RedrivePolicy` with `maxReceiveCount` of 5. Send an alert when anything lands there, and add a way to run it again. Test by queuing a job that always throws an error.",
     effort: "M",
   },
   "infra_depth_secret_versions": {

@@ -50,13 +50,28 @@ the pillars that did apply**. Scoring it on nothing, or scoring it zero, is the 
 look" → "it is not there" inversion this codebase keeps finding. A dropped pillar is **named** in
 the report, with its points explicitly accounted for.
 
-That is why the report shows the **effective** weight, not the published one: it is the weight
-that actually produced the number on screen.
+The report doesn't print the weights. A share beside each area read as if the six added up to the
+headline, and they never have: the headline is worked out from every check at once.
 
-**3. It reuses score v3 directly.** `computePillarBreakdown` delegates every check to
+**3. It reuses the score directly.** `computePillarBreakdown` delegates every check to
 `computeScoreBreakdown`, so severity, evidence strength, confidence, correlation damping, unknown
-states and score eligibility are evaluated once. A pillar total that disagreed with the headline
-would be worse than no rollup at all.
+states and score eligibility are evaluated once.
+
+## What holds a score down (score v4, December 2026)
+
+The score is an average of every check that applies, held down by what is still open:
+
+- each problem to fix first takes about 12% off the most it can be, and keeps it below 75 (amber)
+- each problem to fix next takes about 5% off
+- a confirmed critical failure, such as a live key in the code, keeps it below 50 (red)
+- nice-to-haves never hold it down
+
+An average alone could not do the job: about 200 checks pass on almost any working site, so one
+with no HTTPS redirect, CSP, HSTS or DMARC still averaged 98. Each area is held down by its own
+open problems and the headline by all of them, so the headline can be the lowest number.
+
+Scores before v4 are plain averages and can't be compared with later ones. `scoreVersion` on the
+stored breakdown says which is which, and nothing should call the difference a drop.
 
 ## Where they appear
 

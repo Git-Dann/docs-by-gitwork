@@ -8,21 +8,11 @@ import { NICE_TO_HAVE } from "@/server/pulse-checks/nice-to-have";
 import { computePriority } from "@/server/pulse-checks/priority";
 import { GUIDANCE, GUIDANCE_TABLES, guidanceFor } from "@/server/pulse-checks/guidance";
 
-/**
- * Categories whose guidance has not been written yet. A check here still works and shows its
- * own label; it just cannot say why it matters. Empty this list, never add to it.
- */
-const NOT_WRITTEN_YET = new Set(["Payments", "Email Deliverability"]);
-
 const active = CHECKS_REGISTRY.filter((r) => !r.key.startsWith("standards_") && !(r.key in RETIRED_CHECKS));
 
 describe("guidance", () => {
   it("every check says what is wrong, why it matters and how to fix it", () => {
-    expect(active.filter((r) => !GUIDANCE.has(r.key) && !NOT_WRITTEN_YET.has(r.category)).map((r) => r.key)).toEqual([]);
-  });
-
-  it("a category stays on the not-written list only while something in it is missing", () => {
-    for (const category of NOT_WRITTEN_YET) expect(active.some((r) => r.category === category && !GUIDANCE.has(r.key))).toBe(true);
+    expect(active.filter((r) => !GUIDANCE.has(r.key)).map((r) => r.key)).toEqual([]);
   });
 
   it("no entry is for a check that does not exist, and none is written twice", () => {
@@ -55,8 +45,8 @@ describe("guidance", () => {
 
   it("is only attached to a problem: a passing check has nothing to fix", () => {
     const key = [...GUIDANCE.keys()][0]!;
-    expect(guidanceFor({ checkKey: key, status: "PASS" })).toBeNull();
-    expect(guidanceFor({ checkKey: key, status: "FAIL" })).toBe(GUIDANCE.get(key));
+    expect(guidanceFor({ checkKey: key, status: "PASS" }, null)).toBeNull();
+    expect(guidanceFor({ checkKey: key, status: "FAIL" }, null)).toBe(GUIDANCE.get(key));
   });
 
   it("never reaches the browser bundle: it is over half a megabyte of text", () => {

@@ -40,7 +40,9 @@ export function useScanView(scan: PulseScanRecord) {
   const { data: benchmarkData } = usePulseBenchmarks(scan.id, scan.status === "COMPLETED");
   const benchmark = benchmarkData?.benchmarks ?? null;
   const { data: historyData } = usePulseScanHistory(scan.id, scan.status === "COMPLETED");
-  const scoreHistory = (historyData?.history ?? []).filter((h) => typeof h.healthScore === "number");
+  const scored = (historyData?.history ?? []).filter((h) => typeof h.healthScore === "number");
+  // Only as far back as the last change of scoring: a rise or fall across it is the rules, not the product.
+  const scoreHistory = scored.slice(Math.max(0, scored.findLastIndex((h) => h.newScoring)));
   const { data: diffData } = usePulseScanDiff(scan.id, scan.status === "COMPLETED");
   const scanDiff = diffData?.diff ?? null;
   // Open findings for the tab badge: the same rule the Findings list applies.
@@ -200,7 +202,8 @@ export function useScanView(scan: PulseScanRecord) {
     (!llm.proposalHook || llm.proposalHook.trim() === "") &&
     (!llm.executiveSummary || llm.executiveSummary.trim() === "");
 
-  const showReanalyseBanner = Boolean(scan.aiError) || isAnalysisIncomplete;
+  // Nothing was read, so there is nothing to write up or try again.
+  const showReanalyseBanner = !scan.unread && (Boolean(scan.aiError) || isAnalysisIncomplete);
 
   async function handleReanalyse() {
     setReanalyseError(null);

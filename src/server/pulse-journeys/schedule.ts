@@ -5,7 +5,7 @@
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import type { RunStatus } from "@/lib/pulse-journeys/steps";
-import { announceBreak } from "./alerts";
+import { announceBreak, announceStuck } from "./alerts";
 import { EVERY_MS, isDue, worthRetrying } from "./due";
 import { closeLostRuns, createRun, executeRun } from "./store";
 
@@ -15,6 +15,7 @@ export async function runScheduledJourney(id: string, claimedAt: Date | null, ex
   const journey = await prisma.pulseJourney.findUnique({ where: { id } });
   if (!journey) return null;
   const first = await execute(await createRun(journey, "SCHEDULE"));
+  if (first === "COULD_NOT_RUN") await announceStuck(id);
   if (!worthRetrying(journey, first)) return first;
   const retryId = await createRun(journey, "RETRY");
   const second = await execute(retryId);

@@ -28,6 +28,7 @@
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import { isVendoredPath, stripCStyleComments, type RepoSnapshot } from "./native-mobile";
+import { loadsRemoteImages, movesLargeFiles, NO_LARGE_TRANSFERS, NO_REMOTE_IMAGES } from "./heavy-use";
 
 /**
  * Below this fraction of Swift files read, absence-based findings drop to LOW
@@ -892,14 +893,17 @@ function performanceChecks(ctx: IosContext): PulseScanCheckInput[] {
   // whether you are online, not whether the connection is metered or constrained.
   // Counting it passed an app that had ordinary reachability and no adaptation at all.
   const constrained = /(allowsConstrainedNetworkAccess|allowsExpensiveNetworkAccess|\.isConstrained|\.isExpensive|lowDataMode)/i.test(ctx.swift);
+  const largeFiles = movesLargeFiles(ctx.swift);
   checks.push(
     absence(ctx, {
       category: C,
       checkKey: "ios_low_data_mode",
       label: "Adapts to Low Data Mode / constrained networks",
-      status: constrained ? "PASS" : "WARN",
+      status: constrained ? "PASS" : largeFiles ? "WARN" : "SKIPPED",
       detail: constrained
         ? "Constrained/expensive-network signals are handled (Low Data Mode, cellular, or NWPathMonitor), so the app can reduce its demands on a poor connection."
+        : !largeFiles
+        ? NO_LARGE_TRANSFERS
         : "No handling of Low Data Mode or constrained networks detected. iOS exposes NWPath.isConstrained and allowsConstrainedNetworkAccess precisely so an app can drop to smaller assets and lower-bitrate media; without it the app makes identical full-size requests on a metered or weak connection and simply feels slow. This is the most direct cause of \"slow on low data\" reports.",
     }),
   );
@@ -963,14 +967,17 @@ function performanceChecks(ctx: IosContext): PulseScanCheckInput[] {
   // Image caching.
   const imageCache = /(Kingfisher|SDWebImage|Nuke|NSCache|CachedAsyncImage|ImageCache)/i.test(ctx.swift) ||
     ctx.snapshot.paths.some((p) => /Kingfisher|SDWebImage|Nuke/i.test(p));
+  const remoteImages = loadsRemoteImages(ctx.swift);
   checks.push(
     absence(ctx, {
       category: C,
       checkKey: "ios_image_cache",
       label: "Image caching in place",
-      status: imageCache ? "PASS" : "WARN",
+      status: imageCache ? "PASS" : remoteImages ? "WARN" : "SKIPPED",
       detail: imageCache
         ? "An image cache is in use (caching library or NSCache), so images are not refetched on every appearance."
+        : !remoteImages
+        ? NO_REMOTE_IMAGES
         : "No image caching detected. SwiftUI's AsyncImage does not cache to disk, so every scroll back through a feed refetches full-size images — expensive on a metered or weak connection. Use a caching image loader or back AsyncImage with a URLCache.",
     }),
   );

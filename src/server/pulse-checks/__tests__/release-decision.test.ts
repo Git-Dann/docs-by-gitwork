@@ -92,9 +92,9 @@ describe("only a failure we are sure of may block", () => {
     expect(evaluateReleaseGate([unsure], breakdown(90, 95)).decision).toBe("READY");
   });
 
-  it("does not block on a WARN, however severe the control", () => {
+  it("does not block on a WARN, however severe the control, but does say so", () => {
     const warned = check({ checkKey: "no_exposed_env", status: "WARN", trustBucket: "CONFIRMED", severity: "CRITICAL" });
-    expect(evaluateReleaseGate([warned], breakdown(90, 95)).decision).toBe("READY");
+    expect(evaluateReleaseGate([warned], breakdown(90, 95)).decision).toBe("CONDITIONAL");
   });
 
   it("blocks a confirmed CRITICAL in a blocking category even when unnamed", () => {
@@ -263,7 +263,7 @@ describe("the one-line summary", () => {
   it("leads with the decision and names the policy that made it", () => {
     const line = describeDecision(evaluateReleaseGate([confirmedFail("ssl_valid", { severity: "CRITICAL" })], breakdown(50, 90)));
     expect(line.startsWith("BLOCKED")).toBe(true);
-    expect(line).toContain("launch-ready@1.0.0");
+    expect(line).toContain("launch-ready@1.1.0");
     expect(line).toContain("ssl_valid");
   });
 

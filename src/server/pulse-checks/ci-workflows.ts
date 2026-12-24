@@ -38,6 +38,8 @@
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
+import { actionMajor, ciSteps, NEVER, readOtherCi, readWorkflows, stepCaches, type CiUse } from "./ci-commands";
+import { ciDefinitions, type CiDefinition } from "./repo-basics";
 
 /** Cap on how many offending sites a detail line quotes. */
 const MAX_QUOTED = 4;
@@ -96,7 +98,9 @@ export interface WorkflowFile {
 export function workflowFiles(snapshot: RepoSnapshot): WorkflowFile[] {
   const out: WorkflowFile[] = [];
   for (const [path, text] of snapshot.files) {
-    if (/^\.github\/workflows\/[^/]+\.ya?ml$/i.test(path)) out.push({ path, text });
+    if (!/^\.github\/workflows\/[^/]+\.ya?ml$/i.test(path)) continue;
+    // Nobody indents by 200: a line of 200,000 spaces would keep the line rules below busy for a minute.
+    out.push({ path, text: text.replace(/[ \t]{200,}/g, " ".repeat(200)) });
   }
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
@@ -380,8 +384,12 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
       "If the project builds on another system (GitLab CI, CircleCI, Jenkins, Buildkite), these checks do not " +
       "apply to it — Pulse reads GitHub Actions only. Whether CI exists at all is graded separately by the " +
       "repository checks.";
+    const elsewhere = otherCi(snapshot);
     for (const [key, label] of CI_CHECK_CATALOGUE) {
-      add(key, label, "SKIPPED", reason, { confidenceReason: "No GitHub Actions workflows in this repository." });
+      // The two questions any CI system can answer, when another one is here.
+      if (elsewhere && key === "ci_runs_tests") addUse(add, key, label, TESTS_COPY, elsewhere.use.tests, elsewhere.unread);
+      else if (elsewhere && key === "ci_runs_lint") addUse(add, key, label, LINT_COPY, elsewhere.use.lint, elsewhere.unread);
+      else add(key, label, "SKIPPED", reason, { confidenceReason: "No GitHub Actions workflows in this repository." });
     }
     return checks;
   }
@@ -923,41 +931,15 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
   const allRuns = [ciRuns, ...invokedScripts].join("\n");
   const allBodies = parsed.map((f) => f.body).join("\n");
 
-  // xcodebuild can take its action anywhere on a (possibly backslash-continued) command
-  // line. This regex is case-sensitive and whitespace-delimited, so `-scheme Test`,
-  // `test-results` and `build/test` are not read as the action, and a following line's
-  // `test -f` is not joined onto an uncontinued xcodebuild.
-  const xcodebuildTests = /xcodebuild\b(?:[^\n]*\\\n)*[^\n]*[ \t](?:test|test-without-building)(?=\s|$)/.test(allRuns);
-  const runsTests =
-    xcodebuildTests ||
-    /\b(npm|yarn|pnpm|bun)\s+(run\s+)?test|vitest|jest|pytest|go\s+test|cargo\s+test|(?:\$\{\{\s*env\.CARGO\s*\}\}|\$\{?CARGO\}?)\s+test\b|rspec|phpunit|mvn\s+test|gradle\s+test|dotnet\s+test|swift\s+test|flutter\s+test|manage(?:\.py)?\s+test|make\s+(?:test|tests|check|ci)\b/i.test(
-      allRuns,
-    );
-  add(
-    "ci_runs_tests",
-    "CI runs the test suite",
-    runsTests ? "PASS" : "WARN",
-    runsTests
-      ? "A workflow step runs the project's tests, so a change that breaks them is caught before merge."
-      : "No workflow step runs a recognised test command. CI that builds but never tests confirms the code compiles " +
-        "and nothing else — the failure it is least likely to catch is the one that reaches users.",
-  );
+  // What each step really runs, scripts included (ci-commands.ts). Switched-off jobs are left out.
+  const live = parsed.map((f) => ({ ...f, text: withoutOffJobs(f.text) }));
+  const use = readWorkflows(live, snapshot);
+  const elsewhere = otherCi(snapshot);
+  const unread = [...use.unread, ...(elsewhere?.unread ?? [])];
+  addUse(add, "ci_runs_tests", "CI runs the test suite", TESTS_COPY, use.tests ?? elsewhere?.use.tests ?? null, unread);
+  addUse(add, "ci_runs_lint", "CI runs a linter", LINT_COPY, use.lint ?? elsewhere?.use.lint ?? null, unread);
 
-  const runsLint = /\b(eslint|biome|ruff|flake8|pylint|rubocop|golangci-lint|clippy|swiftlint|ktlint|detekt|phpcs|dart\s+analyze|xo\b|stylelint|shellcheck|(npm|yarn|pnpm|bun)\s+(run\s+)?lint)/i.test(
-    allRuns,
-  );
-  add(
-    "ci_runs_lint",
-    "CI runs a linter",
-    runsLint ? "PASS" : "WARN",
-    runsLint
-      ? "A workflow step runs a linter, so style and correctness rules are enforced automatically rather than in " +
-        "review."
-      : "No workflow step runs a recognised linter. A linter configured in the repository but never run in CI is " +
-        "advisory only — it catches nothing that a contributor chooses not to run locally.",
-  );
-
-  const runsTypecheck = /\b(tsc\b|tsc\s+--noEmit|mypy|pyright|flow\s+check|dart\s+analyze|go\s+vet)/i.test(allRuns);
+  const runsTypecheck = /\b(tsc\b|tsc\s+--noEmit|mypy|pyright|flow\s+check|(?:dart|flutter)\s+analyze|go\s+vet)/i.test(allRuns);
   add(
     "ci_runs_typecheck",
     "CI type-checks the project",
@@ -994,28 +976,24 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
         "break on the Node, Python or OS version your users actually run is invisible until they hit it.",
   );
 
-  // Some setup actions cache with no `cache:` key at all: gradle/actions/setup-gradle
-  // (and gradle-build-action) unless cache-disabled, and actions/setup-go from v4
-  // unless `cache: false`. Read the raw text because a SHA-pinned ref carries its
-  // version only in the trailing comment.
-  const defaultCaching = parsed.some(
-    (f) =>
-      (/gradle\/(actions\/setup-gradle|gradle-build-action)@/i.test(f.body) &&
-        !/cache-disabled:\s*true/i.test(f.body)) ||
-      (/actions\/setup-go@(?:v(?:[4-9]|\d{2})\b|[0-9a-f]{40}\s+#\s*v(?:[4-9]|\d{2})\b)/i.test(f.text) &&
-        !/^\s*cache:\s*false/im.test(f.body)),
+  // Many setup actions cache with an input, and some with none at all (ci-commands.ts).
+  const rootManifest = snapshot.files.get("package.json") ?? null;
+  const cachesDeps = live.some((f) =>
+    ciSteps(f.text).some((step) => stepCaches(step, step.uses ? actionMajor(step.uses, files.find((x) => x.path === f.path)!.text) : null, rootManifest)),
   );
-  const cachesDeps =
-    defaultCaching ||
-    /actions\/cache@|rust-cache@|bundler-cache:\s*true|cache:\s*['"]?(npm|yarn|pnpm|pip|maven|gradle|gem)/i.test(allBodies);
+  // A workflow in another repository may do the caching: that is not ours to deny.
+  const calledElsewhere = use.unread.filter((u) => /\.ya?ml(?:@|$)/.test(u));
   add(
     "ci_dependency_cache",
     "CI caches dependencies between runs",
-    cachesDeps ? "PASS" : "WARN",
+    cachesDeps ? "PASS" : calledElsewhere.length > 0 ? "INCONCLUSIVE" : "WARN",
     cachesDeps
       ? "Dependency caching is configured, so builds do not re-download the full dependency tree on every run."
+      : calledElsewhere.length > 0
+      ? `No cache is set up in the workflows read, but some of the work is done by ${quote(calledElsewhere)}, which Pulse has not read.`
       : "No dependency cache is configured. Every run re-resolves and re-downloads the whole tree, which is slower, " +
         "more expensive on private repositories, and fails whenever the upstream registry has a bad minute.",
+    !cachesDeps && calledElsewhere.length > 0 ? { confidence: "LOW", confidenceReason: "Part of the pipeline was not read." } : undefined,
   );
 
   const scansDeps = /dependency-review-action|codeql-action|snyk|trivy|npm\s+audit|yarn\s+(npm\s+)?audit|pip-audit|osv-scanner|semgrep|gitleaks|trufflehog|zizmor|cargo[\s-]audit|govulncheck|bundler?[\s-]audit|brakeman|grype|scorecard-action/i.test(
@@ -1033,6 +1011,59 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
   );
 
   return checks;
+}
+
+type AddCheck = (
+  checkKey: string,
+  label: string,
+  status: PulseScanCheckInput["status"],
+  detail: string,
+  extra?: Partial<PulseScanCheckInput>,
+) => void;
+
+const TESTS_COPY = {
+  yes: "A CI step runs the project's tests, so a change that breaks them is caught before merge.",
+  no: "No workflow step runs a recognised test command. CI that builds but never tests confirms the code compiles " +
+    "and nothing else — the failure it is least likely to catch is the one that reaches users.",
+  what: "test command",
+};
+const LINT_COPY = {
+  yes: "A CI step runs a linter, so style and correctness rules are enforced automatically rather than in review.",
+  no: "No workflow step runs a recognised linter. A linter configured in the repository but never run in CI is " +
+    "advisory only — it catches nothing that a contributor chooses not to run locally.",
+  what: "linter",
+};
+
+/** Found, not found, or handed to something Pulse has not read. */
+function addUse(add: AddCheck, key: string, label: string, copy: typeof TESTS_COPY, found: string | null, unread: string[]): void {
+  if (found) add(key, label, "PASS", copy.yes, { evidence: found });
+  else if (unread.length > 0) {
+    add(
+      key,
+      label,
+      "INCONCLUSIVE",
+      `No ${copy.what} was seen in the CI files read, but part of the pipeline is somewhere Pulse has not read: ` +
+        `${quote(unread)}. It may run there, so this is not established.`,
+      { confidence: "LOW", confidenceReason: "Part of the pipeline was not read." },
+    );
+  } else add(key, label, "WARN", copy.no);
+}
+
+/** The project's CI outside GitHub Actions: what could be read of it, and what it leaves open. */
+function otherCi(snapshot: RepoSnapshot): { use: Pick<CiUse, "tests" | "lint">; unread: string[] } | null {
+  const defs: CiDefinition[] = ciDefinitions(snapshot.paths).filter((d) => d.system !== "GitHub Actions");
+  if (defs.length === 0) return null;
+  const read = defs.flatMap((d) => (snapshot.files.has(d.path) && d.system !== "Xcode Cloud" ? [{ path: d.path, text: snapshot.files.get(d.path)! }] : []));
+  // These systems keep jobs in included files, orbs or a dashboard, so reading the file is never the whole answer.
+  const unread = [...new Set(defs.map((d) => (d.system === "Xcode Cloud" ? "Xcode Cloud (its workflow is kept in App Store Connect)" : `${d.system} (${d.path})`)))];
+  return { use: readOtherCi(read, snapshot), unread };
+}
+
+/** The workflow without jobs whose `if:` is simply false: switched off, not running. */
+function withoutOffJobs(text: string): string {
+  let rest = stripYamlComments(text);
+  for (const j of workflowJobs(text)) if (NEVER.test(j.condition.trim()) && j.body.trim() !== "") rest = rest.replace(j.body, () => "");
+  return rest;
 }
 
 /**

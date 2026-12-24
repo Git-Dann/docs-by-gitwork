@@ -4,6 +4,7 @@
  */
 
 import { after } from "next/server";
+import { unreadFromChecks } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { createPulseScanRecord, runAnalysis } from "@/server/pulse";
 import type { PulseScanCheckInput } from "@/types/pulse";
@@ -81,7 +82,7 @@ export async function listPulseLeads(): Promise<PulseLeadView[]> {
       id: l.id,
       email: l.email,
       targetUrl: l.targetUrl,
-      healthScore: l.healthScore,
+      healthScore: checks && unreadFromChecks(checks) ? null : l.healthScore,
       source: l.source,
       criticalCount: checks ? checks.filter((c) => c.status === "FAIL").length : null,
       createdAt: l.createdAt.toISOString(),
@@ -125,6 +126,7 @@ export async function getPulseLeadPreview(leadId: string): Promise<PulseLeadPrev
     ? await prisma.pulseLiteScan.findUnique({ where: { id: lead.liteScanId }, select: { checks: true } })
     : null;
 
+  const checks = (lite?.checks as PulseScanCheckInput[] | null) ?? [];
   return {
     id: lead.id,
     email: lead.email,
@@ -133,8 +135,8 @@ export async function getPulseLeadPreview(leadId: string): Promise<PulseLeadPrev
     source: lead.source,
     createdAt: lead.createdAt.toISOString(),
     targetUrl: lead.targetUrl,
-    healthScore: lead.healthScore,
-    checks: (lite?.checks as PulseScanCheckInput[] | null) ?? [],
+    healthScore: unreadFromChecks(checks) ? null : lead.healthScore,
+    checks,
   };
 }
 

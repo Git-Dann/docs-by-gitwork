@@ -24,6 +24,7 @@ import { ESTIMATE_LIMITS } from "@/lib/wiki-estimates";
 import { COMPARISON_LIMITS as CMP } from "@/lib/wiki-comparisons";
 import { BOARD_EDIT_TYPES, BOARD_LIMITS, CLIENT_CARD_TYPES, FEEDBACK_ACTIONS } from "@/lib/wiki-board";
 import { BOARD_LIST_MAX, TIERS } from "@/lib/tasks/product-cards";
+import { withoutTracking } from "@/lib/pulse-clean-url";
 import { normaliseGa4PropertyId, normaliseSearchConsoleSite } from "@/lib/ai-search";
 import {
   LIST_AREA_MAX,
@@ -769,7 +770,8 @@ export const pulseScanCreateSchema = z
   .object({
     projectName: z.string().trim().min(1).max(200),
     inputType: pulseScanInputTypeSchema,
-    inputUrl: z.string().trim().optional(),
+    // Without the tags a search result or an advert adds, so reports show the page's own address.
+    inputUrl: z.string().trim().transform(withoutTracking).optional(),
     // Normalised to canonical `owner/repo` on the way in, so the stored value never
     // depends on what form the user pasted. Rendering can then prefix `github.com/`
     // unconditionally — previously a pasted full URL was stored verbatim and displayed

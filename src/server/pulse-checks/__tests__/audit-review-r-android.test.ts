@@ -55,7 +55,7 @@ describe("metered network: JobScheduler's NETWORK_TYPE_UNMETERED is a gate", () 
     expect(find(evaluateAndroidChecks(base("", src)), "android_metered_network")?.status).toBe("PASS");
   });
   it("does not pass on NETWORK_TYPE_ANY", () => {
-    const src = `val job = JobInfo.Builder(1, cn).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()`;
+    const src = `val dm = getSystemService(DownloadManager::class.java)\nval job = JobInfo.Builder(1, cn).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY).build()`;
     expect(find(evaluateAndroidChecks(base("", src)), "android_metered_network")?.status).toBe("WARN");
   });
 });

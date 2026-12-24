@@ -1,4 +1,5 @@
-import type { CheckGuidance, GuidanceTable } from "./types";
+import { ECOSYSTEMS, type Ecosystem } from "../ecosystem";
+import type { CheckGuidance, EcosystemFixes, GuidanceTable } from "./types";
 import { APPS_CROSS_PLATFORM_GUIDANCE } from "./apps-cross-platform";
 import { APPS_NATIVE_GUIDANCE } from "./apps-native";
 import { APPS_PERFORMANCE_GUIDANCE } from "./apps-performance";
@@ -11,12 +12,20 @@ import { CODE_OBSERVABILITY_GUIDANCE } from "./code-observability";
 import { CODE_QUALITY_GUIDANCE } from "./code-quality";
 import { CODE_REPO_GUIDANCE } from "./code-repo";
 import { CODE_VIBE_GUIDANCE } from "./code-vibe";
+import { ANDROID_FIXES } from "./fix-android";
+import { DART_FIXES } from "./fix-dart";
+import { JS_FIXES } from "./fix-js";
+import { PHP_FIXES } from "./fix-php";
+import { PYTHON_FIXES } from "./fix-python";
+import { SWIFT_FIXES } from "./fix-swift";
 import { NEW_2026_GUIDANCE } from "./new-2026";
 import { PLATFORM_AI_GUIDANCE } from "./platform-ai";
 import { PLATFORM_API_GUIDANCE } from "./platform-api";
 import { PLATFORM_AUTH_REPO_GUIDANCE } from "./platform-auth-repo";
 import { PLATFORM_AUTH_WEB_GUIDANCE } from "./platform-auth-web";
+import { PLATFORM_EMAIL_GUIDANCE } from "./platform-email";
 import { PLATFORM_INFRA_GUIDANCE } from "./platform-infra";
+import { PLATFORM_PAYMENTS_GUIDANCE } from "./platform-payments";
 import { PLATFORM_ROLES_GUIDANCE } from "./platform-roles";
 import { REACH_ACCESSIBILITY_GUIDANCE } from "./reach-accessibility";
 import { REACH_AI_GUIDANCE } from "./reach-ai";
@@ -60,7 +69,9 @@ export const GUIDANCE_TABLES: GuidanceTable[] = [
   PLATFORM_API_GUIDANCE,
   PLATFORM_AUTH_REPO_GUIDANCE,
   PLATFORM_AUTH_WEB_GUIDANCE,
+  PLATFORM_EMAIL_GUIDANCE,
   PLATFORM_INFRA_GUIDANCE,
+  PLATFORM_PAYMENTS_GUIDANCE,
   PLATFORM_ROLES_GUIDANCE,
   REACH_ACCESSIBILITY_GUIDANCE,
   REACH_AI_GUIDANCE,
@@ -80,14 +91,39 @@ export const GUIDANCE_TABLES: GuidanceTable[] = [
   SECURITY_WEB_GUIDANCE,
 ];
 
-export const GUIDANCE: ReadonlyMap<string, CheckGuidance> = new Map(GUIDANCE_TABLES.flatMap((t) => Object.entries(t)));
+/** The languages with advice of their own. The rest get the general text, which names no one language's tools. */
+export const ECOSYSTEM_FIXES: Partial<Record<Ecosystem, EcosystemFixes>> = {
+  js: JS_FIXES,
+  python: PYTHON_FIXES,
+  php: PHP_FIXES,
+  swift: SWIFT_FIXES,
+  android: ANDROID_FIXES,
+  dart: DART_FIXES,
+};
 
-/** Guidance for a check that did not pass; null for anything else, so payloads stay small. */
-export function guidanceFor(check: { checkKey: string; status: string }): CheckGuidance | null {
-  if (check.status !== "FAIL" && check.status !== "WARN") return null;
-  return GUIDANCE.get(check.checkKey) ?? null;
+function fixesFor(key: string): Pick<CheckGuidance, "fixFor"> {
+  const found = ECOSYSTEMS.flatMap((e) => (ECOSYSTEM_FIXES[e]?.[key] ? [[e, ECOSYSTEM_FIXES[e][key]]] : []));
+  return found.length ? { fixFor: Object.fromEntries(found) } : {};
 }
 
-export function withGuidance<C extends { checkKey: string; status: string }>(checks: C[]): (C & { guidance: CheckGuidance | null })[] {
-  return checks.map((c) => ({ ...c, guidance: guidanceFor(c) }));
+export const GUIDANCE: ReadonlyMap<string, CheckGuidance> = new Map(
+  GUIDANCE_TABLES.flatMap((t) => Object.entries(t)).map(([key, g]) => [key, { ...g, ...fixesFor(key) }]),
+);
+
+/**
+ * Guidance for a check that did not pass; null for anything else, so payloads stay small.
+ *
+ * Pass the scan's language (`ecosystemOf(scan)`), or a Swift project is told how to fix a
+ * JavaScript one. Only the chosen fix is returned, never the whole set.
+ */
+export function guidanceFor(check: { checkKey: string; status: string }, ecosystem: Ecosystem | null): CheckGuidance | null {
+  if (check.status !== "FAIL" && check.status !== "WARN") return null;
+  const found = GUIDANCE.get(check.checkKey);
+  if (!found?.fixFor) return found ?? null;
+  const { fixFor, ...general } = found;
+  return { ...general, fix: (ecosystem && fixFor?.[ecosystem]) || general.fix };
+}
+
+export function withGuidance<C extends { checkKey: string; status: string }>(checks: C[], ecosystem: Ecosystem | null): (C & { guidance: CheckGuidance | null })[] {
+  return checks.map((c) => ({ ...c, guidance: guidanceFor(c, ecosystem) }));
 }

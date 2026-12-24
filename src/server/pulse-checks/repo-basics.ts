@@ -170,29 +170,58 @@ export function detectLinter(input: RepoBasicsInput): Detection {
 
 // ── CI ────────────────────────────────────────────────────────────────────────
 
-const ROOT_CI_FILES = new Set([
-  ".gitlab-ci.yml", ".travis.yml", "azure-pipelines.yml", "azure-pipelines.yaml", "bitbucket-pipelines.yml",
-  "jenkinsfile", ".drone.yml", "appveyor.yml", ".appveyor.yml", ".woodpecker.yml", "cloudbuild.yaml",
-  "cloudbuild.yml", "codemagic.yaml", "bitrise.yml", "buildspec.yml", ".cirrus.yml",
-]);
-const CI_PATH = [
-  /^\.github\/workflows\/[^/]+\.ya?ml$/,
-  /^\.circleci\/config\.ya?ml$/,
-  /^\.buildkite\/[^/]+\.ya?ml$/,
-  /^\.semaphore\/[^/]+\.ya?ml$/,
-  /^\.woodpecker\/[^/]+\.ya?ml$/,
-  /^\.gitlab-ci\.yml$/,
+export interface CiDefinition { path: string; system: string }
+
+/** Where each CI system keeps its pipeline. Matched against the lower-cased path. */
+const CI_SYSTEMS: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^\.github\/workflows\/[^/]+\.ya?ml$/, "GitHub Actions"],
+  [/^\.(?:gitea|forgejo)\/workflows\/[^/]+\.ya?ml$/, "Gitea Actions"],
+  [/^\.gitlab-ci\.ya?ml$/, "GitLab CI"],
+  [/^\.circleci\/config\.ya?ml$/, "CircleCI"],
+  [/^\.travis\.ya?ml$/, "Travis CI"],
+  [/^(?:[^/]+\/)?azure-pipelines[\w.-]*\.ya?ml$|^\.?azure-?pipelines\/(?:[^/]+\/){0,4}[^/]+\.ya?ml$|^\.azuredevops\/(?:[^/]+\/){0,4}[^/]+\.ya?ml$|^\.vsts-ci\.ya?ml$/, "Azure Pipelines"],
+  [/^bitbucket-pipelines\.ya?ml$/, "Bitbucket Pipelines"],
+  [/^(?:\.?(?:jenkins|ci|build|deploy)\/)?jenkinsfile(?:[.-][\w.-]+)?$/, "Jenkins"],
+  [/^(?:[^/]+\/)?\.?bitrise\.ya?ml$/, "Bitrise"],
+  [/^codemagic\.ya?ml$/, "Codemagic"],
+  // Scripts Xcode Cloud runs by name, beside the Xcode project. The workflow itself is in App Store Connect.
+  [/^(?:[^/]+\/){0,4}ci_scripts\/ci_(?:post_clone|pre_xcodebuild|post_xcodebuild)\.sh$/, "Xcode Cloud"],
+  [/^\.buildkite\/[^/]+\.ya?ml$/, "Buildkite"],
+  [/^\.semaphore\/[^/]+\.ya?ml$/, "Semaphore"],
+  [/^\.woodpecker(?:\/[^/]+)?\.ya?ml$/, "Woodpecker"],
+  [/^\.drone\.(?:ya?ml|star|jsonnet)$/, "Drone"],
+  [/^\.?appveyor\.ya?ml$/, "AppVeyor"],
+  [/^cloudbuild[\w.-]*\.(?:ya?ml|json)$/, "Google Cloud Build"],
+  [/^buildspec\.ya?ml$/, "AWS CodeBuild"],
+  [/^\.cirrus\.(?:ya?ml|star)$/, "Cirrus CI"],
+  [/^\.teamcity\/(?:[^/]+\/){0,3}settings\.kts$/, "TeamCity"],
 ];
+/** Folders at the root that can hold one of those, so a missing listing leaves the question open. */
+const CI_DIRS = new Set([
+  ".github", ".circleci", ".buildkite", ".semaphore", ".woodpecker", ".gitea", ".forgejo", ".azuredevops", ".azure-pipelines",
+  "azure-pipelines", ".teamcity", "jenkins", ".jenkins", "ci_scripts",
+]);
+
+/** Every CI pipeline definition in the tree, with the system it belongs to. */
+export function ciDefinitions(paths: string[]): CiDefinition[] {
+  const out: CiDefinition[] = [];
+  for (const path of paths) {
+    const lower = path.toLowerCase();
+    if (VENDORED.test(lower)) continue;
+    const system = CI_SYSTEMS.find(([re]) => re.test(lower))?.[1];
+    if (system) out.push({ path, system });
+  }
+  return out;
+}
 
 export function detectCi(input: RepoBasicsInput): Detection {
-  const rootHit = input.rootNames.find((n) => ROOT_CI_FILES.has(n));
-  if (rootHit) return { state: "present", evidence: rootHit };
-  const hit = (input.paths ?? []).map((p) => p.toLowerCase()).find((p) => CI_PATH.some((re) => re.test(p)));
-  if (hit) return { state: "present", evidence: hit };
-  // A CI config lives in a dot-directory at the root. With none of those at the root,
-  // the (always complete) root listing settles it.
-  const hasCiDir = input.rootNames.some((n) => [".github", ".circleci", ".buildkite", ".semaphore", ".woodpecker"].includes(n));
-  if (!hasCiDir) return { state: "absent" };
+  // A root file is a path of its own, so the root listing answers most systems by itself.
+  const hit = ciDefinitions([...input.rootNames, ...(input.paths ?? [])])[0];
+  if (hit) return { state: "present", evidence: hit.system === "Xcode Cloud" ? `${hit.path} (Xcode Cloud)` : hit.path };
+  // With no folder that could hold one, the (always complete) root listing settles it. An Xcode
+  // project keeps its ci_scripts beside itself, which can be one folder down.
+  const couldHide = input.rootNames.some((n) => CI_DIRS.has(n) || n === "ios" || n.endsWith(".xcodeproj") || n.endsWith(".xcworkspace"));
+  if (!couldHide) return { state: "absent" };
   return { state: treeIsComplete(input) ? "absent" : "unknown" };
 }
 

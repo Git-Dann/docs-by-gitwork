@@ -10,6 +10,7 @@
 import type { PulseScanListItem } from "@/types/pulse";
 import { detectStoreTarget } from "@/lib/pulse-store-url";
 import { trimCharsEnd } from "@/lib/linear-text";
+import { scoringChanged, type Unread } from "@/lib/pulse-unread";
 
 /**
  * One key for "the same thing", used everywhere scans are matched (list, history, diff,
@@ -51,12 +52,12 @@ export function targetOf(value: string): { inputUrl: string | null; inputGithubR
 /**
  * Whether two scans of one project looked at the same things. A site with its code answers far
  * more than the site alone, so a score going from one to the other is not a rise or a fall.
- * Nor is one from or to 0, which Pulse only gives to something it could not open.
+ * Nor is one from or to something Pulse could not open.
  */
 export function comparableScans(a: Comparable, b: Comparable): boolean {
-  return Boolean(a.inputGithubRepo) === Boolean(b.inputGithubRepo) && a.healthScore !== 0 && b.healthScore !== 0;
+  return Boolean(a.inputGithubRepo) === Boolean(b.inputGithubRepo) && !a.unread && !b.unread;
 }
-type Comparable = { inputGithubRepo: string | null; healthScore?: number | null };
+type Comparable = { inputGithubRepo: string | null; unread?: Unread | null };
 
 /** A target key in a URL path segment, and back. Plain URL-encoding: runs in the browser too. */
 export function encodeTargetKey(key: string): string {
@@ -75,6 +76,8 @@ export interface ProjectPoint {
   scanId: string;
   at: string;
   score: number;
+  /** The first scan scored by newer rules: its score can't be compared with the ones before it. */
+  newScoring?: boolean;
 }
 
 export interface PulseProject {
@@ -89,7 +92,9 @@ export interface PulseProject {
   latestScanId: string;
   latestStatus: PulseScanListItem["status"];
   latestScore: number | null;
-  /** The newest COMPLETED scan, the one the score and the open findings come from. */
+  /** The newest completed scan could not open it, so there is no score. */
+  unread?: Unread | null;
+  /** The newest completed scan that read something, the one the score and the open findings come from. */
   latestCompletedScanId: string | null;
   /**
    * Open findings on that scan, counted with the Findings tab's own rule
@@ -104,6 +109,8 @@ export interface PulseProject {
   history: ProjectPoint[];
   /** Change on the latest completed scan against the one before it. Null with one scan. */
   change: { by: number; since: string } | null;
+  /** No change is given because the last two scans were scored by different rules. */
+  scoringChanged?: boolean;
   scanCount: number;
   running: boolean;
   /** Why it needs looking at, in plain words, most important first. Empty when it is fine. */
@@ -138,14 +145,19 @@ export function buildProjects(scans: PulseScanListItem[], now: number = Date.now
   for (const [key, list] of groups) {
     const byDate = [...list].sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     const latest = byDate[byDate.length - 1];
-    const scored = byDate.filter((s) => s.status === "COMPLETED" && s.healthScore !== null);
+    const finished = byDate.filter((s) => s.status === "COMPLETED");
+    const unread = finished[finished.length - 1]?.unread ?? null;
+    const scored = finished.filter((s) => s.healthScore !== null && !s.unread);
     const newest = scored[scored.length - 1];
-    const history = scored
+    const history: ProjectPoint[] = scored
       .filter((s) => s === newest || comparableScans(s, newest))
-      .map((s) => ({ scanId: s.id, at: s.createdAt, score: s.healthScore as number }));
+      .map((s) => ({ scanId: s.id, at: s.createdAt, score: s.healthScore as number, version: s.scoreVersion }))
+      .map(({ version, ...p }, i, all) => (i > 0 && scoringChanged(all[i - 1].version, version) ? { ...p, newScoring: true } : p));
     const last = history[history.length - 1];
     const prev = history[history.length - 2];
-    const change = last && prev ? { by: last.score - prev.score, since: prev.at } : null;
+    const changedRules = Boolean(last?.newScoring);
+    // Nothing is said about a change when the newest look could not open it, or the rules moved.
+    const change = last && prev && !unread && !changedRules ? { by: last.score - prev.score, since: prev.at } : null;
 
     const attention: string[] = [];
     let rank = 9;
@@ -157,8 +169,8 @@ export function buildProjects(scans: PulseScanListItem[], now: number = Date.now
       attention.push(`Fell ${-change.by} points since ${fmtDate(change.since)}`);
       rank = Math.min(rank, 0);
     }
-    if (last && last.score === 0) {
-      attention.push("The last scan could not open it");
+    if (unread) {
+      attention.push(unread === "repo" ? "The last scan could not read the code" : "The last scan could not open it");
       rank = Math.min(rank, 1);
     } else if (last && last.score < 50) {
       attention.push("Score below 50");
@@ -181,13 +193,15 @@ export function buildProjects(scans: PulseScanListItem[], now: number = Date.now
       clientName: latest.clientName,
       latestScanId: latest.id,
       latestStatus: latest.status,
-      latestScore: last?.score ?? null,
+      latestScore: unread ? null : last?.score ?? null,
+      unread,
       latestCompletedScanId: last?.scanId ?? null,
       openFindings: null,
       urgentFindings: null,
       lastScannedAt: latest.createdAt,
       history: history.slice(-24),
       change,
+      scoringChanged: changedRules && !unread,
       scanCount: list.length,
       running: list.some((s) => s.status === "RUNNING"),
       attention,

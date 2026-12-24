@@ -5,6 +5,8 @@ import { diffReports } from "@/server/code-health/trend";
 import { renderWeeklyDigestEmail } from "@/server/pulse-lite/report-email";
 import type { CodeHealthReport } from "@/types/code-health";
 import { isLooseEmail } from "@/lib/linear-text";
+import { scoringChanged } from "@/lib/pulse-unread";
+import { realScore, scoreFacts } from "@/server/pulse-score-facts";
 import { isProvenPass } from "@/server/pulse-checks/scan-diff";
 
 /**
@@ -82,11 +84,15 @@ export async function maybeSendWeeklyDigest(monitorId: string, scanId: string, n
   const chTrend = ch && prevCh ? diffReports(prevCh, ch, prev!.id) : null;
 
   const base = (process.env.NEXTAUTH_URL ?? "https://foundry.gitwork.co.uk").replace(/\/$/, "");
+  const facts = await scoreFacts([scan.id, ...(prev ? [prev.id] : [])]);
+  const [score, prevScore] = [realScore(scan.healthScore, facts.get(scan.id)), prev ? realScore(prev.healthScore, facts.get(prev.id)) : null];
+  const newRules = score !== null && prevScore !== null && scoringChanged(facts.get(prev!.id)?.scoreVersion, facts.get(scan.id)?.scoreVersion);
   const { subject, html } = renderWeeklyDigestEmail({
     projectName: monitor.projectName,
     subject: monitor.inputGithubRepo ?? monitor.inputUrl ?? monitor.projectName,
-    score: scan.healthScore,
-    scoreDelta: prev?.healthScore != null && scan.healthScore != null ? scan.healthScore - prev.healthScore : null,
+    score,
+    scoreDelta: score !== null && prevScore !== null && !newRules ? score - prevScore : null,
+    scoringChanged: newRules,
     since: (monitor.lastDigestAt ?? prev?.createdAt ?? null)?.toISOString() ?? null,
     openIssues: issues.open,
     newIssues: issues.added,

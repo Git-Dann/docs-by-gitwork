@@ -4,6 +4,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { SIGN_OFF_QUESTIONS } from "@/lib/pulse-signoff";
 import { requireScanAccess } from "@/server/pulse";
 import { assertCan, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { projectViewer } from "@/server/pulse-project-access";
 import { addSignOff, getSignOffs } from "@/server/pulse-signoff";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { scanId } = await params;
     await requireScanAccess(request, scanId);
-    return apiOk({ signOffs: await getSignOffs(scanId) });
+    return apiOk({ signOffs: await getSignOffs(scanId, await projectViewer(await getEffectiveUserOrNull(request))) });
   } catch (error) {
     return fromError(error);
   }
@@ -35,8 +36,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { scanId } = await params;
     await requireScanAccess(request, scanId);
     const body = bodySchema.parse(await request.json());
-    await addSignOff(scanId, user.id, { question: body.question, answer: body.answer, note: body.note ?? null });
-    return apiOk({ signOffs: await getSignOffs(scanId) });
+    await addSignOff(scanId, user, { question: body.question, answer: body.answer, note: body.note ?? null });
+    return apiOk({ signOffs: await getSignOffs(scanId, await projectViewer(user)) });
   } catch (error) {
     return fromError(error);
   }

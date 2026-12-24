@@ -1,14 +1,16 @@
 "use client";
 
 import type { CompetitorData } from "@/types/pulse";
+import { rivalScore, UNREAD_WHY, UNREAD_WORDS } from "@/lib/pulse-unread";
 import { cn } from "@/lib/format";
 import { CheckCircleIcon, XCircleIcon } from "@heroicons/react/24/outline";
 
-export function CompetitorsTab({ data, mainScore }: { data: CompetitorData; mainScore: number }) {
-  const all: Array<{ label: string; score: number; isMain: boolean; detail?: typeof data.scans[number] }> = [
+export function CompetitorsTab({ data, mainScore }: { data: CompetitorData; mainScore: number | null }) {
+  const all: Array<{ label: string; score: number | null; isMain: boolean; detail?: typeof data.scans[number] }> = [
     { label: "Your project", score: mainScore, isMain: true },
-    ...data.scans.map((c) => ({ label: c.url, score: c.healthScore, isMain: false, detail: c })),
-  ].sort((a, b) => b.score - a.score);
+    ...data.scans.map((c) => ({ label: c.url, score: rivalScore(c), isMain: false, detail: c })),
+    // One nobody could open is listed last, unplaced: it has no score, so it isn't behind anyone.
+  ].sort((a, b) => (b.score ?? -1) - (a.score ?? -1));
 
   return (
     <div className="space-y-6">
@@ -25,25 +27,29 @@ export function CompetitorsTab({ data, mainScore }: { data: CompetitorData; main
               )}
             >
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-900 text-xs font-bold text-white">
-                #{i + 1}
+                {entry.score === null ? "–" : `#${i + 1}`}
               </div>
               <div className="min-w-0 flex-1">
                 <p className={cn("truncate text-sm font-medium", entry.isMain ? "text-[var(--brand-700)]" : "text-[var(--text-1)]")}>
                   {entry.isMain ? "Your project" : entry.label}
                 </p>
-                {!entry.isMain && entry.detail && (
+                {!entry.isMain && entry.detail && entry.score !== null && (
                   <p className="text-[11px] text-[var(--text-4)]">
                     {entry.detail.checksPass}P · {entry.detail.checksWarn}W · {entry.detail.checksFail}F
                     {entry.detail.techStack.length > 0 && ` · ${entry.detail.techStack.slice(0, 3).join(", ")}`}
                   </p>
                 )}
               </div>
+              {entry.score === null ? (
+                <span className="text-xs font-medium text-[var(--text-3)]" title={UNREAD_WHY.site}>{UNREAD_WORDS.site}</span>
+              ) : (
               <span className={cn(
                 "text-lg font-bold tabular-nums",
                 entry.score >= 75 ? "text-emerald-600" : entry.score >= 50 ? "text-amber-600" : "text-red-600",
               )}>
                 {entry.score}
               </span>
+              )}
             </div>
           ))}
         </div>

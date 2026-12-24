@@ -258,6 +258,46 @@ describe("GitHub Actions", () => {
     expect(ci.files[0]!.content).toContain("npm run lint");
     expect(ci.files[0]!.content).not.toContain("npm run build");
   });
+  const ciFor = (techStack: string[], over: Partial<RepoFacts>) =>
+    buildFixKit(scan({ techStack, facts: { ...facts, repo: { ...repo, files: [], ...over } } }, ["ci_cd_present"])).fixes[0];
+  const npmAnd = (...more: string[]) => ["npm", ...more].map((ecosystem) => ({ ecosystem, directory: "/" }));
+
+  it("runs a Laravel project's own tests, not only its front end", () => {
+    const ci = ciFor(["PHP"], { frameworks: ["Laravel"], ecosystems: npmAnd("composer"), scripts: ["build"] })!;
+    const text = ci.files[0]!.content;
+    expect(() => yaml.load(text)).not.toThrow();
+    expect(text).toContain("shivammathur/setup-php");
+    expect(text).toContain("composer install");
+    expect(text).toContain("php artisan test");
+    expect(text.indexOf("npm run build")).toBeLessThan(text.indexOf("php artisan test"));
+  });
+  it("runs a Django project's tests though it has a package.json", () => {
+    const text = ciFor(["Python"], { frameworks: ["Django"], ecosystems: npmAnd("pip"), scripts: ["build"], files: [{ path: "requirements.txt", text: "django\npytest\n" }] })!.files[0]!.content;
+    expect(text).toContain("python -m pytest");
+  });
+  it.each([["Swift", ["iOS", "Swift"], []], ["Kotlin", ["Android", "Kotlin"], ["gradle"]], ["Flutter", ["Flutter", "Dart"], ["pub"]], ["plain PHP", ["PHP"], ["composer"]]] as const)(
+    "never offers a %s project a file that only checks its npm tooling", (_, stack, more) => {
+      expect(ciFor([...stack], { ecosystems: npmAnd(...more) })).toBeUndefined();
+    });
+  it("says which tests it leaves out of a project in two languages", () => {
+    const ci = ciFor(["PHP", "Vue"], { ecosystems: npmAnd("composer") })!;
+    expect(ci.files[0]!.content).toContain("npm test");
+    expect(ci.mustCheck.join(" ")).toContain("does not run your PHP tests");
+  });
+
+  const dependabotFor = (techStack: string[], ecosystems: RepoFacts["ecosystems"]) =>
+    buildFixKit(scan({ techStack, facts: { ...facts, repo: { ...repo, files: [], ecosystems } } }, ["has_dependabot"])).fixes[0];
+  it("watches an iPhone app's Swift packages, and says CocoaPods needs something else", () => {
+    const d = dependabotFor(["iOS", "Swift", "CocoaPods", "Swift Package Manager"], [])!;
+    expect(yaml.load(d.files[0]!.content)).toMatchObject({ updates: [{ "package-ecosystem": "swift", directory: "/" }] });
+    expect(d.confidence).toBe("check first");
+    expect(d.mustCheck.join(" ")).toMatch(/folder that holds your \.xcodeproj.*does not read a Podfile/);
+  });
+  it.each([["pub", ["Flutter", "Dart"]], ["composer", ["PHP"]], ["gradle", ["Android"]], ["pip", ["Python"]]] as const)("watches %s libraries, and nothing from npm", (ecosystem, stack) => {
+    const text = dependabotFor([...stack], [{ ecosystem, directory: "/" }])!.files[0]!.content;
+    expect(text).toContain(`package-ecosystem: ${ecosystem}`);
+    expect(text).not.toContain("npm");
+  });
   it("appends to a .gitignore and never repeats a line", () => {
     const g = kitFiles(buildFixKit(scan())).find((x) => x.path === ".gitignore")!;
     expect(g.content.startsWith("node_modules\n")).toBe(true);

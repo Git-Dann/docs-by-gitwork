@@ -162,6 +162,8 @@ import { listClientMeetings, meetingOpenTo, reassignMeetingClient } from "@/serv
 import { assertClientAccess } from "@/server/client-assignments";
 import { clientTeam } from "@/server/client-team";
 import { createWithDocumentNumber, updateDocument } from "@/server/documents";
+import { UNREAD_WHY } from "@/lib/pulse-unread";
+import { projectViewer } from "@/server/pulse-project-access";
 import { prisma } from "@/lib/prisma";
 import { currentPlacementWhere, isCurrentPlacement } from "@/lib/staff";
 import { createRelease, deleteRelease, listReleases, updateRelease } from "@/server/releases";
@@ -3538,6 +3540,7 @@ const TOOLS: ToolDef[] = [
           clientId: client.id,
           targetMarkets: parsed.targetMarkets,
           triggeredByUserId: user?.id ?? null,
+          viewer: await projectViewer(user),
         });
         after(() =>
           runAnalysis(scan.id, { inputType, inputUrl: parsed.url, inputGithubRepo: parsed.githubRepo, projectName, platform: parsed.platform, clientId: client.id }, aiConfig),
@@ -3552,9 +3555,10 @@ const TOOLS: ToolDef[] = [
       // §368: the business's own check settings, as /api/agents/pulse-scan reads them.
       const { loadCheckPolicy } = await import("@/server/check-config");
       const checkPolicy = await loadCheckPolicy(user.workspaceId);
+      const viewer = await projectViewer(user);
       const verdict = await withWorkspaceGithub(user.workspaceId, () =>
         runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets, checkPolicy,
-          compare: parsed.compareTo ? { workspaceId: user.workspaceId, target: parsed.compareTo, canSee: canSeeAllClients(user) ? undefined : (id) => canViewPulseScan(user, id, () => assignedClientIds(user)) } : undefined,
+          compare: parsed.compareTo ? { workspaceId: user.workspaceId, target: parsed.compareTo, viewer, canSee: canSeeAllClients(user) ? undefined : (id) => canViewPulseScan(user, id, () => assignedClientIds(user)) } : undefined,
         }),
       );
       return textResult(verdict, verdict.summary);
@@ -3590,16 +3594,16 @@ const TOOLS: ToolDef[] = [
         const note = "Still running. Call pulse_scan_result again in a minute or two.";
         return textResult({ scanId: scan.id, status: scan.status, note }, `Scan ${scan.id} is ${scan.status}: ${note}`);
       }
-      const found = await getFindingStates(scan.id);
+      const found = await getFindingStates(scan.id, await projectViewer(user));
       if (parsed.handover) {
         const { scanHandover } = await import("@/server/pulse-map/read");
-        const handover = await scanHandover(scan, found, user.workspaceId, user.role);
+        const handover = await scanHandover(scan, found, user);
         return textResult({ scanId: scan.id, handover }, `The handover for ${scan.projectName}.`);
       }
       const verdict = buildAgentVerdict({
         url: scan.inputUrl ?? scan.inputGithubRepo ?? scan.projectName,
         status: scan.status,
-        healthScore: scan.healthScore ?? 0,
+        healthScore: scan.healthScore,
         techStack: scan.techStack ?? [],
         checks: scan.checks.map((c) => ({
           ...c,
@@ -4109,6 +4113,7 @@ const TOOLS: ToolDef[] = [
         target: s.inputUrl ?? s.inputGithubRepo,
         status: s.status,
         healthScore: s.healthScore,
+        ...(s.unread ? { note: UNREAD_WHY[s.unread] } : {}),
         createdAt: s.createdAt,
       }));
       const summary = `${trimmed.length} Pulse scan${trimmed.length === 1 ? "" : "s"}${clientLabel}${

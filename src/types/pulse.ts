@@ -2,6 +2,7 @@ import type { ScanEvidence, ScanPages } from "@/types/pulse-evidence";
 import type { CodeHealthReport } from "@/types/code-health";
 import type { SpeedLab } from "@/types/pulse-speed";
 import type { CookieInventory } from "@/types/pulse-privacy";
+import type { Unread } from "@/lib/pulse-unread";
 import type { CheckCategory } from "@/server/pulse-checks/categories";
 import type { CheckGuidance } from "@/server/pulse-checks/guidance/types";
 export type { CheckCategory };
@@ -278,8 +279,12 @@ export interface ScoreBreakdown {
   totalWeight: number;
   earnedWeight: number;
   byCategory: ScoreCategoryBreakdown[];
+  /** What held the score below its average. A cap of 0 means the target could not be read. */
   capsApplied: ScoreCap[];
-  scoreVersion: "pulse-score-v3";
+  /** The open issues that count against the score. Absent on scans before v4. */
+  openIssues?: { fixFirst: number; fixNext: number };
+  /** v4 holds the average down by what is still open, so it can't be compared with v3. */
+  scoreVersion: "pulse-score-v3" | "pulse-score-v4";
   policyVersion: "pulse-policy-v3";
   completeness: number;
   lowerBound: number;
@@ -362,8 +367,13 @@ export interface PulseScanRecord {
   startedAt: string;
   completedAt: string | null;
   checksCompletedAt: string | null;
+  /** Null while it runs, for a description, and when Pulse could not open the target (`unread`). */
   healthScore: number | null;
   previousHealthScore: number | null;
+  /** Set when Pulse could not open the target, so there is no score. src/lib/pulse-unread.ts. */
+  unread?: Unread | null;
+  /** The scan before this one was scored by older rules, so the two scores aren't compared. */
+  scoringChanged?: boolean;
   techStack: string[] | null;
   llmAnalysis: PulseAnalysisOutput | null;
   discoveryKit: DiscoveryKit | null;
@@ -419,6 +429,10 @@ export interface PulseScanListItem {
   inputGithubRepo: string | null;
   status: PulseScanStatus;
   healthScore: number | null;
+  /** Set when Pulse could not open the target, so there is no score. */
+  unread?: Unread | null;
+  /** The rules the score was worked out by. Scores from different rules aren't compared. */
+  scoreVersion?: string | null;
   generatedProposalId: string | null;
   /** Whether the tokenised public report (and therefore the score badge) is live. */
   isShared: boolean;
@@ -443,9 +457,11 @@ export interface PulsePortfolioEntry {
   scanCount: number;
   latestScanId: string | null;
   latestScore: number | null;  // most-recent scan's health (null while running / never completed)
+  latestUnread?: Unread | null; // the latest scan could not open its target
   latestStatus: PulseScanStatus | null;
   lastScannedAt: string | null;
   delta: number | null;        // latest completed score − previous completed score (same group)
+  scoringChanged?: boolean;    // no delta, because the two were scored by different rules
   sparkline: number[];         // up to 8 most-recent completed scores, chronological
   worstScore: number | null;   // lowest current score across the group's targets (attention signal)
   monitor: { active: boolean; alerting: boolean } | null; // null when no monitor watches any target
@@ -504,7 +520,9 @@ export interface PulseScanDiff {
   currentCompletedAt: string | null;
   /** One plain sentence: what got fixed, what is new, what got worse. */
   summary: string;
-  scoreChange: number; // current - previous health score
+  /** Current less previous. Null when either has no score, or the rules changed between them. */
+  scoreChange: number | null;
+  scoringChanged?: boolean;
   fixed: ScanDiffItem[];     // was an issue, now passing WITH PROOF
   regressed: ScanDiffItem[]; // was PASS, now FAIL/WARN
   newIssues: ScanDiffItem[]; // FAIL/WARN checkKey not present last time
@@ -598,7 +616,8 @@ export interface VisualAgentInsights {
 
 export interface CompetitorScanSummary {
   url: string;
-  healthScore: number;
+  /** Null when Pulse could not open the site. Older scans stored 0: read it with `rivalScore`. */
+  healthScore: number | null;
   checksPass: number;
   checksWarn: number;
   checksFail: number;

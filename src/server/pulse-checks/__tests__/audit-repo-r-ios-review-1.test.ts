@@ -70,7 +70,7 @@ describe("rn_metered_network — switch on the connection type", () => {
   });
 
   it("still warns when NetInfo is only used for online/offline", () => {
-    expect(run("const { isConnected } = useNetInfo();\nif (isConnected) sync();\n").status).toBe("WARN");
+    expect(run("const { isConnected } = useNetInfo();\nif (isConnected) FileSystem.downloadAsync(url, path);\n").status).toBe("WARN");
   });
 });
 

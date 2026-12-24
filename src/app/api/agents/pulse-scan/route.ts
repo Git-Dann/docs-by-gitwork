@@ -4,6 +4,7 @@ import { apiOk, fromError } from "@/lib/api-response";
 import { runAgentScan } from "@/server/pulse-agent";
 import { assertCan, canManagePulse, canSeeAllClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { canViewPulseScan } from "@/server/pulse";
+import { projectViewer } from "@/server/pulse-project-access";
 import { assignedClientIds } from "@/server/tasks";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
@@ -70,6 +71,7 @@ export async function POST(request: NextRequest) {
     await assertWorkspaceUsable(workspaceId, { use: "write" });
     const body = bodySchema.parse(await request.json());
     const checkPolicy = await loadCheckPolicy(workspaceId);
+    const viewer = await projectViewer(caller);
     const run = withWorkspaceGithub(workspaceId, () =>
       runAgentScan({
         url: body.url,
@@ -77,7 +79,7 @@ export async function POST(request: NextRequest) {
         targetMarkets: body.targetMarkets,
         gatePolicyId: body.gatePolicyId,
         checkPolicy,
-        compare: body.compareTo ? { workspaceId, target: body.compareTo, canSee: caller && !canSeeAllClients(caller) ? (id) => canViewPulseScan(caller, id, () => assignedClientIds(caller)) : undefined } : undefined,
+        compare: body.compareTo ? { workspaceId, target: body.compareTo, viewer, canSee: caller && !canSeeAllClients(caller) ? (id) => canViewPulseScan(caller, id, () => assignedClientIds(caller)) : undefined } : undefined,
       }),
     );
     if (body.compareTo) return streamJson(run.then((verdict) => ({ verdict })));

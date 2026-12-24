@@ -5,6 +5,7 @@
  */
 
 import type { PulseScanListItem, PulseScanStatus } from "@/types/pulse";
+import { scoringChanged } from "@/lib/pulse-unread";
 import { comparableScans, projectKind, targetKey, type ProjectKind, type SortDir } from "@/lib/pulse-projects";
 
 export type ScanHealth = "all" | "good" | "fair" | "poor";
@@ -34,7 +35,8 @@ export function scanHealth(score: number | null): Exclude<ScanHealth, "all"> | n
 
 /**
  * Each completed scan's change against the previous completed scan of the same project,
- * matched with the shared `targetKey` rule. A first scan has no change (null).
+ * matched with the shared `targetKey` rule. A first scan has no change (null), and neither has
+ * one scored by different rules from the scan before it.
  */
 export function scanChanges(scans: PulseScanListItem[]): Map<string, number | null> {
   const byTarget = new Map<string, PulseScanListItem[]>();
@@ -42,11 +44,11 @@ export function scanChanges(scans: PulseScanListItem[]): Map<string, number | nu
   const out = new Map<string, number | null>();
   for (const list of byTarget.values()) {
     const done = list
-      .filter((s) => s.status === "COMPLETED" && s.healthScore !== null)
+      .filter((s) => s.status === "COMPLETED" && s.healthScore !== null && !s.unread)
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
     done.forEach((s, i) => {
       const before = done.slice(0, i).reverse().find((x) => comparableScans(x, s));
-      out.set(s.id, before ? (s.healthScore as number) - (before.healthScore as number) : null);
+      out.set(s.id, before && !scoringChanged(before.scoreVersion, s.scoreVersion) ? (s.healthScore as number) - (before.healthScore as number) : null);
     });
   }
   return out;

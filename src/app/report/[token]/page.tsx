@@ -1,5 +1,6 @@
 import { notFound } from "next/navigation";
 import { unstable_cache } from "next/cache";
+import { UNREAD_WHY } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { serializePulseScan, pulseInclude } from "@/server/pulse";
 import { getReportDecisions } from "@/server/pulse-findings";
@@ -43,16 +44,17 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   if (!scan) return { title: "Report not found — Gitwork Pulse", robots };
   // The business that shared it (§271). Gitwork's report reads exactly as before.
   const { identity } = await loadWorkspaceBrand(await scanWorkspaceId(token));
+  const scoreLine = scan.unread ? UNREAD_WHY[scan.unread] : `Health score: ${scan.healthScore ?? "—"}/100.`;
   if (!identity.isGitwork) {
     return {
       title: `${scan.projectName} — ${identity.companyName} Pulse Report`,
-      description: `Technical audit for ${scan.projectName}. Health score: ${scan.healthScore ?? "—"}/100.`,
+      description: `Technical audit for ${scan.projectName}. ${scoreLine}`,
       robots,
     };
   }
   return {
     title: `${scan.projectName} — Gitwork Pulse Report`,
-    description: `Technical audit for ${scan.projectName}. Health score: ${scan.healthScore ?? "—"}/100. Powered by Gitwork Pulse.`,
+    description: `Technical audit for ${scan.projectName}. ${scoreLine} Powered by Gitwork Pulse.`,
     robots,
   };
 }

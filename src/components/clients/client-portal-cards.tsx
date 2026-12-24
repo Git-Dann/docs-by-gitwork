@@ -60,6 +60,8 @@ function LatestScore({ scan }: { scan: ClientPulseScanSummary }) {
           <span className={cn("block text-[10px] font-semibold uppercase tracking-[0.08em]", word.tone)} style={{ fontFamily: MONO }}>
             {word.word}
           </span>
+        ) : scan.status === "COMPLETED" ? (
+          <span className="block text-[11px] text-[var(--text-3)]">Pulse couldn&apos;t open it, so there is no score</span>
         ) : null}
         <span className="block truncate text-[13px] font-medium text-[var(--text-1)]" title={scan.projectName}>
           {scan.projectName}

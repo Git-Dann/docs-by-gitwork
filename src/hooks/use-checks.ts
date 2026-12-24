@@ -8,6 +8,8 @@ export interface CheckConfigRecord {
   category: string;
   label: string;
   enabled: boolean;
+  /** Off for everyone until switched on here. */
+  defaultOff: boolean;
   labelOverride: string | null;
   severityOverride: string | null;
   isCustom: boolean;

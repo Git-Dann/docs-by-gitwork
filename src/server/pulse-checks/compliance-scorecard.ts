@@ -60,6 +60,7 @@ export function computeComplianceScorecard(
       passing,
       failing,
       missing,
+      // For sorting and older readers. People see marketResult(): a percentage reads as "complies".
       compliancePct: requiredChecks === 0 ? 100 : Math.round((passing / requiredChecks) * 100),
     };
   });

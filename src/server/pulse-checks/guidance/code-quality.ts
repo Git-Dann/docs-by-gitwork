@@ -11,7 +11,7 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   vibe_depth_lint_not_bypassed: {
     problem: "Some files switch the code checker off entirely",
     why: "Every future mistake in those files goes through without a warning, including ones that have nothing to do with the reason it was turned off.",
-    fix: "Remove file-wide switches such as `/* eslint-disable */`, `# ruff: noqa` or `// swiftlint:disable all`, and fix what they were hiding. Where an exception is right, limit it to one line and one rule and say why: `// eslint-disable-next-line no-console -- CLI output`. For generated files, use the linter's ignore list. Set `reportUnusedDisableDirectives` in ESLint to catch stale ones.",
+    fix: "Remove the switches that turn the linter off for a whole file, and fix what they were hiding. Where an exception is right, limit it to one line and one rule and say why in a comment. For generated files, use the linter's ignore list.",
     effort: "S",
   },
   vibe_depth_no_unexplained_type_suppression: {
@@ -23,13 +23,13 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   vibe_depth_environment_schema: {
     problem: "Settings are read straight from the environment without being checked",
     why: "A missing or mistyped setting is not noticed until someone uses the feature that depends on it, which can be long after the release.",
-    fix: "Read all settings in one module, for example `src/env.ts`, that checks them with Zod, `envalid` or `@t3-oss/env-nextjs`, and import from there instead of using `process.env` around the code. Import it from the app's entry point or `next.config.ts` so that a bad value stops the build or start, not a customer's request.",
+    fix: "Read all settings in one module that checks them when the app starts, and import from there instead of reading the environment around the code. Stop with a clear message naming the setting that is missing, so a bad value fails the release, not a customer's request.",
     effort: "S",
   },
   vibe_depth_boundary_validation: {
     problem: "Incoming data appears to be used without checking its shape",
     why: "Someone can send something your app does not expect, by accident or on purpose. The result can be a crash, bad data saved, or fields changed that should be off limits.",
-    fix: "Check every request body, query and webhook where it arrives: `const input = CreateOrder.safeParse(await req.json()); if (!input.success) return Response.json({ error: \"Invalid input\" }, { status: 400 });`. Use only `input.data` after that, and list the allowed fields rather than passing the whole body to the database. Do the same for responses from outside services.",
+    fix: "Check every request body, query and webhook where it arrives, against a set of rules, and answer 400 when it doesn't fit. Use only the checked values after that, and list the allowed fields rather than passing the whole body to the database. Do the same for responses from outside services.",
     effort: "M",
   },
   vibe_depth_ui_error_boundary: {
@@ -41,13 +41,13 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   vibe_depth_async_ui_states: {
     problem: "Screens may not cover loading, failed and empty states",
     why: "People see a blank space and cannot tell whether to wait, try again or give up. Some will submit the same thing twice.",
-    fix: "For each place that loads data, handle all four outcomes: loading, failed (with a retry), nothing here yet (with a next step) and ready. With React Query use `isPending`, `isError` and `data.length === 0`; in Next.js add `loading.tsx` and `error.tsx`. Test with the browser's network set to Slow 4G and then Offline.",
+    fix: "For each place that loads data, handle all four outcomes: loading, failed (with a retry), nothing here yet (with a next step) and ready. Test with the browser's network set to Slow 4G and then Offline.",
     effort: "M",
   },
   vibe_depth_no_unresolved_markers: {
     problem: "Notes about unfinished work are still in the shipped code",
     why: "Some are harmless reminders. Others mark something a customer can reach that was never finished, and nobody is tracking which is which.",
-    fix: "List them with `git grep -nE \"TODO|FIXME|not implemented\"`. Finish or hide anything a customer can reach today, move the rest to your issue tracker with a link in the comment, and delete the ones that no longer apply. ESLint's `no-warning-comments` rule stops new ones building up.",
+    fix: "List them with `git grep -nE \"TODO|FIXME|not implemented\"`. Finish or hide anything a customer can reach today, move the rest to your issue tracker with a link in the comment, and delete the ones that no longer apply. Most linters have a rule that stops new ones building up.",
     effort: "S",
   },
   pulse_static_analysis_gate: {
@@ -89,19 +89,19 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   pulse_supply_chain_gate: {
     problem: "Nothing was found checking the libraries you use for known flaws",
     why: "Most of a modern product is other people's code. When a flaw in it is announced, attackers start looking for sites that have not updated.",
-    fix: "Add `actions/dependency-review-action` to pull requests to stop new vulnerable packages, and a scheduled job running `osv-scanner scan source -r .` or `npm audit --audit-level=high` for ones already in use. Turn on Dependabot security updates so fixes arrive as pull requests.",
+    fix: "Add `actions/dependency-review-action` to pull requests to stop new vulnerable packages, and a scheduled job running `osv-scanner scan source -r .` for ones already in use. Turn on Dependabot security updates so fixes arrive as pull requests.",
     effort: "S",
   },
   pulse_supply_chain_inventory: {
     problem: "No list of the components inside the product was found",
     why: "Nice to have: some larger or public sector customers ask for this list, known as an SBOM, before they buy. It also answers \"are we affected?\" quickly when a flaw is announced.",
-    fix: "Generate one at release time and keep it with the release: `npm sbom --sbom-format cyclonedx > sbom.json`, or `syft <image> -o spdx-json` for a container. GitHub can also export one from Insights, Dependency graph.",
+    fix: "Generate one at release time and keep it with the release: `syft dir:. -o cyclonedx-json > sbom.json` for the code, or `syft <image> -o cyclonedx-json` for a container. GitHub can also export one from Insights, Dependency graph.",
     effort: "S",
   },
   pulse_supply_chain_blocking: {
     problem: "A library with a known serious flaw may not stop a release",
     why: "If the check only prints a warning, the flawed library still goes live and the warning scrolls past.",
-    fix: "Set a level that fails the build: `fail-on-severity: high` in `actions/dependency-review-action`, or `npm audit --omit=dev --audit-level=high`, and make that job a required check. Allow named exceptions with a reason and an expiry date, so one flaw with no fix yet does not lead people to switch the check off.",
+    fix: "Set a level that fails the build, `fail-on-severity: high` in `actions/dependency-review-action`, and make that job a required check. Allow named exceptions with a reason and an expiry date, so one flaw with no fix yet does not lead people to switch the check off.",
     effort: "S",
   },
   pulse_code_flow_gate: {
@@ -113,7 +113,7 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   pulse_code_flow_sources: {
     problem: "It is not clear the security scan knows where outside input enters",
     why: "If the scanner does not recognise your own way of reading requests, it treats that data as safe and reports nothing. A clean result then means less than it seems.",
-    fix: "Standard frameworks such as Express, Next.js, Django and Rails are already understood, so usually nothing extra is needed. If you have your own request wrapper or message queue, add it as a source in a CodeQL model pack or as `pattern-sources` in a Semgrep rule with `mode: taint`. Plant a flaw that uses it and check it is reported.",
+    fix: "The usual web frameworks are already understood, so usually nothing extra is needed. If you have your own request wrapper or message queue, add it as a source in a CodeQL model pack or as `pattern-sources` in a Semgrep rule with `mode: taint`. Plant a flaw that uses it and check it is reported.",
     effort: "M",
   },
   pulse_code_flow_sinks: {
@@ -125,13 +125,13 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   pulse_browser_journeys: {
     problem: "No automatic test of the product in a real browser was found in the build",
     why: "A release can break a button or a form with every other check still passing. The first to notice is a customer.",
-    fix: "Add Playwright with `npm init playwright@latest`, write one test for the most important task, and run `npx playwright test` on pull requests after `npx playwright install --with-deps chromium`. If you have browser tests that run only on someone's laptop, add them to the pull request workflow.",
+    fix: "Add Playwright, or the browser test tool your framework comes with, and write one test for the most important task. Run it on pull requests. If you have browser tests that run only on someone's laptop, add them to the pull request workflow.",
     effort: "M",
   },
   pulse_browser_failure_evidence: {
     problem: "Browser tests do not appear to save anything when they fail",
     why: "A failure that appears only on the build server is hard to explain without a picture. Teams end up running it again and hoping.",
-    fix: "In `playwright.config.ts` set `use: { trace: \"on-first-retry\", screenshot: \"only-on-failure\", video: \"retain-on-failure\" }` with `retries: 1` in CI. Upload `playwright-report/` using `actions/upload-artifact` with `if: ${{ !cancelled() }}`. Open the result with `npx playwright show-trace`. Use test accounts only, since traces hold whatever was on screen.",
+    fix: "Set your browser test tool to keep a screenshot and a recording when a test fails, and upload the folder using `actions/upload-artifact` with `if: ${{ !cancelled() }}`. In Playwright, a trace is the most useful one to keep. Use test accounts only, since traces hold whatever was on screen.",
     effort: "S",
   },
   pulse_browser_release_coverage: {
@@ -143,7 +143,7 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   pulse_accessibility_assertions: {
     problem: "No automatic accessibility check was found in the tests",
     why: "Changes that shut out people who use a screen reader or keyboard can slip in unnoticed, because everyone on the team sees the page working.",
-    fix: "In Playwright use `@axe-core/playwright`: `const results = await new AxeBuilder({ page }).analyze(); expect(results.violations).toEqual([]);`. For components, use `jest-axe` or `vitest-axe` with `toHaveNoViolations()`. Start with your five busiest screens. Automatic checks find only some problems, so also try each screen by hand.",
+    fix: "Add an axe check to your browser tests: it has a version for most tools, and one call per page tells you what is wrong and where. Start with your five busiest screens. Automatic checks find only some problems, so also try each screen by hand.",
     effort: "S",
   },
   pulse_accessibility_keyboard: {
@@ -155,7 +155,7 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   pulse_accessibility_semantics: {
     problem: "Tests were not seen checking that controls have proper names and roles",
     why: "A button that looks right may be announced to a blind person as nothing at all. Tests that find things by style names cannot tell the difference.",
-    fix: "Find elements the way assistive technology does: `getByRole(\"button\", { name: \"Pay now\" })` and `getByLabel(\"Email\")`, not CSS selectors or test IDs. Testing Library and Playwright both support this. If the test cannot find a control this way, fix the control, not the test.",
+    fix: "Find elements the way assistive technology does, by role and name, such as the button called \"Pay now\" or the field labelled \"Email\", not by CSS selector or test ID. Playwright and most other browser test tools can do this. If the test cannot find a control this way, fix the control, not the test.",
     effort: "S",
   },
   pulse_dynamic_security_gate: {
@@ -197,13 +197,13 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   code_health_complex_functions: {
     problem: "Some functions have too many possible routes through them",
     why: "Nobody can hold every case in their head, so changes to these functions often break a case that was forgotten.",
-    fix: "Write tests for what each one does now, then pull separate decisions into named functions, return early for the simple cases, and replace long `if` or `switch` chains with a lookup table. ESLint's `complexity: [\"warn\", 15]`, or rule `C901` in Ruff, stops new ones appearing.",
+    fix: "Write tests for what each one does now, then pull separate decisions into named functions, return early for the simple cases, and replace long chains of conditions with a lookup table. Set a complexity limit of about 15 in your linter to stop new ones appearing.",
     effort: "M",
   },
   code_health_long_functions: {
     problem: "Some functions are too long to follow in one read",
     why: "A long function is usually doing several jobs. Changing one of them risks the others, and new developers take longer to get going.",
-    fix: "Find the natural steps, often marked by blank lines or comments, and move each into its own function named for what it does. For React components, move data loading into a hook and large sections into child components. ESLint's `max-lines-per-function` keeps new ones in check.",
+    fix: "Find the natural steps, often marked by blank lines or comments, and move each into its own function named for what it does. In screens, move data loading out and split large sections into smaller components. Set a limit on function length in your linter to keep new ones in check.",
     effort: "M",
   },
   code_health_large_classes: {
@@ -215,25 +215,25 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   code_health_large_files: {
     problem: "Some source files are much larger than is easy to work with",
     why: "Finding the right place takes longer, and two people editing the same file keep running into each other's changes.",
-    fix: "Split by subject, not by type, so that what changes together stays together. Leave the old path in place as an `index` file that re-exports the pieces, which means the rest of the code need not change. Do the move in a commit of its own, with no other edits, so it can be reviewed.",
+    fix: "Split by subject, not by type, so that what changes together stays together. If other files import the old one, keep it for now and have it pass on the pieces, which means the rest of the code need not change. Do the move in a commit of its own, with no other edits, so it can be reviewed.",
     effort: "M",
   },
   code_health_parameter_lists: {
     problem: "Some functions need a long list of values in the right order",
     why: "It is easy to swap two by mistake, and nothing warns you when both are the same type. That can mean the wrong amount or the wrong customer.",
-    fix: "Pass one named object: `createInvoice({ customerId, amount, currency })`. In Python, put `*` in the signature to require names. Values that always travel together, such as a start and end date, deserve their own type. Remove any true or false switch that really makes it two functions.",
+    fix: "Group the values into one named type, or use named arguments where the language has them. Values that always travel together, such as a start and end date, deserve their own type. Remove any true or false switch that really makes it two functions.",
     effort: "S",
   },
   code_health_nesting: {
     problem: "Some functions bury their logic many levels deep",
     why: "To know why a line runs, a developer has to track every condition above it. Rare cases are missed, and they are the ones that go wrong.",
-    fix: "Turn conditions round and leave early: `if (!user) return;` in place of wrapping the rest. Move the body of an inner loop into a named function, and use `async`/`await` in place of nested callbacks. ESLint's `max-depth: [\"warn\", 4]` flags new cases.",
+    fix: "Turn conditions round and leave early, in place of wrapping the rest. Move the body of an inner loop into a named function, and flatten nested callbacks with the language's own way of waiting for a result. Set a nesting limit of 4 in your linter to flag new cases.",
     effort: "M",
   },
   code_health_import_cycles: {
     problem: "Some files depend on each other in a circle",
     why: "The parts cannot be tested or changed on their own, and the app can fail at start-up depending on which file happens to load first.",
-    fix: "List the loops with `npx madge --circular --extensions ts,tsx src`. Break each one by moving the piece both files share into a third file, or by passing it in as an argument. If only a type is shared, use `import type`, which disappears when built. Then add ESLint's `import/no-cycle` or a `dependency-cruiser` rule to the build.",
+    fix: "Start with the loops named in the finding. Break each one by moving the piece both files share into a third file, or by passing it in as an argument. Then add a check for circular imports to the build so they do not come back.",
     effort: "M",
   },
   code_health_hub_files: {
@@ -245,55 +245,55 @@ export const CODE_QUALITY_GUIDANCE: GuidanceTable = {
   clean_file_size: {
     problem: "Some files have grown too long to review properly",
     why: "People add to the end of them because nobody is sure what else is in there. Faults hide easily and changes take longer to check.",
-    fix: "Start with the longest file your team edits by hand and move one self-contained part out at a time, with tests passing after each. Set ESLint's `max-lines: [\"warn\", 600]`, or your linter's equivalent, so it does not grow back. Leave generated files and plain data tables alone.",
+    fix: "Start with the longest file your team edits by hand and move one self-contained part out at a time, with tests passing after each. Set a maximum file length in your linter so it does not grow back. Leave generated files and plain data tables alone.",
     effort: "M",
   },
   clean_nesting_depth: {
     problem: "Code in some files is indented many levels deep",
     why: "Deeply indented code usually means several conditions stacked together, which are slow to read and easy to get wrong.",
-    fix: "Handle the exceptions first and return, so that the main path stays at the left. Pull inner loops and callbacks into named functions, and in JSX move conditional sections into small components. Change one function at a time with a test around it, since the order of conditions is easy to alter by accident.",
+    fix: "Handle the exceptions first and return, so that the main path stays at the left. Pull inner loops, callbacks and large conditional blocks into named functions. Change one function at a time with a test around it, since the order of conditions is easy to alter by accident.",
     effort: "M",
   },
   clean_duplication_cross_file: {
     problem: "The same block of code appears in more than one file",
     why: "When a bug is fixed in one copy, the others keep it. Customers can see the same fault come back somewhere else.",
-    fix: "Run `npx jscpd src` for the full list. Where the copies must always change together, move the block into one shared function and call it from each place. If they only look alike and serve different purposes, leave them. Copies that have already drifted apart need a test for each behaviour before you merge them.",
+    fix: "Where the copies must always change together, move the block into one shared function and call it from each place. If they only look alike and serve different purposes, leave them. Copies that have already drifted apart need a test for each behaviour before you merge them. For the full list, PMD's `cpd` command finds copies in most languages.",
     effort: "M",
   },
   clean_duplication_in_file: {
     problem: "Several files repeat the same block within themselves",
     why: "The same change has to be made in several spots, and one is easily missed.",
-    fix: "Turn the repeated block into a function with the differences as arguments, or put the differences in a list and loop over it. In React, map over an array of items rather than pasting the same markup. In tests, use `test.each`.",
+    fix: "Turn the repeated block into a function with the differences as arguments, or put the differences in a list and loop over it. The same goes for repeated markup and for tests that differ only in their values.",
     effort: "S",
   },
   clean_commented_out_code: {
     problem: "Old code has been left in place as comments",
     why: "Readers cannot tell whether it is a warning, a plan or rubbish, so it slows everyone down and nobody dares delete it.",
-    fix: "Delete it. Git keeps every old version, and `git log -S \"functionName\"` finds it again. If something is off for now, use a feature flag, and if it is planned, open an issue. Ruff's `ERA001` rule catches this in Python.",
+    fix: "Delete it. Git keeps every old version, and `git log -S \"functionName\"` finds it again. If something is off for now, use a feature flag, and if it is planned, open an issue.",
     effort: "S",
   },
   clean_debug_statements: {
     problem: "Messages of the kind used while debugging are still in the code",
     why: "They clutter the logs when you are looking for a real problem, and can show customers' details in the browser console.",
-    fix: "Remove `console.log`, `debugger`, `print` and similar from app code, or change the useful ones to your logger at `debug` level. Set ESLint's `no-console: [\"error\", { allow: [\"warn\", \"error\"] }]` and `no-debugger`. In a command-line tool, printing is the product, so leave those and allow them in the lint settings.",
+    fix: "Remove leftover print and debugger calls from app code, or change the useful ones to your logger at `debug` level. Turn on the rule in your linter that catches them. In a command-line tool, printing is the product, so leave those and allow them in the lint settings.",
     effort: "S",
   },
   clean_committed_artifacts: {
     problem: "Generated or downloaded files are stored with the source code",
     why: "They make every download of the project slower and bury real changes in noise. An out-of-date copy can also be released by mistake.",
-    fix: "Add the folder to `.gitignore`, for example `node_modules/`, `.venv/`, `dist/`, `.next/`, `coverage/`, then run `git rm -r --cached <folder>` and commit. Build them in CI instead. Two exceptions are meant to be committed: `dist/` in a JavaScript GitHub Action, and `vendor/` in a Go project that vendors on purpose.",
+    fix: "Add each folder to `.gitignore` (build output, downloaded libraries, coverage reports), then run `git rm -r --cached <folder>` and commit. Build them in CI instead. A folder your team commits on purpose, such as a vendored library, can stay: note it in the README.",
     effort: "S",
   },
   clean_filename_consistency: {
     problem: "Files are named in several different styles",
     why: "Nice to have: a consistent style makes files quicker to find. Mixed letter case can also break a build on Linux that worked on a Mac.",
-    fix: "Choose one style per kind of file, such as `kebab-case` for modules or `PascalCase` for React components, and write it in `CONTRIBUTING.md`. Rename with `git mv` in a commit of its own. `unicorn/filename-case` in ESLint enforces it. Leave names your framework requires, such as `page.tsx`.",
+    fix: "Choose one style per kind of file, following your language's own custom, and write it in `CONTRIBUTING.md`. Rename with `git mv` in a commit of its own. Many linters can enforce it. Leave names your framework requires.",
     effort: "S",
   },
   clean_indentation_consistency: {
     problem: "Some files mix tabs and spaces",
     why: "Nice to have: code lines up differently on each person's screen, and small edits show as large changes in review.",
-    fix: "Pick a formatter (`prettier --write .`, `biome format --write .`, `ruff format .`, `gofmt -w .`) and run it once over everything in its own commit. Add that commit's hash to `.git-blame-ignore-revs`, then check formatting in CI with `prettier --check .` or the equivalent.",
+    fix: "Pick the usual formatter for your language and run it once over everything in its own commit. Add that commit's hash to `.git-blame-ignore-revs`, then have CI check the formatting on every pull request.",
     effort: "S",
   },
 };

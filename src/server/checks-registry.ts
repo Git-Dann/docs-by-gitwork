@@ -18,6 +18,8 @@ export interface CheckDefinition {
   key: string;
   category: CheckCategory;
   label: string;
+  /** Off unless a business switches it on in Settings → Checks: true, but rarely worth acting on. */
+  defaultOff?: true;
 }
 
 export const CHECKS_REGISTRY: CheckDefinition[] = [
@@ -528,7 +530,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "preconnect_hints", category: CATEGORIES.PERFORMANCE, label: "Preconnect / DNS prefetch hints" },
   { key: "native_lazy_loading", category: CATEGORIES.PERFORMANCE, label: "Native image lazy loading" },
   { key: "font_display_swap", category: CATEGORIES.PERFORMANCE, label: "Font display optimisation" },
-  { key: "vary_header", category: CATEGORIES.PERFORMANCE, label: "Vary header (content negotiation)" },
+  { key: "vary_header", category: CATEGORIES.PERFORMANCE, label: "Vary header (content negotiation)", defaultOff: true },
   { key: "server_timing", category: CATEGORIES.PERFORMANCE, label: "Server-Timing header" },
   { key: "mfa_signals", category: CATEGORIES.AUTHENTICATION, label: "Multi-factor authentication (MFA)" },
   { key: "email_verification_flow", category: CATEGORIES.AUTHENTICATION, label: "Email verification flow" },
@@ -559,7 +561,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "apm_signals", category: CATEGORIES.OBSERVABILITY, label: "Application Performance Monitoring (APM)" },
   { key: "real_user_monitoring", category: CATEGORIES.OBSERVABILITY, label: "Real User Monitoring (RUM)" },
   { key: "payment_trust_badges", category: CATEGORIES.PAYMENTS, label: "Payment trust badges" },
-  { key: "bnpl_options", category: CATEGORIES.PAYMENTS, label: "Buy Now Pay Later (BNPL)" },
+  { key: "bnpl_options", category: CATEGORIES.PAYMENTS, label: "Buy Now Pay Later (BNPL)", defaultOff: true },
   { key: "crypto_payments", category: CATEGORIES.PAYMENTS, label: "Cryptocurrency payment option" },
   { key: "smart_app_banner_meta", category: CATEGORIES.APP_STORE, label: "Smart App Banner (iOS web-to-app)" },
   { key: "amazon_app_store", category: CATEGORIES.APP_STORE, label: "Amazon Appstore / Fire TV presence" },
@@ -665,7 +667,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "has_coverage_config", category: CATEGORIES.CODE_QUALITY, label: "Code coverage reporting" },
 
   // ─── Security Extended (30) ─────────────────────────────────────────────────
-  { key: "cross_origin_opener_policy", category: CATEGORIES.SECURITY, label: "Cross-Origin-Opener-Policy (COOP)" },
+  { key: "cross_origin_opener_policy", category: CATEGORIES.SECURITY, label: "Cross-Origin-Opener-Policy (COOP)", defaultOff: true },
   { key: "cross_origin_resource_policy", category: CATEGORIES.SECURITY, label: "Cross-Origin-Resource-Policy (CORP)" },
   { key: "cross_origin_embedder_policy", category: CATEGORIES.SECURITY, label: "Cross-Origin-Embedder-Policy (COEP)" },
   { key: "csp_report_directive", category: CATEGORIES.SECURITY, label: "CSP report-uri / report-to configured" },
@@ -739,7 +741,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "critical_css_inlined", category: CATEGORIES.PERFORMANCE, label: "Critical CSS inlined in <head>" },
   { key: "css_appears_minified", category: CATEGORIES.PERFORMANCE, label: "CSS appears minified" },
   { key: "js_appears_minified", category: CATEGORIES.PERFORMANCE, label: "JS files appear minified" },
-  { key: "http3_quic_support", category: CATEGORIES.PERFORMANCE, label: "HTTP/3 / QUIC support" },
+  { key: "http3_quic_support", category: CATEGORIES.PERFORMANCE, label: "HTTP/3 / QUIC support", defaultOff: true },
   { key: "early_hints_support", category: CATEGORIES.PERFORMANCE, label: "103 Early Hints sent" },
   { key: "stale_while_revalidate", category: CATEGORIES.PERFORMANCE, label: "Stale-while-revalidate cache directive" },
   { key: "immutable_cache_assets", category: CATEGORIES.PERFORMANCE, label: "Immutable cache on hashed assets" },
@@ -867,7 +869,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "alert_escalation", category: CATEGORIES.OBSERVABILITY, label: "Alerts have an escalation policy in code" },
 
   // ─── Infrastructure Extended (15) ───────────────────────────────────────────
-  { key: "ipv6_dns_record", category: CATEGORIES.INFRASTRUCTURE, label: "IPv6 (AAAA) DNS record present" },
+  { key: "ipv6_dns_record", category: CATEGORIES.INFRASTRUCTURE, label: "IPv6 (AAAA) DNS record present", defaultOff: true },
   { key: "multi_region_signals", category: CATEGORIES.INFRASTRUCTURE, label: "Multi-region deployment signals" },
   { key: "load_balancer_detected", category: CATEGORIES.INFRASTRUCTURE, label: "Load balancer / reverse proxy detected" },
   { key: "auto_scaling_configured", category: CATEGORIES.INFRASTRUCTURE, label: "Auto-scaling signals" },
@@ -889,7 +891,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "custom_branding_available", category: CATEGORIES.SAAS, label: "White-label / custom branding" },
   { key: "enterprise_pricing_tier", category: CATEGORIES.SAAS, label: "Enterprise pricing tier" },
   { key: "keyboard_shortcuts_ui", category: CATEGORIES.SAAS, label: "Keyboard shortcut hints" },
-  { key: "dark_mode_supported", category: CATEGORIES.SAAS, label: "Dark mode (prefers-color-scheme)" },
+  { key: "dark_mode_supported", category: CATEGORIES.SAAS, label: "Dark mode (prefers-color-scheme)", defaultOff: true },
   { key: "bulk_operations_ui", category: CATEGORIES.SAAS, label: "Bulk select / bulk operations" },
   { key: "data_export_csv_pdf", category: CATEGORIES.SAAS, label: "Data export (CSV / PDF / Excel)" },
   { key: "data_import_capability", category: CATEGORIES.SAAS, label: "Data import / migration" },
@@ -1206,7 +1208,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "ios_release_logging", category: CATEGORIES.SECURITY, label: "Console logging disabled in Release builds" },
   { key: "ios_sensitive_payload_logging", category: CATEGORIES.SECURITY, label: "Request/response bodies not logged in Release" },
   { key: "ios_ats_arbitrary_loads", category: CATEGORIES.SECURITY, label: "App Transport Security enforced" },
-  { key: "ios_cert_pinning", category: CATEGORIES.SECURITY, label: "Certificate pinning on API traffic" },
+  { key: "ios_cert_pinning", category: CATEGORIES.SECURITY, label: "Certificate pinning on API traffic", defaultOff: true },
   { key: "ios_env_switcher_in_release", category: CATEGORIES.SECURITY, label: "Staging/QA environment switch excluded from Release" },
   { key: "ios_token_storage", category: CATEGORIES.SECRETS_KEYS, label: "Auth tokens stored in the Keychain" },
   { key: "ios_password_retention", category: CATEGORIES.SECRETS_KEYS, label: "User password is not persisted on device" },
@@ -1290,7 +1292,7 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "social_og_image_format", category: CATEGORIES.SOCIAL_MARKETING, label: "Share image is a format every scraper reads" },
   { key: "social_og_image_ratio", category: CATEGORIES.SOCIAL_MARKETING, label: "Share image is the shape networks crop to" },
   { key: "social_og_image_alt", category: CATEGORIES.SOCIAL_MARKETING, label: "Share image has alt text" },
-  { key: "social_twitter_site", category: CATEGORIES.SOCIAL_MARKETING, label: "Card credits your account" },
+  { key: "social_twitter_site", category: CATEGORIES.SOCIAL_MARKETING, label: "Card credits your account", defaultOff: true },
   { key: "social_oembed_discovery", category: CATEGORIES.SOCIAL_MARKETING, label: "Others can embed this page" },
   { key: "social_og_canonical_agree", category: CATEGORIES.SOCIAL_MARKETING, label: "og:url and canonical agree" },
   { key: "social_faq_schema", category: CATEGORIES.SOCIAL_MARKETING, label: "FAQ structured data" },
@@ -1305,12 +1307,12 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "social_consent_mode", category: CATEGORIES.SOCIAL_MARKETING, label: "Consent mode for ad measurement" },
   { key: "social_campaign_landing", category: CATEGORIES.SOCIAL_MARKETING, label: "Campaign traffic lands on one canonical page" },
   { key: "social_headline_specific", category: CATEGORIES.SOCIAL_MARKETING, label: "Headline says something" },
-  { key: "social_headline_length", category: CATEGORIES.SOCIAL_MARKETING, label: "Headline length" },
+  { key: "social_headline_length", category: CATEGORIES.SOCIAL_MARKETING, label: "Headline length", defaultOff: true },
   { key: "social_description_distinct", category: CATEGORIES.SOCIAL_MARKETING, label: "Search and social copy are written separately" },
   { key: "social_hero_subhead", category: CATEGORIES.SOCIAL_MARKETING, label: "A supporting line under the headline" },
   { key: "social_title_length", category: CATEGORIES.SOCIAL_MARKETING, label: "Page title length" },
   { key: "social_app_store_link", category: CATEGORIES.SOCIAL_MARKETING, label: "App store links" },
-  { key: "social_community_link", category: CATEGORIES.SOCIAL_MARKETING, label: "A community to join" },
+  { key: "social_community_link", category: CATEGORIES.SOCIAL_MARKETING, label: "A community to join", defaultOff: true },
   { key: "social_review_platform", category: CATEGORIES.SOCIAL_MARKETING, label: "Third-party review profile" },
 
   // ─── Rebuilt from the withdrawn list (Oct 2026, repo-practices.ts / business-operations.ts) ───
@@ -1335,6 +1337,9 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
   { key: "insurance_mention", category: CATEGORIES.BUSINESS_OPS, label: "Business insurance stated" },
 ];
 
+/** Checks that leave no row in a scan unless the business has switched them on. */
+export const DEFAULT_OFF_KEYS: ReadonlySet<string> = new Set(CHECKS_REGISTRY.filter((c) => c.defaultOff).map((c) => c.key));
+
 /** All unique categories in display order */
 /** All categories in canonical display order — derived from the SoT, never hand-listed. */
 /**
@@ -1344,10 +1349,11 @@ export const CHECKS_REGISTRY: CheckDefinition[] = [
  *     evidence-backed verdict (a reference list, not checks Pulse performs);
  *   - WITHHELD keys: held back because Pulse cannot observe them, or they had a verified
  *     wrong-verdict defect (check-relevance-data.ts).
+ * Nor are the few that are off unless a business switches them on (`defaultOff`).
  * Un-withholding a check raises this number; that is the point.
  */
 export const LIVE_CHECKS: readonly CheckDefinition[] = CHECKS_REGISTRY.filter(
-  (c) => !c.key.startsWith("standards_") && !Object.prototype.hasOwnProperty.call(WITHHELD, c.key),
+  (c) => !c.key.startsWith("standards_") && !Object.prototype.hasOwnProperty.call(WITHHELD, c.key) && !c.defaultOff,
 );
 
 function liveCheckCount(): number {

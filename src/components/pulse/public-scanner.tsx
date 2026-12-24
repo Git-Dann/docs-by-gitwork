@@ -1,5 +1,6 @@
 "use client";
 
+import { UNREAD_WHY, UNREAD_WORDS } from "@/lib/pulse-unread";
 import { provisionalNote } from "@/lib/pulse-free-score";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Script from "next/script";
@@ -69,6 +70,8 @@ type View = {
   status: "RUNNING" | "COMPLETED" | "FAILED";
   targetUrl: string;
   healthScore: number | null;
+  /** The site couldn't be opened, so there is no score to show. */
+  unread?: boolean;
   /** Too little of the site was judged for the score to be more than a guide. */
   scoreProvisional?: boolean;
   scoreCoverage?: number | null;
@@ -760,6 +763,8 @@ export function PublicScanner({ variant = "embed", defaultSource, checkCountLabe
       ? "You've already used your free scan with this email."
       : failedScan
         ? (view?.errorMessage ?? "We couldn't complete the scan for that URL.")
+        : done && view?.unread
+          ? UNREAD_WHY.site
         : done
           ? `Scan complete. Health score ${view?.healthScore ?? "unavailable"} out of 100${view?.scoreProvisional ? ", provisional" : ""}.`
           : starting
@@ -913,6 +918,16 @@ export function PublicScanner({ variant = "embed", defaultSource, checkCountLabe
             <p role="alert" style={{ fontSize: 14, color: "#dc2626" }}>
               {view.errorMessage ?? "We couldn't complete the scan for that URL."}
             </p>
+          ) : done && view.unread ? (
+            <div data-unread style={{ border: "1px solid #eceef2", borderRadius: 12, padding: 18, background: "#f9fafb", textAlign: "center" }}>
+              <p style={{ fontFamily: SERIF, fontSize: 20, fontWeight: 700, margin: "0 0 4px" }}>{UNREAD_WORDS.site}</p>
+              <p style={{ fontSize: 13, color: "#6b7280", margin: "0 0 10px", wordBreak: "break-all" }}>{view.targetUrl}</p>
+              <p style={{ fontSize: 14, color: "#374151", lineHeight: 1.55, margin: "0 auto", maxWidth: 460 }}>
+                {UNREAD_WHY.site} It may be blocking automated visitors, or have been down just now. Check the address and try again, or{" "}
+                <a href={bookingUrl} target="_blank" rel="noopener noreferrer" style={{ color: ACCENT, fontWeight: 600 }}>book a call</a>{" "}
+                and we&apos;ll look at it with you.
+              </p>
+            </div>
           ) : (
             <>
               {/* Score + stat strip — centered column */}

@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { CHECKS_REGISTRY, type CheckDefinition } from "./checks-registry";
+import { CHECKS_REGISTRY, DEFAULT_OFF_KEYS, type CheckDefinition } from "./checks-registry";
 import type { PulseScanCheckInput } from "@/types/pulse";
 
 export interface CheckConfigRecord {
@@ -7,6 +7,8 @@ export interface CheckConfigRecord {
   category: string;
   label: string;
   enabled: boolean;
+  /** Off for everyone until switched on here. */
+  defaultOff: boolean;
   labelOverride: string | null;
   severityOverride: string | null;
   isCustom: boolean;
@@ -32,7 +34,8 @@ export async function listCheckConfigs(workspaceId: string): Promise<CheckConfig
       checkKey: def.key,
       category: def.category,
       label: def.label,
-      enabled: override?.enabled ?? true,
+      enabled: override?.enabled ?? !def.defaultOff,
+      defaultOff: Boolean(def.defaultOff),
       labelOverride: override?.labelOverride ?? null,
       severityOverride: override?.severityOverride ?? null,
       isCustom: false,
@@ -49,6 +52,7 @@ export async function listCheckConfigs(workspaceId: string): Promise<CheckConfig
       category: (o.customConfig as Record<string, unknown> | null)?.category as string ?? "Custom",
       label: o.labelOverride ?? o.checkKey,
       enabled: o.enabled,
+      defaultOff: false,
       labelOverride: o.labelOverride,
       severityOverride: o.severityOverride,
       isCustom: true,
@@ -74,7 +78,8 @@ export async function saveCheckConfig(workspaceId: string, input: CheckConfigInp
     create: {
       workspaceId,
       checkKey: input.checkKey,
-      enabled: input.enabled ?? true,
+      // Renaming a check that is off by default must not switch it on.
+      enabled: input.enabled ?? !DEFAULT_OFF_KEYS.has(input.checkKey),
       labelOverride: input.labelOverride ?? null,
       severityOverride: input.severityOverride ?? null,
     },
@@ -118,6 +123,8 @@ export async function getCheckOverrides(workspaceId: string): Promise<Map<string
 
 export interface CheckPolicy {
   disabledKeys: Set<string>;
+  /** Switched on by hand: what brings back a check that is off by default. */
+  enabledKeys?: Set<string>;
   overrides: Map<string, { labelOverride: string | null; severityOverride: string | null }>;
   customChecks?: CheckConfigRecord[];
 }
@@ -127,6 +134,7 @@ export async function loadCheckPolicy(workspaceId: string): Promise<CheckPolicy>
   const rows = await prisma.pulseCheckConfig.findMany({ where: { workspaceId } });
   return {
     disabledKeys: new Set(rows.filter((row) => !row.enabled).map((row) => row.checkKey)),
+    enabledKeys: new Set(rows.filter((row) => row.enabled).map((row) => row.checkKey)),
     overrides: new Map(rows.map((row) => [
       row.checkKey,
       { labelOverride: row.labelOverride, severityOverride: row.severityOverride },
@@ -138,6 +146,7 @@ export async function loadCheckPolicy(workspaceId: string): Promise<CheckPolicy>
         category: String((row.customConfig as Record<string, unknown> | null)?.category ?? "Custom"),
         label: row.labelOverride ?? row.checkKey,
         enabled: row.enabled,
+        defaultOff: false,
         labelOverride: row.labelOverride,
         severityOverride: row.severityOverride,
         isCustom: true,
@@ -158,13 +167,18 @@ export async function loadCheckPolicy(workspaceId: string): Promise<CheckPolicy>
  * re-graded check. The two are separate facts and both are worth keeping — the
  * detector's finding, and the workspace's decision about it.
  *
+ * A check that is off by default is different: nobody here hid it, so it leaves no row at
+ * all (and counts towards nothing) until the business switches it on. That holds with no
+ * policy too, which is how the free public scan runs.
+ *
  * `label` is deliberately NOT preserved: the built-in label is recoverable from
  * CHECKS_REGISTRY, so storing it again would be a second copy that can drift.
  */
 export function applyCheckPolicy(
-  checks: PulseScanCheckInput[],
+  allChecks: PulseScanCheckInput[],
   policy?: CheckPolicy,
 ): PulseScanCheckInput[] {
+  const checks = allChecks.filter((c) => !DEFAULT_OFF_KEYS.has(c.checkKey) || policy?.enabledKeys?.has(c.checkKey));
   if (!policy) return checks;
   return checks.map((check) => {
     if (policy.disabledKeys.has(check.checkKey)) {

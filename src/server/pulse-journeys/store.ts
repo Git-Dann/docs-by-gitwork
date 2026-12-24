@@ -20,6 +20,7 @@ import { assertScannableUrl } from "@/server/pulse-lite/url-guard";
 import { assignedClientIds } from "@/server/tasks";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
 import { withBrowserSlot } from "./browser-slot";
+import { NO_TURN } from "./due";
 import { sameSite } from "./origins";
 import { lookAround, runJourney, type JourneyOutcome } from "./runner";
 import type { CreateJourneyInput, UpdateJourneyInput } from "./schema";
@@ -292,7 +293,7 @@ export async function executeRun(runId: string, run: typeof runJourney = runJour
       ),
       maxWaitMs,
     );
-    if (!outcome) message = "Pulse's browser was busy with other journeys, so this one didn't get a turn.";
+    if (!outcome) message = NO_TURN;
   } catch (e) {
     // The message may hold anything, so it is neither stored nor logged whole.
     console.warn(`[pulse-journeys] run ${runId} did not finish: ${(e as Error).name}`);
@@ -318,6 +319,9 @@ export async function executeRun(runId: string, run: typeof runJourney = runJour
     await prisma.pulseJourney.updateMany({ where: { id: journey.id }, data: { lastStatus: status, lastRunAt: now, ...(status === "PASSED" ? { lastPassedAt: now } : {}) } });
   }
   await prune(journey.id).catch(() => undefined);
+  if ((outcome?.message ?? message) === NO_TURN && row.trigger !== "MANUAL") await giveTurnBack(row);
+  // It ran, whatever it found, so the next time it keeps not running is worth saying again.
+  if (status !== "COULD_NOT_RUN") await prisma.pulseJourney.updateMany({ where: { id: journey.id, stuckAlertedAt: { not: null } }, data: { stuckAlertedAt: null } });
   if (status === "PASSED") {
     const { announceRecovery } = await import("./alerts");
     await announceRecovery(journey.id, runId);
@@ -333,8 +337,31 @@ async function prune(journeyId: string): Promise<void> {
   if (ids.length > 10) await prisma.pulseJourneyRun.updateMany({ where: { id: { in: ids.slice(10, KEEP_RUNS) }, endShot: { not: null } }, data: { endShot: null } });
 }
 
+/**
+ * A scheduled run that never happened doesn't use up the journey's turn: without this, a restart at
+ * nine in the morning meant a daily journey wasn't checked until the next day. Given back once: if
+ * the run before it was lost too, the usual wait stands, so a journey that brings the server down
+ * can't be started again every few minutes.
+ */
+async function giveTurnBack(run: { id: string; journeyId: string; startedAt: Date }): Promise<void> {
+  const before = await prisma.pulseJourneyRun.findFirst({ where: { journeyId: run.journeyId, startedAt: { lt: run.startedAt } }, orderBy: { startedAt: "desc" }, select: { message: true } });
+  if (before?.message === LOST || before?.message === NO_TURN) return;
+  // Only the claim this run was made under: a later tick may have taken the next turn already.
+  await prisma.pulseJourney.updateMany({ where: { id: run.journeyId, claimedAt: { lte: run.startedAt } }, data: { claimedAt: null } });
+}
+
 /** Close runs whose server went away. The scheduler calls this each time. */
 export async function closeLostRuns(now = Date.now()): Promise<number> {
-  const { count } = await prisma.pulseJourneyRun.updateMany({ where: { status: "RUNNING", startedAt: { lt: new Date(now - LOST_AFTER_MS) } }, data: { status: "COULD_NOT_RUN", message: LOST, finishedAt: new Date(now) } });
-  return count;
+  const rows = await prisma.pulseJourneyRun.findMany({ where: { status: "RUNNING", startedAt: { lt: new Date(now - LOST_AFTER_MS) } }, select: { id: true, journeyId: true, startedAt: true, trigger: true } });
+  let lost = 0;
+  for (const run of rows) {
+    const { count } = await prisma.pulseJourneyRun.updateMany({ where: { id: run.id, status: "RUNNING" }, data: { status: "COULD_NOT_RUN", message: LOST, finishedAt: new Date(now) } });
+    if (count !== 1) continue;
+    lost += 1;
+    if (run.trigger === "MANUAL") continue;
+    await giveTurnBack(run);
+    const { announceStuck } = await import("./alerts");
+    await announceStuck(run.journeyId);
+  }
+  return lost;
 }

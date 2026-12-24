@@ -7,6 +7,7 @@
 // getPublicTimeline, …) because those return full DTOs. OG cards only need a
 // title + bottom-right label.
 
+import { realScore, scoreFacts } from "@/server/pulse-score-facts";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { resolvePublicWikiTarget } from "@/server/wiki";
@@ -84,10 +85,10 @@ export function loadPulseScanByToken(token: string): Promise<PulseCardData | nul
     if (!token || token.length < 16) return null;
     const scan = await prisma.pulseScan.findUnique({
       where: { shareToken: token, isShared: true },
-      select: { projectName: true, healthScore: true },
+      select: { id: true, projectName: true, healthScore: true },
     });
     if (!scan) return null;
-    return { projectName: scan.projectName, healthScore: scan.healthScore };
+    return { projectName: scan.projectName, healthScore: realScore(scan.healthScore, (await scoreFacts([scan.id])).get(scan.id)) };
   });
 }
 
@@ -96,10 +97,10 @@ export function loadPulseScanById(id: string): Promise<PulseCardData | null> {
     if (!id) return null;
     const scan = await prisma.pulseScan.findUnique({
       where: { id },
-      select: { projectName: true, healthScore: true },
+      select: { id: true, projectName: true, healthScore: true },
     });
     if (!scan) return null;
-    return { projectName: scan.projectName, healthScore: scan.healthScore };
+    return { projectName: scan.projectName, healthScore: realScore(scan.healthScore, (await scoreFacts([scan.id])).get(scan.id)) };
   });
 }
 

@@ -257,7 +257,7 @@ export const REACH_ACCESSIBILITY_GUIDANCE: GuidanceTable = {
   screen_reader_tested_signal: {
     problem: "No automated accessibility tests were found in the code",
     why: "Problems you fix by hand can creep back with the next change, and nobody notices until a customer complains.",
-    fix: "Add `@axe-core/playwright` to your browser tests: `const results = await new AxeBuilder({ page }).analyze(); expect(results.violations).toEqual([])` on your main pages. Turn on `eslint-plugin-jsx-a11y`. Still do a short check with VoiceOver or NVDA before big releases.",
+    fix: "Add an automatic accessibility check to the tests that open your main screens: axe has a version for most browser test tools, and iOS, Android and Flutter have checks of their own. Still do a short check with a screen reader before big releases, because the automatic ones miss a lot.",
     effort: "M",
   },
   rn_accessibility_labels: {

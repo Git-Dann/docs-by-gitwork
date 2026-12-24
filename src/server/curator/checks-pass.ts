@@ -13,7 +13,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
-import { CHECKS_REGISTRY } from "@/server/checks-registry";
+import { CHECKS_REGISTRY, DEFAULT_OFF_KEYS } from "@/server/checks-registry";
 import type { CheckSignal } from "./types";
 
 /** How far back to aggregate. */
@@ -136,6 +136,8 @@ export async function runChecksPass(
   let noisyChecks = 0;
 
   for (const key of allKeys) {
+    // Off for everyone on purpose, so never having fired says nothing about it.
+    if (DEFAULT_OFF_KEYS.has(key)) continue;
     const agg =
       byKey.get(key) ??
       { checkKey: key, passCount: 0, warnCount: 0, failCount: 0, skipCount: 0, lastFiredAt: null, lastNonPassAt: null };

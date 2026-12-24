@@ -53,6 +53,11 @@ describe("disabling a check", () => {
     expect(panel).not.toContain("skipped entirely during scans");
     expect(panel).toContain("still runs");
   });
+
+  it("says which checks are off for everyone, and that switching one on brings it back", () => {
+    expect(panel).toContain("Checks marked Off by default are left out of scans unless you switch them on.");
+    expect(panel).toMatch(/check\.defaultOff \?/);
+  });
 });
 
 describe("the severity override only re-grades an existing issue", () => {

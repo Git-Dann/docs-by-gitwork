@@ -207,7 +207,7 @@ describe("comment stripping", () => {
   it("does not accept a commented-out metered-network guard as a live one", () => {
     // The §34.3 / §34.6 bug, in its Kotlin form.
     const out = evaluateAndroidChecks(snapshot({
-      "app/src/main/java/Download.kt": `fun go() {\n  // if (cm.isActiveNetworkMetered) return\n  start()\n}`,
+      "app/src/main/java/Download.kt": `fun go(dm: DownloadManager) {\n  // if (cm.isActiveNetworkMetered) return\n  dm.enqueue(request)\n}`,
     }));
     expect(find(out, "android_metered_network")?.status).toBe("WARN");
   });

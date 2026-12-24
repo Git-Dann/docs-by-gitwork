@@ -4,6 +4,7 @@ import { apiOk, fromError } from "@/lib/api-response";
 import { requireScanAccess } from "@/server/pulse";
 import { assertCan, canManagePulse, requireAuthedUser } from "@/server/auth/effective-user";
 import { getFindingStates, sendFindingToBoard } from "@/server/pulse-findings";
+import { projectViewer } from "@/server/pulse-project-access";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     await requireScanAccess(request, scanId);
     const { checkKey } = z.object({ checkKey: z.string().min(1).max(120) }).strict().parse(await request.json());
     const result = await sendFindingToBoard(user, scanId, checkKey);
-    return apiOk({ ...result, ...(await getFindingStates(scanId)) });
+    return apiOk({ ...result, ...(await getFindingStates(scanId, await projectViewer(user))) });
   } catch (error) {
     return fromError(error);
   }

@@ -11,7 +11,7 @@ export const CODE_CI_GUIDANCE: GuidanceTable = {
   ci_template_injection: {
     problem: "Text typed by outsiders is pasted into a build command",
     why: "Someone can open an issue or name a branch with a command inside it, and your build server will run it. That can expose your deployment keys or change your code.",
-    fix: "Never put `${{ github.event.pull_request.title }}`, `${{ github.head_ref }}` or similar inside `run:`. Pass it through `env: { TITLE: \"${{ github.event.pull_request.title }}\" }` and use it as the quoted shell variable `\"$TITLE\"`. In `actions/github-script`, read `context.payload` or `process.env` instead. `zizmor` or `actionlint` will list any that remain.",
+    fix: "Never put `${{ github.event.pull_request.title }}`, `${{ github.head_ref }}` or similar inside `run:`. Pass it through `env: { TITLE: \"${{ github.event.pull_request.title }}\" }` and use it as the quoted shell variable `\"$TITLE\"`. In `actions/github-script`, read `context.payload` instead. `zizmor` or `actionlint` will list any that remain.",
     effort: "S",
   },
   ci_privileged_injection: {
@@ -41,7 +41,7 @@ export const CODE_CI_GUIDANCE: GuidanceTable = {
   ci_secrets_inherit: {
     problem: "A shared workflow is handed every secret you have",
     why: "The called workflow receives credentials it does not need, so a mistake in it exposes all of them and not just one.",
-    fix: "Replace `secrets: inherit` with the ones it uses: `secrets: { NPM_TOKEN: \"${{ secrets.NPM_TOKEN }}\" }`, and declare them under `on.workflow_call.secrets` in the called workflow with `required: true`. Keep production credentials in a GitHub environment that needs approval.",
+    fix: "Replace `secrets: inherit` with the ones it uses: `secrets: { DEPLOY_TOKEN: \"${{ secrets.DEPLOY_TOKEN }}\" }`, and declare them under `on.workflow_call.secrets` in the called workflow with `required: true`. Keep production credentials in a GitHub environment that needs approval.",
     effort: "S",
   },
   ci_secrets_serialised: {
@@ -125,31 +125,31 @@ export const CODE_CI_GUIDANCE: GuidanceTable = {
   ci_runs_tests: {
     problem: "No test run was seen in the automated build",
     why: "Without one, a change that breaks something can be merged and released with nobody told. Customers become the first to notice.",
-    fix: "Add a job on `pull_request` and on pushes to `main` that installs with `npm ci` and runs `npm test`, or `pytest`, `go test ./...`, `swift test` or `./gradlew test`. Then make it a required check on the default branch. If tests already run inside a custom script, naming the command in the workflow makes that visible.",
+    fix: "Add a job on `pull_request` and on pushes to `main` that installs the project and runs its tests. Then make it a required check on the default branch. If tests already run inside a custom script, naming the command in the workflow makes that visible.",
     effort: "S",
   },
   ci_runs_lint: {
     problem: "No code style or mistake checker was seen in the automated build",
     why: "Simple mistakes that a tool would catch in seconds take up reviewers' time, or get through to your users.",
-    fix: "Add a step such as `npx eslint . --max-warnings 0`, `biome ci .`, `ruff check .` or `golangci-lint run` to the pull request workflow. If the current code has many warnings, start with errors only so the check can pass, then tighten it.",
+    fix: "Add your linter as a step in the pull request workflow, set to fail on a finding. If the current code has many warnings, start with errors only so the check can pass, then tighten it.",
     effort: "S",
   },
   ci_runs_typecheck: {
     problem: "The automated build was not seen checking types",
     why: "Type errors point to code that will fail when used. Many build tools skip over them, so a green build can still ship one.",
-    fix: "Add `npx tsc --noEmit` as its own step, or `mypy .` or `pyright` for Python. Vite, esbuild and SWC remove types without checking them. `next build` does check, unless `typescript.ignoreBuildErrors` is set. Add a deliberate type error on a branch to prove the build fails.",
+    fix: "Add your type checker as its own step in the pull request workflow. In a compiled language the build already checks types, so make sure the workflow builds the project. Add a deliberate type error on a branch to prove the build fails.",
     effort: "S",
   },
   ci_build_matrix: {
     problem: "The build is tested on one version of one system only",
     why: "Nice to have: this matters if other people install your package on versions you do not test. For an app you deploy yourself on one version, testing that version is enough.",
-    fix: "For a library or command-line tool, add `strategy: { matrix: { node: [22, 24], os: [ubuntu-latest, windows-latest] } }` and read it with `${{ matrix.node }}`. Match the list to what `engines` promises. For a deployed app, make sure the build uses the same runtime version as production and leave it there.",
+    fix: "For a library or command-line tool, add a `strategy: { matrix: ... }` listing the language versions and systems you say you support, such as `os: [ubuntu-latest, windows-latest]`. For a deployed app, make sure the build uses the same version as production and leave it there.",
     effort: "S",
   },
   ci_dependency_cache: {
     problem: "Every build downloads all dependencies again",
     why: "Each run takes longer than it needs to, which slows down every fix and uses more paid build minutes.",
-    fix: "Turn on the cache in the set-up action: `actions/setup-node` with `cache: npm`, `actions/setup-python` with `cache: pip`, or `gradle/actions/setup-gradle`. Commit the lockfile, because the cache is keyed to it. Compare the install step's time on the second run. Do not share a cache with jobs that publish releases.",
+    fix: "Turn on the cache in the set-up action for your language, or add `actions/cache` with the lockfile's hash in its key. Commit the lockfile, because the cache is keyed to it. Compare the install step's time on the second run. Do not share a cache with jobs that publish releases.",
     effort: "S",
   },
   ci_security_scanning: {

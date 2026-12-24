@@ -1,3 +1,5 @@
+import type { Ecosystem } from "../ecosystem";
+
 /**
  * What to say about a check when it does NOT pass: the problem in plain words, why it
  * matters, and how to fix it.
@@ -20,9 +22,17 @@ export interface CheckGuidance {
   problem: string;
   /** What it means for the people using or running the product. One or two plain sentences. */
   why: string;
-  /** What to change, concretely enough to act on. One to four sentences; code in backticks. */
+  /**
+   * What to change, concretely enough to act on. One to four sentences; code in backticks.
+   * Shown when Pulse can't tell the language, or it is a mix, so it must not lead with one language's tool.
+   */
   fix: string;
   effort: FixEffort;
+  /** The fix again, in the tools of one language, for the languages where `fix` can't be specific. */
+  fixFor?: Partial<Record<Ecosystem, string>>;
 }
+
+/** One language's fixes, by check key. Merged into `fixFor` in index.ts. */
+export type EcosystemFixes = Record<string, string>;
 
 export type GuidanceTable = Record<string, CheckGuidance>;

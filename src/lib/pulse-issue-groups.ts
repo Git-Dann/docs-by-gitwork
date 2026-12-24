@@ -37,11 +37,13 @@ export const ISSUE_GROUPS: Record<string, readonly string[]> = {
   mixed_content: ["no_mixed_content", "crawl_mixed_content"],
   hsts: ["hsts_header", "svc_django_hsts"],
   certificate: ["tls_certificate_chain", "ssl_valid"],
-  rate_limiting: ["brute_force_protection", "svc_express_rate_limit", "rate_limiting_headers"],
+  rate_limiting: ["brute_force_protection", "auth_x_login_rate_limit", "svc_express_rate_limit", "rate_limiting_headers"],
   // ── Exposure ──
   exposed_env: ["no_exposed_env", "no_exposed_env_variants"],
   exposed_git: ["no_exposed_git", "no_exposed_git_config"],
   committed_env: ["repo_env_committed", "vibe_env_not_committed", "web_gitignore_covers_env"],
+  leaked_secrets: ["repo_secret_keys", "secrets_in_git_history"],
+  secrets_in_logs: ["obs_x_no_secrets_in_logs", "obs_depth_structured_redaction"],
   source_maps: ["no_exposed_source_maps", "builder_sourcemaps_public"],
   graphql_introspection: ["no_graphql_introspection_prod", "api_graphql_introspection"],
   debug_endpoints: ["api_debug_endpoints", "no_debug_endpoints"],
@@ -93,7 +95,19 @@ export const ISSUE_GROUPS: Record<string, readonly string[]> = {
   partner_programme: ["affiliate_program", "affiliate_programme_page", "partners_ecosystem_page", "partner_reseller_program"],
   security_page: ["security_trust_page", "security_dedicated_page", "security_whitepaper"],
   api_docs: ["api_docs_page", "api_docs_signal"],
+  // ── The code ──
+  dependency_updates: ["has_dependabot", "has_renovate"],
+  // No tests at all comes first: CI has nothing to run until there are some.
+  automated_tests: ["has_tests", "ci_runs_tests"],
+  linting: ["has_linter", "ci_runs_lint"],
+  long_functions: ["code_health_long_functions", "code_health_complex_functions"],
+  duplicated_code: ["clean_duplication_cross_file", "clean_duplication_in_file"],
+  // ── App builds ──
+  ios_export_compliance: ["ios_encryption_declaration", "ios_x_encryption_declaration"],
+  ios_minimum_version: ["ios_deployment_target", "ios_x_deployment_target"],
+  android_shared_storage: ["android_external_storage", "android_x_external_storage"],
   // ── Running it ──
+  service_logs: ["svc_structured_logging", "obs_x_log_levels"],
   error_tracking: ["error_monitoring", "svc_error_tracking"],
   health_endpoint: ["health_endpoint", "svc_health_endpoint"],
   lockfile: ["web_dependency_pinning", "svc_dependency_lockfile"],

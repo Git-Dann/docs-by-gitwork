@@ -1,8 +1,9 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { listMonitors, createMonitor } from "@/server/pulse-agents/monitor";
-import { assertCan, assertInternal, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, assertInternal, canGenerateAi, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { assertClientAccess } from "@/server/client-assignments";
+import { withoutTracking } from "@/lib/pulse-clean-url";
 import { z } from "zod";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
@@ -11,7 +12,7 @@ export const dynamic = "force-dynamic";
 const createMonitorSchema = z.object({
   projectName:     z.string().min(1).max(200),
   inputType:       z.enum(["URL", "GITHUB_REPO", "FREE_TEXT"]),
-  inputUrl:        z.string().url().optional(),
+  inputUrl:        z.string().url().transform(withoutTracking).optional(),
   inputGithubRepo: z.string().optional(),
   clientId:        z.string().cuid().optional(),
   alertThreshold:  z.number().int().min(1).max(50).optional(),
@@ -42,7 +43,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const user = await getEffectiveUserOrNull(request);
+    // A monitor starts a paid scan every night, so setting one up needs what running one does.
+    assertInternal(user);
     assertCan(user, canManagePulse, "create Pulse monitors");
+    assertCan(user, canGenerateAi, "set up scans that run on a schedule");
     const body = createMonitorSchema.parse(await request.json());
     // The client comes in the body, so it is checked, as it is for a scan.
     if (body.clientId) await assertClientAccess(user, body.clientId);

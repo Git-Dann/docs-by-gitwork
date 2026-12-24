@@ -3,7 +3,7 @@
 // with a partial list of checks. The final write must win.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const row = vi.hoisted(() => ({ status: "RUNNING", checks: [] as unknown[] }));
+const row = vi.hoisted(() => ({ status: "RUNNING", checks: [] as unknown[], healthScore: undefined as number | null | undefined }));
 const gate = vi.hoisted(() => ({ release: null as null | (() => void) }));
 const lite = vi.hoisted(() => ({ finish: null as null | ((v: unknown) => void), onChecks: null as null | ((b: unknown[]) => void) }));
 
@@ -27,9 +27,10 @@ vi.mock("@/lib/prisma", () => ({
         });
       }),
       // The final write, and (in the old code) the interval flush too.
-      update: vi.fn(({ data }: { data: { status?: string; checks: unknown[] } }) => {
+      update: vi.fn(({ data }: { data: { status?: string; checks: unknown[]; healthScore?: number | null } }) => {
         const snapshot = [...data.checks];
         if (data.status) {
+          row.healthScore = data.healthScore;
           row.status = data.status;
           row.checks = snapshot;
           return Promise.resolve({ leadId: null });
@@ -61,6 +62,21 @@ describe("runPublicLiteScan", () => {
     row.checks = [];
   });
   afterEach(() => vi.useRealTimers());
+
+  it("stores no score for a site that never opened, and keeps it out of the averages", async () => {
+    const { recordScanInCorpus } = await import("../corpus");
+    const finish = async (status: string) => {
+      const run = runPublicLiteScan("lite1", "https://example.com");
+      await vi.advanceTimersByTimeAsync(0);
+      lite.finish!({ checks: [{ checkKey: "target_content_accessible", status }], techStack: [], healthScore: 0 });
+      await run;
+    };
+    await finish("FAIL");
+    expect(row.healthScore).toBeNull();
+    expect(recordScanInCorpus).not.toHaveBeenCalled();
+    await finish("PASS");
+    expect(row.healthScore).toBe(70);
+  });
 
   it("keeps the full result when a progress flush lands after the scan finished", async () => {
     const run = runPublicLiteScan("lite1", "https://example.com");

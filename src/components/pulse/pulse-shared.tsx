@@ -1,5 +1,6 @@
 "use client";
 
+import { UNREAD_WHY, UNREAD_WORDS, type Unread } from "@/lib/pulse-unread";
 import { STATUS_WORDS } from "@/lib/pulse-status-words";
 import Link from "next/link";
 import { PlusIcon, SignalIcon } from "@heroicons/react/24/outline";
@@ -122,6 +123,12 @@ export function HealthScorePill({ score }: { score: number | null }) {
       {score}/100
     </span>
   );
+}
+
+/** The score in a table or a card, or what stands there when Pulse could not open the thing. */
+export function ScoreText({ score, unread }: { score: number | null; unread?: Unread | null }) {
+  if (unread) return <span className="inline-block max-w-[6.5rem] text-right font-sans text-xs font-medium leading-4 text-[var(--text-3)]" title={UNREAD_WHY[unread]}>{UNREAD_WORDS[unread]}</span>;
+  return <>{score ?? "—"}</>;
 }
 
 /** Monitor status dot — solid emerald when watching, pulsing red when alerting. */

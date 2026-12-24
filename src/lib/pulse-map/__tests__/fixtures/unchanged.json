@@ -1,0 +1,389 @@
+{
+ "NEXT": {
+  "version": 1,
+  "repo": "acme/app",
+  "about": "Tally counts what a small shop has left on its shelves.",
+  "apps": [],
+  "stack": [
+   {
+    "name": "Next.js",
+    "version": "15.1.0",
+    "what": "Web framework"
+   },
+   {
+    "name": "React",
+    "version": "19.0.0",
+    "what": "Interface"
+   },
+   {
+    "name": "TypeScript",
+    "version": "5.7.0",
+    "what": "Language"
+   },
+   {
+    "name": "Prisma",
+    "version": "6.1.0",
+    "what": "Database access"
+   },
+   {
+    "name": "Tailwind CSS",
+    "version": "4.0.0",
+    "what": "Styling"
+   },
+   {
+    "name": "vitest",
+    "version": "2.0.0",
+    "what": "Tests"
+   }
+  ],
+  "pages": [
+   {
+    "name": "home",
+    "routes": [
+     {
+      "path": "/",
+      "file": "src/app/page.tsx",
+      "methods": null
+     }
+    ],
+    "more": 0
+   },
+   {
+    "name": "stock",
+    "routes": [
+     {
+      "path": "/stock/:id",
+      "file": "src/app/(shop)/stock/[id]/page.tsx",
+      "methods": null
+     }
+    ],
+    "more": 0
+   }
+  ],
+  "pageCount": 2,
+  "api": [
+   {
+    "name": "stock",
+    "routes": [
+     {
+      "path": "/api/stock",
+      "file": "src/app/api/stock/route.ts",
+      "methods": [
+       "GET",
+       "POST"
+      ]
+     }
+    ],
+    "more": 0
+   }
+  ],
+  "apiCount": 1,
+  "routesComplete": true,
+  "models": [
+   {
+    "name": "Item",
+    "fields": 2,
+    "links": [
+     "Shop"
+    ],
+    "file": "prisma/schema.prisma",
+    "personal": []
+   },
+   {
+    "name": "Shop",
+    "fields": 2,
+    "links": [
+     "Item"
+    ],
+    "file": "prisma/schema.prisma",
+    "personal": [
+     "email"
+    ]
+   }
+  ],
+  "modelCount": 2,
+  "services": [
+   {
+    "name": "Stripe",
+    "what": "Payments",
+    "because": "stripe in package.json"
+   },
+   {
+    "name": "Sentry",
+    "what": "Error reports",
+    "because": "@sentry/nextjs in package.json"
+   },
+   {
+    "name": "PostgreSQL",
+    "what": "Database",
+    "because": "postgres:16 in docker-compose.yml"
+   }
+  ],
+  "jobs": [
+   {
+    "name": "/api/cron/count",
+    "when": "Every day at 03:00",
+    "file": "vercel.json"
+   }
+  ],
+  "settings": [
+   {
+    "name": "DATABASE_URL",
+    "documented": true,
+    "inBrowser": false,
+    "files": []
+   },
+   {
+    "name": "STRIPE_SECRET_KEY",
+    "documented": true,
+    "inBrowser": false,
+    "files": [
+     "src/app/api/stock/route.ts"
+    ]
+   },
+   {
+    "name": "TALLY_SECRET",
+    "documented": false,
+    "inBrowser": false,
+    "files": [
+     "src/app/api/stock/route.ts"
+    ]
+   }
+  ],
+  "run": {
+   "needs": [
+    "Node.js >=22",
+    "pnpm",
+    "Docker"
+   ],
+   "steps": [
+    {
+     "command": "pnpm install",
+     "what": "Installs the libraries"
+    },
+    {
+     "command": "cp .env.example .env",
+     "what": "Makes your settings file. Ask for the values"
+    },
+    {
+     "command": "docker compose -f docker-compose.yml up -d",
+     "what": "Starts PostgreSQL"
+    },
+    {
+     "command": "pnpm db:migrate",
+     "what": "Updates the database's shape"
+    },
+    {
+     "command": "pnpm dev",
+     "what": "Runs it on your machine"
+    }
+   ],
+   "other": [
+    {
+     "command": "pnpm build",
+     "what": "Builds it for release"
+    },
+    {
+     "command": "pnpm start",
+     "what": "Starts the built app"
+    },
+    {
+     "command": "pnpm test",
+     "what": "Runs the tests"
+    },
+    {
+     "command": "pnpm lint",
+     "what": "Checks code style"
+    }
+   ]
+  },
+  "start": [
+   {
+    "path": "src/app/layout.tsx",
+    "why": "Every page is drawn inside this"
+   },
+   {
+    "path": "src/middleware.ts",
+    "why": "Runs before every request"
+   },
+   {
+    "path": "prisma/schema.prisma",
+    "why": "The data the product keeps"
+   },
+   {
+    "path": "docker-compose.yml",
+    "why": "What runs alongside it"
+   }
+  ],
+  "docs": [
+   {
+    "path": "README.md",
+    "what": "What it is"
+   }
+  ],
+  "gaps": [
+   {
+    "title": "1 setting is not in the example file",
+    "fix": "Add TALLY_SECRET, with a note on where each value comes from."
+   }
+  ],
+  "read": {
+   "files": 12,
+   "of": 12,
+   "truncated": false
+  }
+ },
+ "DJANGO": {
+  "version": 1,
+  "repo": "acme/app",
+  "about": "Parish keeps a village hall's bookings and who has the key.",
+  "apps": [],
+  "stack": [
+   {
+    "name": "Django",
+    "version": "5.1",
+    "what": "Server"
+   }
+  ],
+  "pages": [],
+  "pageCount": 0,
+  "api": [
+   {
+    "name": "admin",
+    "routes": [
+     {
+      "path": "/admin/",
+      "file": "parish/urls.py",
+      "methods": null
+     }
+    ],
+    "more": 0
+   },
+   {
+    "name": "bookings",
+    "routes": [
+     {
+      "path": "/bookings/",
+      "file": "parish/urls.py",
+      "methods": null
+     }
+    ],
+    "more": 0
+   },
+   {
+    "name": "home",
+    "routes": [
+     {
+      "path": "/api/",
+      "file": "parish/urls.py",
+      "methods": null
+     }
+    ],
+    "more": 0
+   }
+  ],
+  "apiCount": 3,
+  "routesComplete": false,
+  "models": [
+   {
+    "name": "Hirer",
+    "fields": 1,
+    "links": [],
+    "file": "bookings/models.py",
+    "personal": [
+     "email"
+    ]
+   },
+   {
+    "name": "Booking",
+    "fields": 1,
+    "links": [
+     "Hirer"
+    ],
+    "file": "bookings/models.py",
+    "personal": []
+   }
+  ],
+  "modelCount": 2,
+  "services": [
+   {
+    "name": "Sentry",
+    "what": "Error reports",
+    "because": "sentry-sdk in requirements.txt"
+   },
+   {
+    "name": "Stripe",
+    "what": "Payments",
+    "because": "stripe in requirements.txt"
+   },
+   {
+    "name": "PostgreSQL",
+    "what": "Database",
+    "because": "postgres:16 in docker-compose.yml"
+   }
+  ],
+  "jobs": [],
+  "settings": [
+   {
+    "name": "PARISH_SECRET_KEY",
+    "documented": false,
+    "inBrowser": false,
+    "files": [
+     "parish/settings.py"
+    ]
+   }
+  ],
+  "run": {
+   "needs": [
+    "Python",
+    "Docker"
+   ],
+   "steps": [
+    {
+     "command": "pip install -r requirements.txt",
+     "what": "Installs the libraries"
+    },
+    {
+     "command": "python manage.py migrate",
+     "what": "Updates the database's shape"
+    },
+    {
+     "command": "python manage.py runserver",
+     "what": "Runs it on your machine"
+    }
+   ],
+   "other": []
+  },
+  "start": [
+   {
+    "path": "bookings/models.py",
+    "why": "The data the product keeps"
+   },
+   {
+    "path": "docker-compose.yml",
+    "why": "What runs alongside it"
+   }
+  ],
+  "docs": [
+   {
+    "path": "README.md",
+    "what": "What it is"
+   }
+  ],
+  "gaps": [
+   {
+    "title": "The README does not say how to run it",
+    "fix": "Add the commands to install and start it, in order."
+   },
+   {
+    "title": "There is no example settings file",
+    "fix": "Add a .env.example listing the setting it uses, without its value."
+   }
+  ],
+  "read": {
+   "files": 8,
+   "of": 8,
+   "truncated": false
+  }
+ }
+}
