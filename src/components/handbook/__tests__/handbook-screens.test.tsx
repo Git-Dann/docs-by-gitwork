@@ -13,7 +13,7 @@ import { HandbookArticleView } from "@/components/handbook/handbook-article";
 import { HandbookForm } from "@/components/handbook/handbook-form";
 import { HandbookLibrary } from "@/components/handbook/handbook-library";
 
-/** The Handbook's three screens (§486): counts that add up, failures that say so, nothing lost quietly. */
+/** The Handbook's three screens (§487): counts that add up, failures that say so, nothing lost quietly. */
 const item = (id: string, over: Record<string, unknown> = {}) => ({
   id,
   title: `Article ${id}`,

@@ -44,7 +44,7 @@ beforeEach(() => {
   db.handbookArticle.findMany.mockResolvedValue([]);
 });
 
-describe("who wrote it, and when (§486)", () => {
+describe("who wrote it, and when (§487)", () => {
   it("pinning changes neither", async () => {
     await updateHandbookArticle("w", "a1", { featured: true, authorId: "admin" });
     expect(written()).toEqual({ featured: true, updatedAt: long });

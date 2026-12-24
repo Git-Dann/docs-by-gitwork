@@ -131,7 +131,7 @@ function automaticKeywords(input: { title: string; category: string; tags: strin
 /**
  * Every hidden search keyword to store for an article: the automatic ones plus the author's own.
  * The author's are stored as typed, never expanded: the editor hands them back on every save, so
- * expanding them grew the list each time until it was refused as too long (§486). The query is
+ * expanding them grew the list each time until it was refused as too long (§487). The query is
  * expanded when someone searches, so their relations are still found.
  */
 export function deriveKeywords(input: {

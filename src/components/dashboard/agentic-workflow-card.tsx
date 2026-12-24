@@ -18,6 +18,8 @@ import { Button, buttonStyles } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { cn, formatDate } from "@/lib/format";
 import { Skeleton } from "@/components/ui/motion/skeleton";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
 import {
   useCreateAutomationOnboardingLink,
   useDraftProposalFromMeeting,
@@ -55,6 +57,9 @@ const GATE_TONE: Record<AutomationGateState, string> = {
   blocked: "bg-[var(--text-4)]",
 };
 
+/** Clients listed before "Show all". */
+const ITEMS_SHOWN = 6;
+
 export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
   const router = useRouter();
   const automation = useFoundryAutomation();
@@ -86,7 +91,9 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [reviewError, setReviewError] = useState<string | null>(null);
 
-  const items = useMemo(() => data?.items.slice(0, 6) ?? [], [data?.items]);
+  const [showAll, setShowAll] = useState(false);
+  const items = data?.items ?? [];
+  const shownItems = showAll ? items : items.slice(0, ITEMS_SHOWN);
 
   async function handleOnboardingLink(item: FoundryAutomationItem) {
     setNotice(null);
@@ -255,20 +262,27 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
           {" // AGENTIC WORKFLOW"}
         </span>
         <div className="flex min-w-0 items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setShowRuns((value) => !value)}
-            className="text-xs font-medium text-[var(--text-3)] transition hover:text-[var(--text-1)]"
-          >
-            Runs
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCompleted((value) => !value)}
-            className="text-xs font-medium text-[var(--text-3)] transition hover:text-[var(--text-1)]"
-          >
-            Completed {data?.completedItems.length ?? 0}
-          </button>
+          {/* Each toggles a panel below, so neither shows with nothing to put in it. */}
+          {data?.runHistory.length ? (
+            <button
+              type="button"
+              aria-expanded={showRuns}
+              onClick={() => setShowRuns((value) => !value)}
+              className="text-xs font-medium text-[var(--text-3)] transition hover:text-[var(--text-1)]"
+            >
+              Runs
+            </button>
+          ) : null}
+          {data?.completedItems.length ? (
+            <button
+              type="button"
+              aria-expanded={showCompleted}
+              onClick={() => setShowCompleted((value) => !value)}
+              className="text-xs font-medium text-[var(--text-3)] transition hover:text-[var(--text-1)]"
+            >
+              Completed {data.completedItems.length}
+            </button>
+          ) : null}
           <button
             type="button"
             onClick={() => void refetch()}
@@ -280,13 +294,10 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
         </div>
       </div>
 
+      {error && !data ? (
+        <LoadFailed what="the workflow" onRetry={() => void refetch()} retrying={isFetching} />
+      ) : (
       <div className="p-4">
-        {error ? (
-          <div className="rounded-[8px] border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
-            Could not load the automation loop.
-          </div>
-        ) : null}
-
         {data ? (
           <div className="grid gap-2 sm:grid-cols-4">
             <SummaryTile label="Human gates" value={data.summary.humanGates} />
@@ -309,7 +320,7 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
               No clients are in the automation loop yet.
             </div>
           ) : (
-            items.map((item) => (
+            shownItems.map((item) => (
               <AutomationRow
                 key={item.client.id}
                 item={item}
@@ -337,6 +348,16 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
             ))
           )}
         </div>
+        {items.length > ITEMS_SHOWN ? (
+          <button
+            type="button"
+            onClick={() => setShowAll((v) => !v)}
+            aria-expanded={showAll}
+            className="mt-2 w-full text-center text-[11px] text-[var(--brand-700)] hover:underline"
+          >
+            {showAll ? "Show fewer" : `Show all ${items.length}`}
+          </button>
+        ) : null}
 
         {showCompleted && data?.completedItems.length ? (
           <CompactPanel title="Recently completed">
@@ -352,7 +373,7 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
               <div key={run.id} className="rounded-[6px] border border-[var(--border-2)] bg-white px-3 py-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-xs font-semibold text-[var(--text-1)]">{run.label}</p>
-                  <span className="rounded-full border border-[var(--border-2)] bg-[var(--surface-1)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-3)]">
+                  <span className="rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-2 py-0.5 text-[10px] font-semibold text-[var(--text-3)]">
                     {run.status}
                   </span>
                 </div>
@@ -367,6 +388,7 @@ export function AgenticWorkflowCard({ index = 9 }: { index?: number }) {
           </CompactPanel>
         ) : null}
       </div>
+      )}
 
       <ProposalDraftReviewModal
         item={draftReviewing}
@@ -516,7 +538,7 @@ function AutomationRow({
           <Link href={`/app/portal/${item.client.slug}`} className="truncate text-sm font-semibold text-[var(--text-1)] hover:underline">
             {item.client.name}
           </Link>
-          <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold", STAGE_TONE[item.stage])}>
+          <span className={cn("rounded-[4px] border px-2 py-0.5 text-[10px] font-semibold", STAGE_TONE[item.stage])}>
             {item.stageLabel}
           </span>
           <span className="text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--text-4)]">
@@ -525,7 +547,7 @@ function AutomationRow({
           {primaryNudge ? (
             <span
               title={primaryNudge.detail}
-              className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
+              className="inline-flex items-center gap-1 rounded-[4px] border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800"
             >
               <ExclamationTriangleIcon className="h-3 w-3" />
               {primaryNudge.label}
@@ -550,7 +572,7 @@ function AutomationRow({
             <span
               key={gate.key}
               title={`${gate.label}: ${gate.detail}`}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-2)] bg-white px-2 py-1 text-[10px] font-medium text-[var(--text-3)]"
+              className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-2)] bg-white px-2 py-1 text-[10px] font-medium text-[var(--text-3)]"
             >
               <span className={cn("h-1.5 w-1.5 rounded-full", GATE_TONE[gate.state])} />
               {gate.label}
@@ -846,6 +868,7 @@ function OnboardingLinkModal({
   onClose: () => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const business = useWorkspaceIdentity().companyName;
   const fullUrl = useMemo(() => {
     if (!result) return "";
     if (typeof window === "undefined") return result.path;
@@ -853,13 +876,13 @@ function OnboardingLinkModal({
   }, [result]);
   const mailtoHref = useMemo(() => {
     if (!result) return "";
-    const subject = encodeURIComponent("Gitwork onboarding link");
+    const subject = encodeURIComponent(`${business} onboarding link`);
     const body = encodeURIComponent(
-      `Hi,\n\nPlease complete your Gitwork onboarding using the link below:\n\n${fullUrl}\n\nThanks,\nGitwork`,
+      `Hi,\n\nPlease complete your ${business} onboarding using the link below:\n\n${fullUrl}\n\nThanks,\n${business}`,
     );
     const recipient = result.contactEmail ?? "";
     return `mailto:${recipient}?subject=${subject}&body=${body}`;
-  }, [fullUrl, result]);
+  }, [business, fullUrl, result]);
 
   async function handleCopy() {
     if (!fullUrl) return;
@@ -1016,7 +1039,7 @@ function PlanReviewModal({
                 </div>
                 <span
                   className={cn(
-                    "rounded-full border px-2 py-0.5 text-[10px] font-semibold",
+                    "rounded-[4px] border px-2 py-0.5 text-[10px] font-semibold",
                     block.existing
                       ? "border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-3)]"
                       : "border-emerald-200 bg-emerald-50 text-emerald-700",

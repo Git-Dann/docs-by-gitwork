@@ -15,6 +15,8 @@ export function tileNumber(index: number): string {
   return String(index).padStart(2, "0");
 }
 
+const LINK = "shrink-0 text-xs text-[var(--text-3)] transition-colors hover:text-[var(--brand-700)]";
+
 export function TileHeader({
   index,
   label,
@@ -61,12 +63,16 @@ export function TileHeader({
         ) : null}
         {children}
         {href ? (
-          <Link
-            href={href}
-            className="shrink-0 text-xs text-[var(--text-3)] transition-colors hover:text-[var(--brand-700)]"
-          >
-            {hrefLabel}
-          </Link>
+          /^https?:/.test(href) ? (
+            // Somewhere outside Foundry (Gmail, Google Calendar): a new tab, so HQ stays open.
+            <a href={href} target="_blank" rel="noreferrer" className={LINK}>
+              {hrefLabel}
+            </a>
+          ) : (
+            <Link href={href} className={LINK}>
+              {hrefLabel}
+            </Link>
+          )
         ) : null}
       </div>
     </div>

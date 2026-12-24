@@ -371,7 +371,7 @@ Recent dev-operator quality-of-life changes:
 Touched areas:
 
 - Cooldowns: `src/server/slack-cooldown.ts`, `src/server/tasks-standup.ts`, `src/server/slack-updates.ts`, `src/app/api/tasks/[id]/push-to-slack/route.ts`
-- Calendar links: `src/app/api/integrations/calendar/route.ts`, `src/components/dashboard/calendar-widget.tsx`, `src/components/dashboard/meeting-summary-widget.tsx`
+- Calendar links: `src/app/api/integrations/calendar/route.ts`, `src/components/dashboard/calendar-widget.tsx`
 - Task entry: `src/components/tasks/task-form.tsx`
 
 ## Verification Notes

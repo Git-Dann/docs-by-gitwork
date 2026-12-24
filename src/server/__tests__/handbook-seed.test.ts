@@ -16,7 +16,7 @@ import {
   seedHandbookArticles,
 } from "@/server/handbook-catalog";
 
-/** The built-in Handbook articles: what they say, and how a new version of them reaches the app (§486). */
+/** The built-in Handbook articles: what they say, and how a new version of them reaches the app (§487). */
 const slugs = new Set(HANDBOOK_SEED.map((a) => a.slug));
 
 describe("the built-in articles", () => {

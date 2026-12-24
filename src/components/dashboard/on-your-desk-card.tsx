@@ -1,16 +1,12 @@
 "use client";
 
 /**
- * 01 // ON YOUR DESK — the consolidated "what needs your attention today" card.
+ * `NN // ON YOUR DESK` on Foundry HQ: your tasks on the left; approvals, sign-offs and who's
+ * away on the right.
  *
- * Replaces the four-card attention row (Approvals, Overdue, Sign-off — plus the
- * Daily Roll-up which stays separate at slot 02 because it's a publishing UI
- * for tasks.publish holders, not a personal-to-do).
- *
- * Sections render only when populated. If every section is empty, the whole
- * card collapses to nothing — keeps the dashboard scannable for someone with
- * nothing waiting on them. Permission gating mirrors the old per-card gating
- * (see dashboard-config.ts).
+ * Sections render only when populated, and each is only asked for if the viewer can have it:
+ * leave needs `backstage.approve`, expenses need `backstage.expenses` (§486: one flag used to
+ * cover both, so an expenses reviewer never saw a claim here).
  */
 
 import Link from "next/link";
@@ -25,14 +21,19 @@ import {
 } from "@/hooks/use-backstage";
 import { useTaskAttention, usePushDailyUpdate, useMyDay, useUpdateTask } from "@/hooks/use-tasks";
 import { useToast } from "@/components/ui/toast";
-import type { TaskStatus } from "@/types/tasks";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { PushConfirmModal } from "@/components/tasks/push-confirm-modal";
+import { standupPreviewGroups, standupPushMessage } from "@/lib/standup-preview";
+import { LoadFailed } from "@/components/dashboard/tile-parts";
+import type { TaskDTO, TaskStatus } from "@/types/tasks";
 import { pushTaskToSlack } from "@/lib/api";
 import { useProposalList } from "@/hooks/use-proposals";
 import { useStaffingAlerts } from "@/hooks/use-backstage";
 import type { LeaveType, StaffingAlert } from "@/types/backstage";
 import { formatDateRange, formatDay } from "@/components/backstage/format";
 import { CalendarDaysIcon, GlobeAltIcon } from "@heroicons/react/24/solid";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { SkeletonBlock } from "@/components/ui/motion/skeleton";
 import { localToday } from "@/lib/my-work/views";
 
@@ -50,56 +51,43 @@ const SIGN_OFF_LABEL: Record<string, string> = {
   TECH_SIGN_OFF: "Tech sign-off",
 };
 
+const LEAVE_HREF = "/app/backstage?area=approvals";
+const EXPENSES_HREF = "/app/backstage?area=expenses";
+
 const APPROVALS_CAP = 4;
 const TASKS_CAP = 6;
 const SIGNOFF_CAP = 5;
+/** Doing and Upcoming open this short; "Show more" takes both to `TASKS_CAP`. */
 const SHORT_CAP = 3;
 const DESK_EXPANDED_KEY = "foundry.hq.desk.expanded.v1";
 
 interface OnYourDeskCardProps {
-  canApprove: boolean;
+  canApproveLeave: boolean;
+  canReviewExpenses: boolean;
   canSeeTasks: boolean;
   canSeeSignoff: boolean;
-  /** Sequential dashboard number (this card is always first when shown). */
+  /** Sequential dashboard number. */
   index: number;
-  /** Reports whether the card actually rendered, so the parent can keep the
-   *  dashboard numbering gap-free when this card self-hides on an empty desk. */
-  onVisibilityChange?: (visible: boolean) => void;
-  /** Extra classes on the card root (e.g. h-full to match a sibling's height). */
-  className?: string;
-  /**
-   * Drawn in place of nothing once everything has loaded and the desk is empty. HQ's Desk tab
-   * passes one (§275): a tab that opens on a blank panel reads as broken. While loading, a
-   * caller with a `whenEmpty` gets a skeleton rather than a flash of the empty line.
-   */
-  whenEmpty?: React.ReactNode;
 }
 
-export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, onVisibilityChange, className, whenEmpty }: OnYourDeskCardProps) {
+export function OnYourDeskCard({ canApproveLeave, canReviewExpenses, canSeeTasks, canSeeSignoff, index }: OnYourDeskCardProps) {
   // Tasks — scoped to the current user's assignments. A super admin/admin doesn't
   // want the whole workspace's 242 overdue bleeding into their "On your desk"
   // (that's a Portal-level concern); they want what THEY own.
-  const taskAttention = useTaskAttention({ mine: true });
+  const taskAttention = useTaskAttention({ mine: true, enabled: canSeeTasks });
   const overdueTasks = canSeeTasks ? taskAttention.data?.overdue ?? [] : [];
   const doingTasks = canSeeTasks ? taskAttention.data?.doing ?? [] : [];
   const doingCount = canSeeTasks ? taskAttention.data?.doingCount ?? 0 : 0;
   const dueSoonCount = canSeeTasks ? taskAttention.data?.dueSoonCount ?? 0 : 0;
   const overdueTotal = canSeeTasks ? taskAttention.data?.overdueCount ?? overdueTasks.length : 0;
 
-  // Upcoming team availability — pulled from BackstageWidget's data source so
-  // the operator sees this team-level signal without a dedicated bento tile.
+  // Who's away soon.
   const staffingAlerts = useStaffingAlerts();
-  // Filter to genuinely upcoming events (the WhoIsOffToday strip handles today
-  // already; this card shows what's coming).
   const upcomingAlerts = (staffingAlerts.data?.alerts ?? []).filter((a) => {
     const startISO = a.kind === "conflict" ? a.date : a.kind === "holiday" ? a.date : a.startDate;
     return startISO.slice(0, 10) >= localToday(); // §430: local day, not UTC's
   });
 
-  // Standup push to Slack — same `pushDailyUpdate` API the devs use, but
-  // surfaced here so admins (Dan) can post their own tasks for testing/dogfood.
-  // Admins are excluded from the dev roster so this doesn't pollute the roll-up
-  // count; it just posts a Block Kit card to the involved clients' channels.
   // Quick "Done" on an overdue row, with Undo: the commonest reason a task is overdue on
   // HQ is that it was finished and nobody moved it.
   const updateTask = useUpdateTask();
@@ -115,8 +103,8 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
       },
     );
   }
-  // Doing and Upcoming open short (3 each) so the desk card sits level with the roll-up
-  // beside it; "Show more" opens both, and the choice is remembered in this browser.
+  // Doing and Upcoming open short; "Show more" opens both, and the choice is remembered in
+  // this browser.
   const [expanded, setExpanded] = useState(false);
   useEffect(() => {
     try {
@@ -136,44 +124,59 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
     });
   }
   const doingCap = expanded ? TASKS_CAP : SHORT_CAP;
-  const upcomingCap = expanded ? 6 : SHORT_CAP;
-  const myDay = useMyDay();
+  const upcomingCap = expanded ? TASKS_CAP : SHORT_CAP;
+
+  // Your standup and a single task, to Slack. Both can land in a channel the client reads, so
+  // both ask first (§486); the standup uses My Day's own preview.
+  const myDay = useMyDay(undefined, { enabled: canSeeTasks });
   const pushUpdate = usePushDailyUpdate();
-  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
-  // Per-task push state — keyed by task id so two clicks don't fight.
-  const [pushingTaskId, setPushingTaskId] = useState<string | null>(null);
-  const [taskPushFeedback, setTaskPushFeedback] = useState<{ taskId: string; msg: string; ok: boolean } | null>(null);
-  async function handlePushTask(taskId: string) {
-    setPushingTaskId(taskId);
-    setTaskPushFeedback(null);
-    try {
-      await pushTaskToSlack(taskId);
-      setTaskPushFeedback({ taskId, msg: "posted ✓", ok: true });
-    } catch (err) {
-      setTaskPushFeedback({ taskId, msg: (err as Error).message, ok: false });
-    } finally {
-      setPushingTaskId(null);
-      setTimeout(() => setTaskPushFeedback((f) => (f?.taskId === taskId ? null : f)), 4000);
-    }
-  }
+  const [confirmPhase, setConfirmPhase] = useState<"AM" | "PM" | null>(null);
+  const [pushFeedback, setPushFeedback] = useState<{ text: string; ok: boolean } | null>(null);
+  const [confirmTask, setConfirmTask] = useState<TaskDTO | null>(null);
+  const [pushingTask, setPushingTask] = useState(false);
+  // `disabled` only lands after a render, so a fast double-click could post twice.
+  const pushing = useRef(false);
   const amPushed = Boolean(myDay.data?.update?.amPushedAt);
   const pmPushed = Boolean(myDay.data?.update?.pmPushedAt);
-  async function handlePushStandup(phase: "AM" | "PM") {
+
+  async function sendStandup(phase: "AM" | "PM", clientIds?: string[]) {
+    if (pushing.current) return;
+    pushing.current = true;
+    setConfirmPhase(null);
     setPushFeedback(null);
     try {
-      await pushUpdate.mutateAsync({ phase });
-      setPushFeedback(`${phase} standup posted to Slack ✓`);
-      setTimeout(() => setPushFeedback(null), 4000);
+      const msg = standupPushMessage(phase, await pushUpdate.mutateAsync({ phase, clientIds }));
+      setPushFeedback(msg);
+      if (msg.ok) setTimeout(() => setPushFeedback((f) => (f === msg ? null : f)), 4000);
     } catch (err) {
-      setPushFeedback((err as Error).message);
+      setPushFeedback({ text: err instanceof Error ? err.message : "Push failed", ok: false });
+    } finally {
+      pushing.current = false;
+    }
+  }
+
+  async function sendTask(task: TaskDTO) {
+    if (pushing.current) return;
+    pushing.current = true;
+    setPushingTask(true);
+    try {
+      await pushTaskToSlack(task.id);
+      toast.success("Posted to Slack", task.title);
+      setConfirmTask(null);
+    } catch (err) {
+      toast.error("Couldn't post to Slack", err instanceof Error ? err.message : undefined);
+    } finally {
+      pushing.current = false;
+      setPushingTask(false);
     }
   }
 
   // Approvals — leave + expenses pending.
-  const leaveQuery = useLeaveRequests("all", "PENDING");
-  const expensesQuery = useExpenses("all", "SUBMITTED");
-  const leave = canApprove ? leaveQuery.data ?? [] : [];
-  const expenses = canApprove ? expensesQuery.data ?? [] : [];
+  // "team" is the scope HQ's own tiles ask with, so one request serves both.
+  const leaveQuery = useLeaveRequests("team", "PENDING", { enabled: canApproveLeave });
+  const expensesQuery = useExpenses("team", "SUBMITTED", { enabled: canReviewExpenses });
+  const leave = canApproveLeave && Array.isArray(leaveQuery.data) ? leaveQuery.data : [];
+  const expenses = canReviewExpenses && Array.isArray(expensesQuery.data) ? expensesQuery.data : [];
   const approveLeave = useApproveLeaveRequest();
   const rejectLeave = useRejectLeaveRequest();
   const reviewExpense = useReviewExpense();
@@ -182,7 +185,7 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
     approveLeave.isPending || rejectLeave.isPending || reviewExpense.isPending;
 
   // Sign-offs — proposals awaiting review / sign-off.
-  const proposalQuery = useProposalList({});
+  const proposalQuery = useProposalList({}, { enabled: canSeeSignoff });
   const awaitingSignoff = canSeeSignoff
     ? (proposalQuery.data?.proposals ?? []).filter((p) => SIGN_OFF.includes(p.status))
     : [];
@@ -193,23 +196,28 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
   const hasUpcoming = upcomingAlerts.length > 0;
   const hasAnything = hasTasks || hasApprovals || hasSignoff || hasUpcoming;
 
-  // Report render state up so the parent renumbers the dashboard with no gaps.
-  useEffect(() => {
-    onVisibilityChange?.(hasAnything);
-  }, [hasAnything, onVisibilityChange]);
+  const sources = [
+    { on: canSeeTasks, q: taskAttention, what: "your tasks" },
+    { on: canApproveLeave, q: leaveQuery, what: "leave requests" },
+    { on: canReviewExpenses, q: expensesQuery, what: "expenses" },
+    { on: canSeeSignoff, q: proposalQuery, what: "sign-offs" },
+    { on: true, q: staffingAlerts, what: "who's away" },
+  ].filter((x) => x.on);
+  const missing = sources.filter((x) => x.q.isError && !x.q.data);
 
-  if (!hasAnything) {
-    if (whenEmpty === undefined) return null;
-    const loading =
-      (canSeeTasks && taskAttention.isPending) ||
-      staffingAlerts.isPending ||
-      (canApprove && (leaveQuery.isPending || expensesQuery.isPending)) ||
-      (canSeeSignoff && proposalQuery.isPending);
-    return loading ? <SkeletonBlock /> : <>{whenEmpty}</>;
-  }
+  if (!hasAnything && sources.some((x) => x.q.isPending)) return <SkeletonBlock />;
+
+  const failedNote =
+    missing.length > 0 ? (
+      <LoadFailed
+        what={missing.length > 1 ? `${missing.slice(0, -1).map((x) => x.what).join(", ")} and ${missing[missing.length - 1].what}` : missing[0].what}
+        retrying={missing.some((x) => x.q.isFetching)}
+        onRetry={() => missing.forEach((x) => void x.q.refetch())}
+      />
+    ) : null;
 
   return (
-    <section className={cn("widget-card", className)} data-hq-card="desk">
+    <section className="widget-card" data-hq-card="desk">
       <div className="widget-header">
         <span className="widget-header__label">
           <span className="widget-header__label--number">{String(index).padStart(2, "0")}</span>
@@ -231,9 +239,17 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
         </span>
       </div>
 
-      {/* Two columns when there is something on both sides (§282): your tasks on the left,
+      {failedNote}
+      {!hasAnything && !failedNote ? (
+        <p className="widget-body text-sm text-[var(--text-3)]">
+          Nothing waiting on you: no overdue tasks, approvals or sign-offs.
+        </p>
+      ) : null}
+
+      {hasAnything ? (
+      /* Two columns when there is something on both sides (§282): your tasks on the left,
           approvals, sign-offs and who's away on the right. Full-width, one column of rows
-          stretched each task to 1,800px with its date at the far end. */}
+          stretched each task to 1,800px with its date at the far end. */
       <div
         className={cn(
           "widget-body grid min-h-0 flex-1 grid-cols-1 items-start gap-x-8 gap-y-5 overflow-y-auto",
@@ -248,30 +264,31 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
           <div>
             <SectionHeader title="Tasks" href="/app/portal" hrefLabel="Open Portal" />
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
-              <span className="text-[var(--text-4)]">Standup →</span>
-              <button
-                type="button"
-                onClick={() => void handlePushStandup("AM")}
-                disabled={pushUpdate.isPending}
-                className="rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-40"
-                title="Post your AM 'Doing' Block Kit card to each client's linked Slack channel"
-              >
-                {pushUpdate.isPending && pushUpdate.variables?.phase === "AM" ? "Posting…" : amPushed ? "Re-push AM" : "Push AM"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void handlePushStandup("PM")}
-                disabled={pushUpdate.isPending}
-                className="rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-40"
-                title="Post your PM 'Done today' Block Kit card to each client's linked Slack channel"
-              >
-                {pushUpdate.isPending && pushUpdate.variables?.phase === "PM" ? "Posting…" : pmPushed ? "Re-push PM" : "Push PM"}
-              </button>
+              <span className="text-[var(--text-4)]">Your standup</span>
+              {(["AM", "PM"] as const).map((phase) => (
+                <button
+                  key={phase}
+                  type="button"
+                  onClick={() => setConfirmPhase(phase)}
+                  disabled={pushUpdate.isPending || !myDay.data}
+                  className="rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-40"
+                  title={phase === "AM" ? "Review and post what you're doing today to each client's Slack channel" : "Review and post what you did today to each client's Slack channel"}
+                >
+                  {pushUpdate.isPending && pushUpdate.variables?.phase === phase
+                    ? "Posting…"
+                    : `${(phase === "AM" ? amPushed : pmPushed) ? "Post again" : "Post"} ${phase}`}
+                </button>
+              ))}
               {pushFeedback ? (
-                <span className="text-[var(--text-3)]">{pushFeedback}</span>
+                <span role="status" className={pushFeedback.ok ? "text-[var(--success-text)]" : "text-[var(--text-3)]"}>{pushFeedback.text}</span>
               ) : null}
             </div>
           </div>
+        {overdueTasks.length === 0 && doingTasks.length === 0 ? (
+          <p className="text-xs text-[var(--text-3)]">
+            Nothing overdue or in progress. {dueSoonCount} {dueSoonCount === 1 ? "task" : "tasks"} due in the next 7 days.
+          </p>
+        ) : null}
         {overdueTasks.length > 0 ? (
           <div className="space-y-1.5">
             <p
@@ -283,41 +300,20 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
             {overdueTasks.slice(0, TASKS_CAP).map((t) => (
               <div
                 key={t.id}
-                className="flex items-center justify-between gap-2 rounded-[8px] border border-red-100 bg-red-50/50 px-3 py-2 transition hover:bg-red-50"
+                className="flex items-center gap-2 rounded-[8px] border border-[var(--danger-100)] bg-red-50/50 px-3 py-2 transition hover:bg-red-50"
               >
-                <Link
-                  href={`/app/portal/${t.client.slug}/tasks?task=${encodeURIComponent(t.id)}`}
-                  className="flex min-w-0 flex-1 items-center gap-2"
-                >
-                  <span
-                    className="shrink-0 text-[10px] text-[var(--text-4)]"
-                    style={{ fontFamily: "var(--font-mono)" }}
-                  >
-                    {taskRef(t.id)}
-                  </span>
-                  <span className="truncate text-sm font-medium text-[var(--text-1)]" title={t.title}>
-                    {t.title}
-                  </span>
-                  <span className="hidden shrink-0 truncate text-[11px] text-[var(--text-4)] sm:inline">
-                    · {t.client.name}
-                  </span>
-                </Link>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span className="text-[11px] font-medium tabular-nums text-red-600">
-                    {t.dueDate ? formatDate(t.dueDate) : ""}
-                  </span>
+                <TaskLink task={t} overdue />
                   <button
                     type="button"
                     onClick={() => markDone(t.id, t.title, t.status)}
                     disabled={updateTask.isPending}
                     title="Mark this task done"
                     aria-label={`Mark ${t.title} done`}
-                    className="inline-flex items-center gap-1 rounded-[5px] border border-[var(--border-2)] bg-[var(--surface-0)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-2)] transition hover:border-[var(--success-500)] hover:text-[var(--success-text)] disabled:opacity-50"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-[var(--border-2)] bg-[var(--surface-0)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-2)] transition hover:border-[var(--success-500)] hover:text-[var(--success-text)] disabled:opacity-50"
                   >
                     <CheckIcon className="h-3 w-3" />
                     Done
                   </button>
-                </span>
               </div>
             ))}
             {overdueTotal > TASKS_CAP ? (
@@ -336,75 +332,24 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
             >
               Doing ({doingCount})
             </p>
-            {doingTasks.slice(0, doingCap).map((t) => {
-              const feedback = taskPushFeedback?.taskId === t.id ? taskPushFeedback : null;
-              return (
+            {doingTasks.slice(0, doingCap).map((t) => (
                 <div
                   key={t.id}
                   className="flex items-center gap-2 rounded-[8px] border border-[var(--border-2)] bg-white px-3 py-2 transition hover:bg-[var(--surface-1)]"
                 >
-                  <Link
-                    href={`/app/portal/${t.client.slug}/tasks?task=${encodeURIComponent(t.id)}`}
-                    className="flex min-w-0 flex-1 items-center gap-2"
+                  <TaskLink task={t} />
+                  <button
+                    type="button"
+                    onClick={() => setConfirmTask(t)}
+                    title={`Post this task to ${t.client.name}'s Slack channel`}
+                    aria-label={`Post ${t.title} to Slack`}
+                    className="shrink-0 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 text-[10px] font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]"
                   >
-                    <span
-                      className="shrink-0 text-[10px] text-[var(--text-4)]"
-                      style={{ fontFamily: "var(--font-mono)" }}
-                    >
-                      {taskRef(t.id)}
-                    </span>
-                    <span className="truncate text-sm font-medium text-[var(--text-1)]" title={t.title}>
-                      {t.title}
-                    </span>
-                    <span className="shrink-0 truncate text-[11px] text-[var(--text-4)]">
-                      · {t.client.name}
-                    </span>
-                  </Link>
-                  {t.dueDate ? (
-                    <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-4)]">
-                      {formatDate(t.dueDate)}
-                    </span>
-                  ) : null}
-                  {feedback ? (
-                    <span
-                      className={
-                        "shrink-0 text-[10px] font-medium " +
-                        (feedback.ok ? "text-emerald-600" : "text-rose-600")
-                      }
-                    >
-                      {feedback.msg}
-                    </span>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        void handlePushTask(t.id);
-                      }}
-                      disabled={pushingTaskId === t.id}
-                      title="Push this task to the client's Slack channel (test the Block Kit card + interactivity)"
-                      className="shrink-0 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 text-[10px] font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-40"
-                    >
-                      {pushingTaskId === t.id ? "Posting…" : "Push"}
-                    </button>
-                  )}
+                    To Slack
+                  </button>
                 </div>
-              );
-            })}
-            {doingCount > doingCap ? (
-              doingTasks.length > doingCap ? (
-                <button type="button" onClick={toggleExpanded} className="w-full text-center text-[11px] text-[var(--brand-700)] hover:underline">
-                  Show {Math.min(doingTasks.length, TASKS_CAP) - doingCap} more in progress
-                </button>
-              ) : (
-                <p className="text-center text-[11px] text-[var(--text-4)]">+{doingCount - doingCap} more in progress</p>
-              )
-            ) : expanded && doingTasks.length > SHORT_CAP ? (
-              <button type="button" onClick={toggleExpanded} className="w-full text-center text-[11px] text-[var(--text-4)] hover:text-[var(--text-2)]">
-                Show fewer
-              </button>
-            ) : null}
+            ))}
+            <ShowMore total={doingCount} listed={doingTasks.length} expanded={expanded} onToggle={toggleExpanded} what="in progress" />
           </div>
         ) : null}
           </div>
@@ -414,7 +359,7 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
         <div className="min-w-0 space-y-5">
         {/* ─── Approvals ──────────────────────────────────────────────────── */}
         {hasApprovals ? (
-          <SectionHeader title="Approvals" href="/app/backstage" hrefLabel="Backstage" />
+          <SectionHeader title="Approvals" href={leave.length > 0 ? LEAVE_HREF : EXPENSES_HREF} hrefLabel="Backstage" />
         ) : null}
         {leave.length > 0 ? (
           <div className="space-y-1.5">
@@ -438,12 +383,14 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                   </p>
                 </div>
                 <ActionBtns
+                  what={`${l.user.name}'s leave`}
                   disabled={approvalsBusy}
                   onApprove={() => approveLeave.mutate({ id: l.id }, failed)}
                   onReject={() => rejectLeave.mutate({ id: l.id }, failed)}
                 />
               </div>
             ))}
+            <MoreLink n={leave.length - APPROVALS_CAP} what="to approve" href={LEAVE_HREF} />
           </div>
         ) : null}
         {expenses.length > 0 ? (
@@ -469,12 +416,14 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                   </p>
                 </div>
                 <ActionBtns
+                  what={`${x.user.name}'s expense`}
                   disabled={approvalsBusy}
                   onApprove={() => reviewExpense.mutate({ id: x.id, status: "APPROVED" }, failed)}
                   onReject={() => reviewExpense.mutate({ id: x.id, status: "REJECTED" }, failed)}
                 />
               </div>
             ))}
+            <MoreLink n={expenses.length - APPROVALS_CAP} what="to review" href={EXPENSES_HREF} />
           </div>
         ) : null}
 
@@ -496,20 +445,16 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                     <p className="truncate text-[11px] text-[var(--text-4)]">{p.clientName}</p>
                   ) : null}
                 </div>
-                <span className="shrink-0 rounded-full bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-700">
+                <span className="shrink-0 rounded-[4px] bg-purple-50 px-1.5 py-0.5 text-[10px] font-medium text-purple-700">
                   {SIGN_OFF_LABEL[p.status] ?? p.status.replace(/_/g, " ")}
                 </span>
               </Link>
             ))}
-            {awaitingSignoff.length > SIGNOFF_CAP ? (
-              <p className="text-center text-[11px] text-[var(--text-4)]">
-                +{awaitingSignoff.length - SIGNOFF_CAP} more →
-              </p>
-            ) : null}
+            <MoreLink n={awaitingSignoff.length - SIGNOFF_CAP} what="waiting" href="/app/docs" />
           </div>
         ) : null}
 
-        {/* ─── Upcoming (team availability — folded in from the old Backstage tile) ── */}
+        {/* ─── Upcoming ── */}
         {hasUpcoming ? (
           <SectionHeader title="Upcoming" href="/app/backstage" hrefLabel="Backstage" />
         ) : null}
@@ -520,21 +465,43 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                 <UpcomingRow alert={a} />
               </li>
             ))}
-            {upcomingAlerts.length > 6 ? (
-              <li className="text-center text-[11px] text-[var(--text-4)]">
-                +{upcomingAlerts.length - 6} more →
-              </li>
-            ) : null}
           </ul>
         ) : null}
-        {hasUpcoming && upcomingAlerts.length > SHORT_CAP ? (
-          <button type="button" onClick={toggleExpanded} className="w-full text-center text-[11px] text-[var(--brand-700)] hover:underline">
-            {expanded ? "Show fewer" : `Show ${Math.min(upcomingAlerts.length, 6) - SHORT_CAP} more upcoming`}
-          </button>
+        {hasUpcoming ? (
+          <ShowMore total={upcomingAlerts.length} listed={upcomingAlerts.length} expanded={expanded} onToggle={toggleExpanded} what="upcoming" />
         ) : null}
         </div>
         ) : null}
       </div>
+      ) : null}
+
+      <PushConfirmModal
+        phase={confirmPhase}
+        groups={myDay.data ? standupPreviewGroups(confirmPhase, myDay.data) : []}
+        note=""
+        weekPlan=""
+        sending={pushUpdate.isPending}
+        onCancel={() => setConfirmPhase(null)}
+        onSend={(clientIds) => confirmPhase && void sendStandup(confirmPhase, clientIds)}
+      />
+      <Modal open={confirmTask !== null} onClose={() => setConfirmTask(null)} title="Post this task to Slack" panelClassName="w-full max-w-md">
+        {confirmTask ? (
+          <div className="p-5">
+            <p className="text-sm leading-6 text-[var(--text-2)]">
+              Posts <span className="font-medium text-[var(--text-1)]">{confirmTask.title}</span> as a card in{" "}
+              {confirmTask.client.name}&rsquo;s Slack channel. If their only linked channel is shared with them, they&rsquo;ll see it.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-2">
+              <Button type="button" variant="tertiary" onClick={() => setConfirmTask(null)} disabled={pushingTask}>
+                Cancel
+              </Button>
+              <Button type="button" variant="primary" loading={pushingTask} onClick={() => void sendTask(confirmTask)}>
+                Post to Slack
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </Modal>
     </section>
   );
 }
@@ -585,6 +552,77 @@ function UpcomingRow({ alert }: { alert: StaffingAlert }) {
   );
 }
 
+/**
+ * A task on the Desk, opening on its board. On a phone the client and date go under the title:
+ * on one line with the ID and a button they left the title no room at all (§486).
+ */
+function TaskLink({ task, overdue = false }: { task: TaskDTO; overdue?: boolean }) {
+  return (
+    <Link
+      href={`/app/portal/${task.client.slug}/tasks?task=${encodeURIComponent(task.id)}`}
+      className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-2"
+    >
+      <span
+        className="hidden shrink-0 text-[10px] text-[var(--text-4)] sm:inline"
+        style={{ fontFamily: "var(--font-mono)" }}
+      >
+        {taskRef(task.id)}
+      </span>
+      <span className="block truncate text-sm font-medium text-[var(--text-1)]" title={task.title}>
+        {task.title}
+      </span>
+      <span className="flex min-w-0 items-center gap-1.5 text-[11px] text-[var(--text-4)] sm:flex-1 sm:shrink-0 sm:basis-auto">
+        <span className="truncate sm:max-w-40">{task.client.name}</span>
+        {task.dueDate ? (
+          <span className={cn("ml-auto shrink-0 tabular-nums", overdue && "font-medium text-red-600")}>{formatDate(task.dueDate)}</span>
+        ) : null}
+      </span>
+    </Link>
+  );
+}
+
+/**
+ * The foot of a list that opens short: one line, never two. Short, it offers the rest; open, it
+ * says what still isn't listed and closes again.
+ */
+function ShowMore({
+  total,
+  listed,
+  expanded,
+  onToggle,
+  what,
+}: {
+  total: number;
+  /** How many the page holds; the server sends the first few of a long list. */
+  listed: number;
+  expanded: boolean;
+  onToggle: () => void;
+  what: string;
+}) {
+  if (Math.min(total, listed) <= SHORT_CAP) {
+    return total > listed ? <p className="text-center text-[11px] text-[var(--text-4)]">+{total - listed} more {what}</p> : null;
+  }
+  const beyond = total - Math.min(listed, TASKS_CAP);
+  return (
+    <p className="text-center text-[11px] text-[var(--text-4)]">
+      {expanded && beyond > 0 ? `+${beyond} more ${what} · ` : null}
+      <button type="button" onClick={onToggle} aria-expanded={expanded} className="text-[var(--brand-700)] hover:underline">
+        {expanded ? "Show fewer" : `Show ${Math.min(listed, TASKS_CAP) - SHORT_CAP} more ${what}`}
+      </button>
+    </p>
+  );
+}
+
+/** "+3 more to approve", linked to where the rest are. Nothing when the list is all there. */
+function MoreLink({ n, what, href }: { n: number; what: string; href: string }) {
+  if (n <= 0) return null;
+  return (
+    <Link href={href} className="block text-center text-[11px] text-[var(--brand-700)] hover:underline">
+      +{n} more {what}
+    </Link>
+  );
+}
+
 function SectionHeader({
   title,
   href,
@@ -610,10 +648,13 @@ function SectionHeader({
 }
 
 function ActionBtns({
+  what,
   onApprove,
   onReject,
   disabled,
 }: {
+  /** Whose request, for a screen reader: "Alex Smith's leave". */
+  what: string;
   onApprove: () => void;
   onReject: () => void;
   disabled: boolean;
@@ -628,6 +669,7 @@ function ActionBtns({
         }}
         disabled={disabled}
         title="Approve"
+        aria-label={`Approve ${what}`}
         className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-emerald-300 bg-emerald-50 text-emerald-700 transition hover:bg-emerald-100 disabled:opacity-50"
       >
         <CheckIcon className="h-3.5 w-3.5" />
@@ -640,6 +682,7 @@ function ActionBtns({
         }}
         disabled={disabled}
         title="Reject"
+        aria-label={`Reject ${what}`}
         className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-red-200 bg-white text-red-600 transition hover:bg-red-50 disabled:opacity-50"
       >
         <XMarkIcon className="h-3.5 w-3.5" />

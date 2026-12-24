@@ -11,12 +11,12 @@ import shipped from "@/server/handbook-shipped.json";
 //
 // To change a built-in article: edit it, bump HANDBOOK_SEED_VERSION, run `npm run handbook:shipped`.
 // The next deploy updates it, unless somebody has edited that article in the app: their version
-// is kept (§486). handbook-shipped.json remembers the fingerprint of every article each version
+// is kept (§487). handbook-shipped.json remembers the fingerprint of every article each version
 // shipped, which is how "edited" is told from "untouched".
 
 // v1 = initial skeletons; v2 = fleshed-out articles; v3 = language guides, hidden search keywords;
 // v4 = infographic-style content; v5 = Using Pulse; v6 = every article rewritten
-// with checked figures and sources, and nine new ones (§486).
+// with checked figures and sources, and nine new ones (§487).
 export const HANDBOOK_SEED_VERSION = 6;
 
 export interface SeedArticle {
@@ -420,7 +420,7 @@ export async function seedHandbookArticles(workspaceId: string): Promise<number>
     } else {
       // Slugs are unique across every business, so this could be somebody else's article.
       if (existing.workspaceId !== workspaceId || !isShippedText(a.slug, existing)) continue;
-      // Nobody wrote on it, so nobody is its author: pinning used to record one (§486).
+      // Nobody wrote on it, so nobody is its author: pinning used to record one (§487).
       await prisma.handbookArticle.update({ where: { id: existing.id }, data: { ...text, authorId: null } });
     }
     written += 1;

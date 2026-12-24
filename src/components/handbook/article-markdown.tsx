@@ -30,7 +30,7 @@ import { renderInline as renderInlineShared, type InlineRenderOptions } from "@/
  */
 
 // The reader is warm paper in light AND dark mode, so its inline marks use its own palette. The
-// app's `--text-1` turns pale in dark mode, which made bold text and `code` vanish here (§486).
+// app's `--text-1` turns pale in dark mode, which made bold text and `code` vanish here (§487).
 const INLINE: InlineRenderOptions = {
   linkClassName: "font-medium text-[var(--hb-blue)] underline underline-offset-2",
   codeClassName: "rounded-[4px] bg-black/[0.06] px-1 py-0.5 font-mono text-[0.9em] text-[var(--hb-ink)]",
@@ -219,7 +219,7 @@ export function parseBlocks(src: string): Block[] {
     }
 
     // A paragraph, and the catch-all. It ALWAYS takes the current line, whatever it looks like: a
-    // line no branch above wanted used to be left where it was, and the loop never ended (§486).
+    // line no branch above wanted used to be left where it was, and the loop never ended (§487).
     const para: string[] = [line];
     i += 1;
     while (i < lines.length && !startsBlock(lines, i)) { para.push(lines[i]); i += 1; }

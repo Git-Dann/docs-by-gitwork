@@ -10120,7 +10120,42 @@ whoever can open the client in Portal gets the player. That is everyone on staff
 - The client never hears it: a wiki share is the summary, not the recording.
 - ⚠️ It applies to recordings filed before this too.
 
-## §486 — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
+## §486 — The dashboard, reviewed: failures drawn as "all clear", Slack posts that didn't ask, and dead cards taken out
+
+A pass over HQ for fixes, not features.
+
+**Said something that wasn't true**
+- A failed request came out as an answer: 0 documents, "No clients yet", "Calendar not connected",
+  "Nothing waiting on you", "No developers… run the team seed", or a grey block for good. Every tile,
+  figure and card now says it couldn't load and offers another go (`LoadFailed`, `tile-parts.tsx`).
+- The Desk said "posted ✓" for a standup Slack had refused. It shares My Day's wording now
+  (`standupPushMessage`). The roll-up ticked its own failures green, and put the reason for a failed
+  push behind the open dialog.
+- Mail's "N NEW" counted newsletters it had folded away; last night's mail showed a time with no date;
+  Calendar grouped by the calendar's day, not the reader's. Clients' "ACTIVE" counted all of them.
+
+**Did something without asking**
+- The Desk's Push AM and Push PM went to every client channel on one click. They open My Day's preview
+  (`push-confirm-modal.tsx`, moved out of `my-day.tsx`). The per-task button asks as well.
+
+**Didn't work**
+- An expenses reviewer never saw a claim on the Desk: it checked the leave permission for both. An
+  Admin holding neither was shown a section the server refuses. ⚠️ Admins don't get
+  `backstage.approve` or `backstage.expenses` by role; `can()` in `dashboard-config.ts` says they do,
+  so don't use it for those two.
+- On a phone an in-progress task had no title: its ID, client, date and button took the row.
+- Lists in tiles jumped to the top on every refresh or resize (`measure` in `app-overview.tsx`).
+- "Show 0 more in progress"; two "more" links under Upcoming; the Agentic card numbered 02 after tile
+  06; My Day's 01 to 03 whatever sat above it. `+ Task` was hover-only, so touch never had it.
+- The onboarding email said Gitwork whoever sent it, and Docs left declined documents out of its split.
+
+**Taken out**
+- Seven cards nothing imported (approvals, CodeClear, meeting summary, overdue tasks, Proof, sign-off,
+  tasks), the tile `size` prop and the layouts it could never reach, the Standups figure that was
+  always off, and the client helpers only those used. Their API routes stay.
+- "N need a look" and its dots on Clients, as §396 did in Portal.
+
+## §487 — The Handbook: every article rewritten with checked figures, nine new ones, and the page fixed
 
 Dan asked for a review with fixes rather than features, then for the articles to be brought up to
 date and filled out. All 31 are rewritten, nine are new (testing, UI copy, accessibility, web
