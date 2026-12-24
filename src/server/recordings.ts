@@ -1,12 +1,14 @@
 /**
  * The Recordings page (§449): your own Foundry OS recordings, on the web. The same functions the
  * phone reads through (src/server/os/), so both show the same thing and every lookup is
- * by the caller's own user and workspace. Nobody opens anyone else's, Super Admins included.
+ * by the caller's own user and workspace. Nobody opens anyone else's, Super Admins included. The one
+ * exception is a recording's sound once it is filed under a client: see `canPlay` (§485).
  */
 
 import { prisma } from "@/lib/prisma";
 import { canGenerateAi, ForbiddenError, type EffectiveUser } from "@/server/auth/effective-user";
 import { analyseOsMeeting } from "@/server/os/analysis";
+import { assertClientAccess } from "@/server/client-assignments";
 import type { OsActor } from "@/server/os/auth";
 import { deleteOsRecording, fileOsMeeting, filingClients, renameOsMeeting } from "@/server/os/filing";
 import { OsIngestError } from "@/server/os/ingest";
@@ -31,16 +33,42 @@ export async function loadRecording(user: EffectiveUser, id: string) {
   return getOsMeeting(asRecorder(user), id);
 }
 
+type Played = { id: string; workspaceId: string; ownerUserId: string | null; clientId: string | null };
+
 /**
- * A filed recording's sound, for the client's page (§481): only for whoever made it. Everyone else
- * on the client reads the words and notes, and `mine: false` says why there is no player.
+ * Who may hear a recording (§485): whoever made it, and, once it is filed under a client, anyone on
+ * the team who can open that client. Never a guest, and never while viewing as someone.
  */
-export async function filedRecordingSound(user: EffectiveUser | null, meeting: { id: string; source: string; ownerUserId: string | null; workspaceId: string }) {
+export async function canPlay(user: EffectiveUser | null, meeting: Played): Promise<boolean> {
+  if (!user || user.previewedBy || isExternalRole(user.role) || meeting.workspaceId !== user.workspaceId) return false;
+  if (meeting.ownerUserId === user.id) return true;
+  if (!meeting.clientId) return false;
+  try {
+    await assertClientAccess(user, meeting.clientId);
+    return true;
+  } catch (e) {
+    if (e instanceof ForbiddenError) return false;
+    throw e;
+  }
+}
+
+/** The recording, for playing. One you may not hear is a 404, the same as one that isn't there. */
+export async function playableRecording(user: EffectiveUser, id: string): Promise<Played> {
+  const m = await prisma.meeting.findFirst({
+    where: { id, workspaceId: user.workspaceId, source: "FOUNDRY_OS" },
+    select: { id: true, workspaceId: true, ownerUserId: true, clientId: true },
+  });
+  if (!m || !(await canPlay(user, m))) throw new OsIngestError("Unknown recording.", 404);
+  return m;
+}
+
+/** A filed recording's sound, for the client's page (§481): whether this viewer has a player, and until when. */
+export async function filedRecordingSound(user: EffectiveUser | null, meeting: Played & { source: string }) {
   if (meeting.source !== "FOUNDRY_OS") return null;
-  if (!user || user.previewedBy || meeting.ownerUserId !== user.id || meeting.workspaceId !== user.workspaceId) return { mine: false, audio: false, audioUntil: null };
+  if (!(await canPlay(user, meeting))) return { mine: false, allowed: false, audio: false, audioUntil: null };
   const upload = await prisma.osUpload.findFirst({ where: { meetingId: meeting.id }, select: { audioDeletedAt: true, audioDeleteAfter: true } });
   const audio = Boolean(upload && !upload.audioDeletedAt);
-  return { mine: true, audio, audioUntil: audio ? (upload?.audioDeleteAfter?.toISOString() ?? null) : null };
+  return { mine: meeting.ownerUserId === user?.id, allowed: true, audio, audioUntil: audio ? (upload?.audioDeleteAfter?.toISOString() ?? null) : null };
 }
 
 /** Rename, file, name the speakers, or any of them together. Answers with whichever changed. */

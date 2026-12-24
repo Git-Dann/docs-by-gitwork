@@ -2583,7 +2583,7 @@ function MeetingNotesModal({
           <div className="border-b border-[var(--border-1)] px-4 pb-3 sm:px-6">
             {sound.audio ? <AudioPlayer ref={player} id={meeting.id} durationMs={detailQ.data?.meeting.durationMs ?? null} onTime={setHeard} /> : null}
             <p className="mt-2 text-[11px] text-[var(--text-4)]">
-              {!sound.mine ? "Only the person who recorded this can play it." : sound.audio ? `Only you can play this.${sound.audioUntil ? ` Foundry keeps the audio until ${formatDate(sound.audioUntil)}.` : ""} ` : "The audio has been deleted. The notes stay. "}
+              {!sound.allowed ? "You can't play this one here." : sound.audio ? `Anyone on your team who can open this client can play this.${sound.audioUntil ? ` Foundry keeps the audio until ${formatDate(sound.audioUntil)}.` : ""} ` : "The audio has been deleted. The notes stay. "}
               {sound.mine ? <Link href={`/app/recordings?r=${meeting.id}`} className="font-medium text-[var(--accent)] hover:underline">Open in Recordings</Link> : null}
             </p>
           </div>

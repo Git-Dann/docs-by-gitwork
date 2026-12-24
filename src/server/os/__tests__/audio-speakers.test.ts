@@ -16,6 +16,7 @@ import { osRecordingAudio, parseRange, readWav, wavHeader } from "@/server/os/au
 import { nameOsSpeakers } from "@/server/os/speakers";
 
 const actor = { user: { id: "u1" } as EffectiveUser, userId: "u1", workspaceId: "w1" };
+const rec = { id: "m1", workspaceId: "w1" };
 const own = { workspaceId: "w1", ownerUserId: "u1", source: "FOUNDRY_OS" };
 
 /** 16 kHz mono 16-bit, as the phone writes it. */
@@ -34,20 +35,20 @@ const bytes = async (r: Response) => [...new Uint8Array(await r.arrayBuffer())];
 
 describe("audio", () => {
   it("joins the pieces into one WAV whose header matches its length", async () => {
-    const r = await osRecordingAudio(actor, "m1", null);
+    const r = await osRecordingAudio(rec, null);
     const all = Buffer.from(await bytes(r));
     expect(r.status).toBe(200);
     expect(r.headers.get("content-length")).toBe(String(all.length));
     expect(readWav(all)).toMatchObject({ offset: 44, length: 10 });
     expect([...all.subarray(44)]).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-    expect(db.meeting.findFirst.mock.calls[0][0].where).toEqual({ id: "m1", ...own });
+    expect(db.meeting.findFirst.mock.calls[0][0].where).toEqual({ ...rec, source: "FOUNDRY_OS" });
   });
 
   it("every range is the same bytes as that part of the whole", async () => {
-    const all = await bytes(await osRecordingAudio(actor, "m1", null));
+    const all = await bytes(await osRecordingAudio(rec, null));
     for (let s = 40; s < all.length; s++)
       for (let e = s; e < all.length; e++) {
-        const r = await osRecordingAudio(actor, "m1", `bytes=${s}-${e}`);
+        const r = await osRecordingAudio(rec, `bytes=${s}-${e}`);
         expect(r.status).toBe(206);
         expect(r.headers.get("content-range")).toBe(`bytes ${s}-${e}/${all.length}`);
         expect(await bytes(r)).toEqual(all.slice(s, e + 1));
@@ -55,16 +56,16 @@ describe("audio", () => {
   });
 
   it("reads only the pieces a range needs", async () => {
-    await bytes(await osRecordingAudio(actor, "m1", "bytes=52-53"));
+    await bytes(await osRecordingAudio(rec, "bytes=52-53"));
     expect(db.osUploadSegment.findUnique.mock.calls.map((c) => c[0].where.id)).toEqual(["a", "c"]); // the first for its format
   });
 
-  it("someone else's is a 404, deleted audio a 410, past the end a 416", async () => {
-    expect((await osRecordingAudio(actor, "m1", "bytes=999-")).status).toBe(416);
+  it("a missing one is a 404, deleted audio a 410, past the end a 416", async () => {
+    expect((await osRecordingAudio(rec, "bytes=999-")).status).toBe(416);
     db.meeting.findFirst.mockResolvedValueOnce({ osUpload: { audioDeletedAt: new Date(), segments: [{ id: "a", bytes: 48 }] } });
-    await expect(osRecordingAudio(actor, "m1", null)).rejects.toMatchObject({ status: 410 });
+    await expect(osRecordingAudio(rec, null)).rejects.toMatchObject({ status: 410 });
     db.meeting.findFirst.mockResolvedValueOnce(null);
-    await expect(osRecordingAudio(actor, "m2", null)).rejects.toMatchObject({ status: 404 });
+    await expect(osRecordingAudio({ ...rec, id: "m2" }, null)).rejects.toMatchObject({ status: 404 });
   });
 
   it("reads ranges as browsers write them", () => {
@@ -105,7 +106,7 @@ describe("naming speakers", () => {
     expect(db.meetingActionItem.update.mock.calls.map((c) => c[0])).toEqual([{ where: { id: "i1" }, data: { title: "Send it", text: "Sam sends it", owner: "Sam" } }]);
   });
 
-  it("someone else's is a 404, and one with no transcript yet a 409", async () => {
+  it("a missing one is a 404, and one with no transcript yet a 409", async () => {
     db.meeting.findUniqueOrThrow.mockResolvedValueOnce({ transcriptData: null, actionItems: [] });
     await expect(nameOsSpeakers(actor, { meetingId: "m1" }, { SPEAKER_00: "Sam" })).rejects.toMatchObject({ status: 409 });
     db.meeting.findFirst.mockResolvedValue(null);

@@ -2638,7 +2638,7 @@ export interface ScribeMeeting {
 }
 
 /** Whether the viewer can hear a filed recording. Null for a call. */
-export type FiledRecordingSound = { mine: boolean; audio: boolean; audioUntil: string | null };
+export type FiledRecordingSound = { mine: boolean; allowed: boolean; audio: boolean; audioUntil: string | null };
 
 export interface ScribeCandidate {
   calendarEventId: string;
