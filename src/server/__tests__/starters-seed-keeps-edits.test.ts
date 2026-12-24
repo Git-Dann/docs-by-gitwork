@@ -25,6 +25,23 @@ describe("seeding the starters", () => {
     expect(upserts().find((u) => u.where.slug === STARTER_BUILT_INS[1].slug)!.update).toMatchObject({ name: STARTER_BUILT_INS[1].name });
   });
 
+  // seedStarterAdditions and seedDesignSystemStarters share the exact same
+  // edited.has(slug) ? {} : {...} branch as seedBuiltInStarters above, and the same risk of
+  // clobbering a user's edit on reboot — exercise it here too rather than leaving it covered
+  // only by the "never un-archives" test, which doesn't touch this branch at all.
+  it.each([seedStarterAdditions, seedDesignSystemStarters])("leaves an edited addition/design starter alone (%#)", async (seed) => {
+    prisma.starter.findMany.mockResolvedValue([]);
+    await seed("w1");
+    const all = upserts();
+    const mine = all[0].where.slug;
+    const other = all[1].where.slug;
+    vi.clearAllMocks();
+    prisma.starter.findMany.mockResolvedValue([{ slug: mine }]);
+    await seed("w1");
+    expect(upserts().find((u) => u.where.slug === mine)!.update).toEqual({});
+    expect(upserts().find((u) => u.where.slug === other)!.update).not.toEqual({});
+  });
+
   it.each([seedBuiltInStarters, seedStarterAdditions, seedDesignSystemStarters])("never un-archives (%#)", async (seed) => {
     prisma.starter.findMany.mockResolvedValue([]);
     await seed("w1");

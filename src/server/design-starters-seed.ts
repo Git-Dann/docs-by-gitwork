@@ -109,6 +109,11 @@ export async function seedDesignSystemStarters(workspaceId: string): Promise<num
         tags: s.tags,
         content,
         isDefault: false,
+        // Pinned on create (not update) so the Curator's idle-based ACTIVE→STALE→ARCHIVED
+        // pass (src/server/curator/starters-pass.ts) never ages these out for lack of use —
+        // the same exemption seedBuiltInStarters gives its own rows. A user can still
+        // manually unpin a specific entry afterwards if they want it to age normally.
+        pinned: true,
       },
     });
   }
