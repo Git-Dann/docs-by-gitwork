@@ -70,13 +70,19 @@ export const FIND_FIELDS_SCRIPT = `(() => {
   };
 })()`;
 
-/** Puts the cursor in a field without a click. False: the page would not give it the cursor. */
-export const focusScript = (n: number) => `(() => {
+/** Puts the cursor in a field without a click. False: the page would not give it the cursor. `over`: what is typed next replaces what it holds. */
+export const focusScript = (n: number, over = false) => `(() => {
   const el = window.__pulseFields && window.__pulseFields[${n}];
   if (!el || !el.isConnected) return false;
-  el.scrollIntoView({ block: 'center' }); el.focus();
+  el.scrollIntoView({ block: 'center' }); el.focus();${over ? " el.select();" : ""}
   let a = document.activeElement; while (a && a.shadowRoot) a = a.shadowRoot.activeElement;
   return a === el;
+})()`;
+
+/** What the field holds, without leaving it. */
+export const heldScript = (n: number) => `(() => {
+  const el = window.__pulseFields && window.__pulseFields[${n}];
+  return el ? String(el.value).slice(0, 200) : '';
 })()`;
 
 /** Leaves the field the way a person moving on would, and says what it holds. */

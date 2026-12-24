@@ -1291,3 +1291,4 @@ be resolved by reading. Do not renumber either one.
 - **§494** — AI models that still answer, and a saved one that has gone is swapped
 - **§495** — Prisma 7
 - **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
+- **§498** — Pulse's typing check types a field again when a pop-up swallowed letters

@@ -10428,3 +10428,13 @@ have saved any model Settings offered, and until §494 that was every OpenAI mod
   on the API Foundry uses, and Gemini models that have gone.
 - When a model answers in words and is asked again, both calls are counted against the AI budget.
 - ⚠️ Still not tried against the real services.
+
+## §498 — Pulse's typing check types a field again when a pop-up swallowed letters
+
+One of the browser tests §493 said now passes every time failed again on a busy machine: 6 runs in 24 with
+eight at once. The page opens a window while Pulse is typing, the browser moves the keyboard to it for a
+moment, and one to three letters are lost. Pulse saw a half-typed field and reported it as one it couldn't
+test, which a real site that opens a window would have got too.
+
+- It now looks at the field before leaving it. If letters are missing it types once more, over what is
+  there. A field that empties itself is still reported as one it couldn't type in.
