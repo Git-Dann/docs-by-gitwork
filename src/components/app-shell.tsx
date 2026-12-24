@@ -370,14 +370,6 @@ export function AppShell({
             </nav>
           </div>
           <div className="mt-auto space-y-1 border-t border-[var(--border-2)] px-3 py-3">
-            <AiSpendCard />
-            {secondaryNav.map((item) => (
-              <SidebarNavItem
-                key={item.label}
-                item={item}
-                active={Boolean(item.href && isActivePath(pathname, item.href))}
-              />
-            ))}
             {isAdmin && workspaceHasModule("handbook", workspaceModules) ? (
               <SidebarNavItem
                 item={{
@@ -389,6 +381,14 @@ export function AppShell({
                 active={Boolean(isActivePath(pathname, "/app/handbook"))}
               />
             ) : null}
+            {secondaryNav.map((item) => (
+              <SidebarNavItem
+                key={item.label}
+                item={item}
+                active={Boolean(item.href && isActivePath(pathname, item.href))}
+              />
+            ))}
+            <AiSpendCard />
           </div>
         </div>
       )}
@@ -629,7 +629,6 @@ function ExpandedRail({
         </div>
 
         <div className="mt-4">
-          {!collapsed ? <AiSpendCard /> : null}
           <div className="space-y-2">
             {isAdmin && workspaceHasModule("handbook", workspaceModules) ? (
               <SidebarNavItem
@@ -643,6 +642,7 @@ function ExpandedRail({
                 collapsed={collapsed}
               />
             ) : null}
+            {!collapsed ? <AiSpendCard /> : null}
             <WorkspaceSwitcher collapsed={collapsed} />
             <ProfileMenu
               viewAs={viewAs}
