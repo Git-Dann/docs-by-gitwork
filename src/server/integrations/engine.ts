@@ -38,6 +38,7 @@ import { taskFields } from "@/lib/integrations/jira-map";
 import { providerInfo, type IntegrationProviderId } from "@/lib/integrations/providers";
 import { ADAPTERS } from "@/server/integrations/adapters";
 import { ProviderError, ReadOnlyKeyError, type FetchContext, type ItemRef, type ProviderWriter, type WriteContext } from "@/server/integrations/adapters/types";
+import { commentReader } from "@/server/integrations/comments";
 import { markNeedsReconnect, openSecrets } from "@/server/integrations/credentials";
 import { emptyReleaseRun, externalReleaseId, localReleaseId, onlyInFoundry, releaseWords, syncReleases, withRelease, type ReleaseRun } from "@/server/integrations/releases";
 import type { IntegrationSyncStats } from "@/types/integrations";
@@ -59,7 +60,7 @@ export type SyncOutcome = { status: "synced"; stats: IntegrationSyncStats } | { 
 type RunStats = Required<IntegrationSyncStats>;
 
 export function emptyStats(): RunStats {
-  return { issues: 0, created: 0, matched: 0, updated: 0, toReview: 0, overwritten: 0, waitingToPush: 0, sent: 0, refused: 0, releases: 0, partial: false, failed: 0, failures: [], notes: [], statuses: [] };
+  return { issues: 0, created: 0, matched: 0, updated: 0, toReview: 0, overwritten: 0, waitingToPush: 0, sent: 0, refused: 0, releases: 0, comments: 0, partial: false, failed: 0, failures: [], notes: [], statuses: [] };
 }
 
 function yieldToEventLoop(): Promise<void> {
@@ -665,7 +666,7 @@ async function linkEpics(ctx: SyncContext, changes: readonly EpicChange[]): Prom
 
 type Connection = Prisma.IntegrationConnectionGetPayload<object>;
 
-function writeContext(conn: Connection & { scopeKey: string }): WriteContext {
+export function writeContext(conn: Connection & { scopeKey: string }): WriteContext {
   return {
     connectionId: conn.id,
     workspaceId: conn.workspaceId,
@@ -711,7 +712,7 @@ async function claim(connectionId: string, at: Date): Promise<boolean> {
 }
 
 /** For somebody waiting at a button: most runs are over in a second or two (§480). */
-async function claimSoon(connectionId: string): Promise<boolean> {
+export async function claimSoon(connectionId: string): Promise<boolean> {
   for (const ms of [300, 700, 1500]) {
     if (await claim(connectionId, new Date())) return true;
     await new Promise((r) => setTimeout(r, ms));
@@ -719,7 +720,7 @@ async function claimSoon(connectionId: string): Promise<boolean> {
   return claim(connectionId, new Date());
 }
 
-const release = (connectionId: string) => prisma.integrationConnection.update({ where: { id: connectionId }, data: { syncLockedUntil: null } }).catch(() => undefined);
+export const release = (connectionId: string) => prisma.integrationConnection.update({ where: { id: connectionId }, data: { syncLockedUntil: null } }).catch(() => undefined);
 
 /**
  * Make one Foundry card in the client's tool, and link the two (§447). Only ever because somebody
@@ -802,6 +803,7 @@ export async function runWaiting(connectionId: string, now: () => number = Date.
     const named = providerInfo(conn.provider).namedStatuses === true;
     const parents: { child: string; parent: string }[] = [];
     const epics: EpicChange[] = [];
+    const talk = commentReader(ctx, source, ADAPTERS[conn.provider].comments, conn.commentsFrom, () => undefined);
     let looked = 0;
     let everything: { full: boolean } | null = null;
     await sendAll(ctx, false, outOfTime);
@@ -827,6 +829,8 @@ export async function runWaiting(connectionId: string, now: () => number = Date.
           const epic = await syncItem(ctx, item);
           if (epic) epics.push(epic);
           if (item.parentId) parents.push({ child: item.id, parent: item.parentId });
+          // A comment may be all that's new, which not every tool counts as the item changing.
+          await talk.item(item, null);
         } catch (err) {
           console.warn("[integrations] an item that changed couldn't be read just now", { connectionId, error: (err as Error).message });
           if ([429, 503].includes((err as { status?: number }).status ?? 0)) {
@@ -837,6 +841,7 @@ export async function runWaiting(connectionId: string, now: () => number = Date.
         await yieldToEventLoop();
       }
     }
+    if (looked && !ctx.toldToWait) await talk.rest(new Date(startedAt.getTime() - OVERLAP_MS));
     // However it ended: these have been read, and no later run would tie them up.
     await linkSubtasks(ctx, parents);
     await linkEpics(ctx, epics);
@@ -873,7 +878,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
       startedAt,
       note: (m) => void (stats.notes.length < 5 && stats.notes.push(m)),
     };
-    await prisma.integrationConnection.update({ where: { id: connectionId }, data: { lastPulledAt: startedAt } });
+    await prisma.integrationConnection.update({ where: { id: connectionId }, data: { lastPulledAt: startedAt, ...(conn.commentsFrom ? {} : { commentsFrom: startedAt }) } });
     // What the client plans by, before anything that points at it.
     const releases = emptyReleaseRun();
     if (adapter.releases) {
@@ -904,6 +909,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
     const seen = new Map<string, SeenStatus>(from.since || opts.items ? parseSeen(conn.lastSyncStats).map((s) => [statusKey(s.name), s]) : []);
     const epics: EpicChange[] = [];
     const parents: { child: string; parent: string }[] = [];
+    const talk = commentReader(ctx, source, adapter.comments, conn.commentsFrom, from.note);
     let reached = null as Date | null;
     // §430: the earliest change that failed. The next run must start no later than this, or the
     // failed item falls behind the cursor and is never tried again. `true` when a failed item had
@@ -927,6 +933,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
         if (item.parentId) parents.push({ child: item.id, parent: item.parentId });
         if (item.updatedAt) reached = item.updatedAt;
         if (ctx.unplaced) goBackFor(item.updatedAt);
+        if (!(await talk.item(item, item.updatedAt))) goBackFor(item.updatedAt);
       } catch (err) {
         goBackFor(item.updatedAt);
         stats.failed++;
@@ -936,6 +943,9 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
     }
     await linkSubtasks(ctx, parents);
     await linkEpics(ctx, epics);
+    // Last, so a card made a moment ago has its comments too.
+    if (!(await talk.rest(conn.lastSyncedAt ? new Date(conn.lastSyncedAt.getTime() - OVERLAP_MS) : new Date(0)))) goBackFor(conn.lastSyncedAt);
+    stats.comments = talk.taken();
 
     // A finished run resumes from when it started. One cut short resumes from the last item it
     // reached, but only if items came oldest first; otherwise it starts from the same place again

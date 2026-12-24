@@ -16,6 +16,8 @@ import {
 } from "@/server/auth/effective-user";
 import { placementClientIds } from "@/server/client-assignments";
 import { dispatchNotification } from "@/server/notifications";
+import { providerInfo } from "@/lib/integrations/providers";
+import { NOTE_LAPSED_MS } from "@/lib/tasks/note-lapsed";
 import { extractMentionIds, stripMentionTokens } from "@/lib/mentions";
 import type {
   TaskDTO,
@@ -378,7 +380,19 @@ function commentRowToDTO(row: CommentRow): TaskCommentDTO {
     body: row.body,
     mentions: Array.isArray(row.mentions) ? (row.mentions as string[]) : [],
     createdAt: row.createdAt.toISOString(),
+    ...noteTool(row),
   };
+}
+
+/** Whether a note came from the client's tool, or went there (§483). */
+function noteTool(row: Pick<CommentRow, "via" | "externalAuthor" | "sendState" | "sendError" | "sendAt">): Pick<TaskCommentDTO, "from" | "sent"> {
+  if (!row.via) return { from: null, sent: null };
+  const tool = providerInfo(row.via).label;
+  if (!row.sendState) return { from: { tool, author: row.externalAuthor ?? "Someone" }, sent: null };
+  // Cut off part way, by a deploy say: nothing is still trying.
+  const lapsed = row.sendState === "SENDING" && (!row.sendAt || Date.now() - row.sendAt.getTime() > NOTE_LAPSED_MS);
+  if (lapsed) return { from: null, sent: { tool, state: "failed", error: `It may not have reached ${tool}. Look there before sending it again.` } };
+  return { from: null, sent: { tool, state: row.sendState === "SENT" ? "sent" : row.sendState === "SENDING" ? "sending" : "failed", error: row.sendError } };
 }
 
 function attachmentRowToDTO(row: AttachmentRow): TaskAttachmentDTO {
@@ -1956,6 +1970,8 @@ export async function addTaskComment(
   user: EffectiveUser,
   taskId: string,
   body: string,
+  /** Also add it to the client's own tool, where they'll read it (§483): only ever because the person writing it said so. */
+  opts: { toClientTool?: boolean } = {},
 ): Promise<TaskCommentDTO> {
   const task = await prisma.task.findFirst({
     where: { id: taskId, workspaceId: user.workspaceId },
@@ -1983,8 +1999,9 @@ export async function addTaskComment(
     mentionIds = rawIds.filter((id) => valid.has(id));
   }
 
+  const sending = opts.toClientTool ? await import("@/server/integrations/comment-send") : null;
   const row = await prisma.taskComment.create({
-    data: { taskId, authorId: user.id, body, mentions: mentionIds },
+    data: { taskId, authorId: user.id, body, mentions: mentionIds, ...(sending ? await sending.noteDestination(user, { id: taskId, clientId: task.clientId }) : {}) },
     include: { author: { select: { id: true, name: true, email: true, avatarUrl: true } } },
   });
 
@@ -2034,7 +2051,9 @@ export async function addTaskComment(
     });
   }
 
-  return commentRowToDTO(row);
+  if (!sending) return commentRowToDTO(row);
+  await sending.deliverNote(user, { id: taskId, clientId: task.clientId }, row.id);
+  return commentRowToDTO(await prisma.taskComment.findUniqueOrThrow({ where: { id: row.id }, include: { author: { select: { id: true, name: true, email: true, avatarUrl: true } } } }));
 }
 
 // ─── Attachments ───────────────────────────────────────────────────────────

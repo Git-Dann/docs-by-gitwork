@@ -9518,6 +9518,27 @@ whichever tool each one plans in.
   labels didn't fit beside the sidebar on a tablet.
 - Schema: nothing.
 
+## §483 — Integrations: comments, both ways
+
+What a client says on a card in their tool now shows in the card's notes, and one note at a time can
+go back.
+
+- **In** (`src/server/integrations/comments.ts`): eight tools, through `ProviderComments` on the
+  adapter. Linked cards only, from the first run after connecting (`commentsFrom`), once each by the
+  tool's id. Whoever's on the card is told. ⚠️ An adapter's `read` must leave out what the tool marks
+  as private: Jira's role-limited and internal comments, GitLab's internal notes.
+- **Out** (`comment-send.ts`): ⚠️ only from the drawer's tick box, one note at a time, never ticked
+  for anyone. No sync sends one. Notes are the team's own working, and nothing in the words says which
+  a client could read. Slack, Dispatch and MCP notes stay here.
+- It opens with who wrote it and the business, as the key is often the client's own. The connection is
+  held while it's sent, so a sync can't meet it there first and take it for theirs. Tried once; a
+  failure is on the note, with Send again. One whose answer was lost is recognised by its exact words.
+- Reading comments never fails a sync. A refusal is said once; a bad moment is come back for.
+- Not Notion, Airtable, feeds, automations or the AI collector. Edits and deletions aren't synced.
+- The drawer's notes are their own component, `src/components/tasks/task-notes.tsx`.
+- Schema, all additive: `TaskComment.via`, `externalId`, `externalAuthor`, `sendState`, `sendError`,
+  `sendAt`, an index, and `IntegrationConnection.commentsFrom`.
+
 ## §465 — Recordings: hear them on the web, and say who's speaking
 
 - **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces

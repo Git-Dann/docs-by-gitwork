@@ -195,7 +195,8 @@ describe.each(TOOLS.map((t) => [t.tool.provider, t] as const))("%s", (_name, t) 
     calls = [];
     await syncWaiting("conn1");
     expect(card().title).toBe("Changed there");
-    expect(calls.length).toBeLessThanOrEqual(2);
+    // The item, its status names where they're apart, and what's been said on it (§483).
+    expect(calls.length).toBeLessThanOrEqual(3);
     expect(T().nudges).toEqual([]);
     // The scheduled run's place is its own.
     expect(conn()).toMatchObject({ lastSyncedAt: at, syncLockedUntil: null });

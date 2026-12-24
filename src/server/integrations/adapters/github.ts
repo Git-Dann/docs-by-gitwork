@@ -3,8 +3,9 @@
 import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { planLabels, type LabelPlan } from "@/lib/integrations/write-back";
+import { COMMENT_PAGES, externalComment, madeComment } from "@/server/integrations/adapters/comment-parts";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import type { ProviderAdapter, ProviderScope, ProviderComments, ExternalComment } from "@/server/integrations/adapters/types";
 import { makeWriter, type Job } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.github.com";
@@ -164,9 +165,31 @@ async function milestoneNumber(key: string, scopeKey: string, id: string): Promi
   return undefined;
 }
 
+const githubComments: ProviderComments = {
+  everywhere: true,
+  async read({ secrets, scopeKey }, since) {
+    const out: ExternalComment[] = [];
+    for (let page = 1; page <= COMMENT_PAGES; page++) {
+      const list = asArray(await apiJson("GitHub", `${API}/repos/${repoPath(scopeKey)}/issues/comments?since=${encodeURIComponent(since.toISOString())}&sort=created&direction=desc&per_page=100&page=${page}`, { headers: headers(secrets.apiKey) }));
+      for (const c of list) {
+        // Names the issue only by its address. A pull request's is one of these too, and isn't linked to anything.
+        const n = /\/issues\/(\d+)$/.exec(text(prop(c, "issue_url"), 1000) ?? "")?.[1];
+        out.push(...externalComment(since, { id: prop(c, "id"), item: { key: n && `#${n}` }, author: prop(prop(c, "user"), "login"), body: prop(c, "body"), at: prop(c, "created_at") }));
+      }
+      if (list.length < 100) break;
+    }
+    return out;
+  },
+  async add({ secrets, scopeKey }, item, body) {
+    const made = await apiJson("GitHub", `${API}/repos/${repoPath(scopeKey)}/issues/${numberOf(item.key)}/comments`, { headers: headers(secrets.apiKey), write: true, once: true, method: "POST", body: { body } });
+    return madeComment("GitHub", prop(made, "id"));
+  },
+};
+
 export const githubAdapter: ProviderAdapter = {
   provider: "GITHUB",
   writer: githubWriter,
+  comments: githubComments,
   // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {
