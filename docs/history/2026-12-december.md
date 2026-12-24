@@ -10285,3 +10285,17 @@ alone. `joinBreaks` (`src/lib/availability-digest-format.ts`) now joins one pers
 working day falls between them, so the server fetches later leave as well and the formatter lists only
 who is off in the day or week the post is about. A half day at the join is time in work, so it keeps
 them apart. The people count goes by person, not by name.
+
+## §491 — The Foundry apps can record: uploads on the ordinary sign-in, and questions about a recording
+
+The note taker is moving into the main iPhone and Android apps (Dan, 24 Dec 2026). Reading,
+renaming, filing, playing and deleting a recording already worked there, because `/api/recordings`
+takes the apps' own sign-in. Sending one didn't: `/api/os/v1` only accepts a Foundry OS token.
+
+- **`/api/recordings/uploads`** (create or resume, segments, `complete`, `transcript`, delete) runs the
+  same functions in `src/server/os/` as the phone's routes, behind `requireAuthedUser` and
+  `asRecorder`: no guest, no "view as", and only ever the caller's own. `complete` answers with the
+  recording's id. `/api/os/v1` and Foundry OS are unchanged.
+- **`POST /api/recordings/{id}/ask`** (`src/server/recordings-ask.ts`) answers a question about one of
+  your own recordings: one light-tier call over that transcript and its summary, with no tools, and
+  nothing kept. It needs Dispatch, and stops at the AI budget.
