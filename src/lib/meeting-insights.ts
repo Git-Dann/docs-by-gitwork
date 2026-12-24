@@ -367,6 +367,8 @@ export function makePeopleResolver(opts: {
     const bracket = /\(([^)]+)\)\s*$/.exec(raw);
     const name = raw.replace(/\s*\([^)]*\)\s*$/, "").trim() || raw.trim();
     const key = norm(name);
+    // A voice nobody has named yet (§481): not one of the client's people just for being unknown.
+    if (/^speaker \d+$/.test(key)) return { name, src: null, role: null, href: null, side: "unknown" };
     const exact = byName.get(key);
     if (exact) return ours(exact, name);
     const firsts = byFirst.get(key.split(" ")[0]) ?? [];

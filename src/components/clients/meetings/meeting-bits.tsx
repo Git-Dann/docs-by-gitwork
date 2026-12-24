@@ -55,7 +55,7 @@ const KIND_STYLE: Record<MeetingKind, { icon: ComponentType<{ className?: string
  * list of calls reads by who they were with; a team meeting and a 1:1 get a coloured icon.
  */
 export function MeetingKindTile({ kind, client, voice = false, size = 32 }: { kind: MeetingKind | null; client?: MeetingClient | null; /** Recorded on someone's phone (§449), not a call. */ voice?: boolean; size?: number }) {
-  const label = kind ? MEETING_KIND_LABEL[kind] : "Call";
+  const label = voice ? "Phone recording" : kind ? MEETING_KIND_LABEL[kind] : "Call";
   if (kind === "client" && client?.logoUrl) {
     return (
       // eslint-disable-next-line @next/next/no-img-element

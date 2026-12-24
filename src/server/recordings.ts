@@ -4,6 +4,7 @@
  * by the caller's own user and workspace. Nobody opens anyone else's, Super Admins included.
  */
 
+import { prisma } from "@/lib/prisma";
 import { canGenerateAi, ForbiddenError, type EffectiveUser } from "@/server/auth/effective-user";
 import { analyseOsMeeting } from "@/server/os/analysis";
 import type { OsActor } from "@/server/os/auth";
@@ -28,6 +29,18 @@ export async function loadRecordings(user: EffectiveUser) {
 
 export async function loadRecording(user: EffectiveUser, id: string) {
   return getOsMeeting(asRecorder(user), id);
+}
+
+/**
+ * A filed recording's sound, for the client's page (§481): only for whoever made it. Everyone else
+ * on the client reads the words and notes, and `mine: false` says why there is no player.
+ */
+export async function filedRecordingSound(user: EffectiveUser | null, meeting: { id: string; source: string; ownerUserId: string | null; workspaceId: string }) {
+  if (meeting.source !== "FOUNDRY_OS") return null;
+  if (!user || user.previewedBy || meeting.ownerUserId !== user.id || meeting.workspaceId !== user.workspaceId) return { mine: false, audio: false, audioUntil: null };
+  const upload = await prisma.osUpload.findFirst({ where: { meetingId: meeting.id }, select: { audioDeletedAt: true, audioDeleteAfter: true } });
+  const audio = Boolean(upload && !upload.audioDeletedAt);
+  return { mine: true, audio, audioUntil: audio ? (upload?.audioDeleteAfter?.toISOString() ?? null) : null };
 }
 
 /** Rename, file, name the speakers, or any of them together. Answers with whichever changed. */

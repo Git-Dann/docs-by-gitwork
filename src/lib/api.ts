@@ -2609,6 +2609,8 @@ export interface ScribeMeeting {
   id: string;
   clientId: string | null;
   calendarEventId: string | null;
+  /** Phone recordings only: VOICE_NOTE, MEETING, INTERVIEW and so on. */
+  osUpload?: { mode: string | null } | null;
   /** FOUNDRY_OS is a recording someone made on their phone and filed under this client (§449). */
   source?: "GOOGLE_MEET" | "FOUNDRY_OS";
   meetingCode: string | null;
@@ -2630,7 +2632,13 @@ export interface ScribeMeeting {
   actionItems: ScribeActionItem[];
   // Present only on the detail endpoint.
   transcriptText?: string | null;
+  /** A phone recording's words, turn by turn; null for a call. */
+  transcriptData?: { speaker: string; text: string; startTime: number }[] | null;
+  durationMs?: number | null;
 }
+
+/** Whether the viewer can hear a filed recording. Null for a call. */
+export type FiledRecordingSound = { mine: boolean; audio: boolean; audioUntil: string | null };
 
 export interface ScribeCandidate {
   calendarEventId: string;
@@ -2757,7 +2765,7 @@ export async function ingestClientMeeting(
   });
 }
 
-export async function getClientMeeting(slug: string, id: string): Promise<{ meeting: ScribeMeeting }> {
+export async function getClientMeeting(slug: string, id: string): Promise<{ meeting: ScribeMeeting; recording?: FiledRecordingSound | null }> {
   return apiFetch(`/api/clients/${slug}/meetings/${id}`);
 }
 
