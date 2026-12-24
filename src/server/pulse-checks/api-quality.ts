@@ -83,7 +83,7 @@ export async function runApiQualityChecks(ctx: ExtendedCheckContext): Promise<Pu
 
   // RFC 7807 Problem Details
   const hasRfc7807 = new RegExp(`${near("rfc", "7807")}|${near("problem", "detail")}|application/problem\\+json|application/problem`, "i").test(html);
-  checks.push({ category: CATEGORY, checkKey: "api_error_rfc7807", label: "RFC 7807 Problem Details error format", status: hasRfc7807 ? "PASS" : "WARN", detail: hasRfc7807 ? "RFC 7807 Problem Details format signals detected." : "No RFC 7807 reference — standardise API error responses using Problem Details (RFC 7807) so clients get machine-readable errors with type, title, and detail fields." });
+  checks.push({ category: CATEGORY, checkKey: "api_error_rfc7807", label: "RFC 7807 Problem Details error format", status: hasRfc7807 ? "PASS" : "WARN", detail: hasRfc7807 ? "RFC 7807 Problem Details format signals detected." : "No Problem Details errors were seen (RFC 9457, which replaced RFC 7807). It is one standard shape for API errors, with type, title and detail fields. Any consistent error format does the job." });
 
   // Pagination
   const hasPaginationDocs = new RegExp(`pagination|${near("page", "cursor")}|${near("limit", "offset")}|${near("next", "cursor")}`, "i").test(html);

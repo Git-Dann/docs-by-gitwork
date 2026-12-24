@@ -97,6 +97,9 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
     }
     case "scanId":
       return victim.scan;
+    // A picture Pulse took of a page (§476), through the scan or its shared report.
+    case "key":
+      return last === "images" ? "0-390" : null;
     case "sheetId":
       return victim.sheet;
     case "rowId":
@@ -125,6 +128,10 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       return victim.monitorIncident;
     case "monitorId":
       return inWiki ? victim.wikiMonitor : victim.monitor;
+    case "journeyId":
+      return victim.journey;
+    case "runId":
+      return before.includes("journeys") ? victim.journeyRun : null;
     case "placementId":
       return victim.placement;
     case "docId":

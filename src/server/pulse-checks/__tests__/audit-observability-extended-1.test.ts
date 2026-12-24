@@ -25,8 +25,8 @@ describe("public_status_page (audit observability-extended-1)", () => {
       <a href="https://x.com/patrickc/status/1979157875600617913">tweet</a>
       <script src="/assets/usePaymentIntentStatusMessage-BLrORoKZ.js"></script></footer>`;
     const c = await check(html, "public_status_page");
-    expect(c.status).toBe("WARN");
-    expect(c.detail).toMatch(/No link to a public status page was found on the scanned page/);
+    // Not a PASS. The gap itself is reported once, by `status_page`.
+    expect(c.status).toBe("NOT_APPLICABLE");
   });
 
   it("still passes real status-page links (control)", async () => {
@@ -61,9 +61,9 @@ describe("public_status_page: status-like last path segment (audit observability
       expect((await check(`<a href="${href}">Status</a>`, "public_status_page")).status).toBe("PASS");
     }
   });
-  it("still WARNs on order-status pages and status.yml files", async () => {
+  it("does not credit order-status pages and status.yml files", async () => {
     for (const href of ["/order-status", "https://github.com/acme/repo/blob/main/status.yml", "https://bsky.app/profile/a.bsky.social/post/3k"]) {
-      expect((await check(`<a href="${href}">x</a>`, "public_status_page")).status).toBe("WARN");
+      expect((await check(`<a href="${href}">x</a>`, "public_status_page")).status).toBe("NOT_APPLICABLE");
     }
   });
 });

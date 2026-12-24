@@ -60,6 +60,7 @@ describe("status pages", () => {
     expect(statusPageLinks(`<a href="https://www.statuspage.io/pricing">Statuspage</a>`, "acme.com")).toHaveLength(0);
     expect(statusPageLinks(`<a href="https://twitter.com/acme/status/123">Tweet</a>`, "acme.com")).toHaveLength(0);
     expect(statusPageLinks(`<script>var u="https://status.acme.com"</script>`, "acme.com")).toHaveLength(0);
+    expect(statusPageLinks(`<a href="https://acme.com/status">Status</a><a href="https://acme.com/orders/status">Order</a>`, "acme.com")).toHaveLength(1);
   });
 
   it("reads an incident.io page whose <title> sits ~100KB in (linearstatus.com)", () => {

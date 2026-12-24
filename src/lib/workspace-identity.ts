@@ -294,12 +294,17 @@ export function careIntakeAddress(identity: WorkspaceIdentity, clientSlug: strin
   return `${local}+${clientSlug}${email.slice(at)}`;
 }
 
-/** The printed Pulse report's footer line (§423). Gitwork's is the line it always had. */
-export function pulseReportFooter(identity: WorkspaceIdentity): string {
-  if (identity.isGitwork) return "Confidential · Prepared by Gitwork · foundry.gitwork.co.uk";
-  return ["Confidential", `Prepared by ${identity.companyName}`, identity.legal.website]
-    .filter((part) => part && part.trim())
-    .join(" · ");
+/**
+ * Who a Pulse report is from: its "Talk to" button and powered-by line. Undefined for Gitwork,
+ * whose own closing words are the report's default.
+ */
+export function reportBrand(identity: WorkspaceIdentity): { companyName: string; href: string; poweredBy: string | null } | undefined {
+  if (identity.isGitwork) return undefined;
+  return {
+    companyName: identity.companyName,
+    href: identity.legal.url || (identity.legal.email ? `mailto:${identity.legal.email}` : ""),
+    poweredBy: poweredByLabel(identity),
+  };
 }
 
 /**

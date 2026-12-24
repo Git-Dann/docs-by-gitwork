@@ -12,7 +12,7 @@ export function describeAiError(raw: string | null | undefined): string {
   if (/invalid[ _-]?api[ _-]?key|incorrect api key|authentication|unauthori[sz]ed|\b401\b|permission_error|\b403\b/.test(e)) {
     return "The AI provider rejected the API key, so the AI write-up didn't run. Check the key in Settings → Integrations.";
   }
-  if (/no ai provider|not configured|missing api key|no api key/.test(e)) {
+  if (/no ai provider|not configured|missing api key|no (?:\w+ )?api key/.test(e)) {
     return "No AI provider is set up, so the AI write-up didn't run. Add one in Settings → Integrations.";
   }
   if (/rate.?limit|too many requests|\b429\b/.test(e)) {

@@ -27,6 +27,8 @@
 # Pulse monitors: re-scans whichever monitors are due, at most 3 per run. Was daily, which
 # capped the whole platform at 3 monitor scans a day.
 20 * * * * /opt/apps/foundry/run-cron.sh pulse-run-monitors >> /tmp/foundry-cron.log 2>&1
+# Pulse journeys: walks whichever hourly or daily journeys are due in a real browser, one at a time.
+*/10 * * * * /opt/apps/foundry/run-cron.sh pulse-journeys >> /tmp/foundry-cron.log 2>&1
 # Big Wedge course requests, hourly from their API.
 15 * * * * /opt/apps/foundry/run-cron.sh wedge-course-feed >> /tmp/foundry-cron.log 2>&1
 # CRM lead sync, hourly in working hours (a lead also syncs when someone opens it).

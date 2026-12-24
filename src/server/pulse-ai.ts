@@ -621,7 +621,7 @@ export async function analyseWithClaude(
       `Only the public store listing was assessed — its ratings, screenshots, description, privacy declarations and links. ` +
       `The app's code and its binary were NOT inspected: do not report findings about them as observed, and do not recommend website fixes (security headers, TLS, SEO, cookie banners) — this is not a website.`
     : input.inputType === "URL"
-      ? `URL: ${input.inputUrl}`
+      ? `URL: ${input.inputUrl}${input.inputGithubRepo ? ` (its GitHub repository, ${input.inputGithubRepo}, was scanned with it)` : ""}`
       : input.inputType === "GITHUB_REPO"
         ? `GitHub repo: ${input.inputGithubRepo}`
         : `Description: ${input.inputDescription}`;

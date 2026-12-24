@@ -196,6 +196,10 @@ export interface PackageAdvisory {
   /** Lowest version that fixes it, when the advisory names one. */
   fixedIn: string | null;
   url: string;
+  /** The package itself is an attack (planted code), not a library with a bug. Absent on older reports. */
+  malicious?: boolean;
+  /** EPSS (first.org): the chance, 0 to 1, that attackers use this flaw in the next 30 days. */
+  epss?: number;
 }
 
 export interface VulnerablePackage {
@@ -209,6 +213,12 @@ export interface VulnerablePackage {
   advisories: PackageAdvisory[];
   /** The worst severity among its advisories. */
   severity: VulnerabilitySeverity;
+  /** Only installed for development (true), in a production install (false). Null or absent: not known, and treated as production. */
+  dev?: boolean | null;
+  /** The project's own libraries that bring this one in, when it is not one of them. At most five. */
+  via?: string[];
+  /** Whether the project's code imports the library it chose (this one, or the first in `via`). False only when every file was read. */
+  imported?: boolean | null;
 }
 
 /**
@@ -223,7 +233,10 @@ export interface DependencyAudit {
   lockfiles: { path: string; ecosystem: string; packages: number }[];
   packages: number;
   vulnerable: VulnerablePackage[];
+  /** By worst severity, leaving out libraries known to be for development only (`devOnly`). */
   counts: Record<VulnerabilitySeverity, number>;
+  /** Vulnerable libraries only installed for development, so not on the live product. Absent on older reports, whose counts include them. */
+  devOnly?: number;
   checkedAt: string;
 }
 

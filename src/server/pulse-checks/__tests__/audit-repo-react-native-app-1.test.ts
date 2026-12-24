@@ -18,22 +18,22 @@ const pkg = (rn: string, extra: Record<string, unknown> = {}) =>
   JSON.stringify({ dependencies: { "react-native": rn }, ...extra });
 
 describe("audit repo-react-native-app-1 — rn_version_supported window", () => {
-  // Floor moved to 0.86 when 0.88 shipped (2026-10-15); see audit-2026-10-react-native.test.ts.
-  it("warns on 0.84 now that 0.88 is current, and states the 0.86 floor", () => {
+  // Floor moved to 0.87 when 0.89 shipped (2026-12-09); see audit-2026-10-react-native.test.ts.
+  it("warns on 0.84 now that 0.89 is current, and states the 0.87 floor", () => {
     const c = find(evaluateReactNativeChecks(snapshot({ "package.json": pkg("0.84.2") })), "rn_version_supported");
     expect(c?.status).toBe("WARN");
     const mm = find(evaluateReactNativeChecks(snapshot({ "package.json": pkg("0.83.9") })), "rn_version_supported");
-    expect(mm?.detail).toMatch(/0\.86 and above/);
+    expect(mm?.detail).toMatch(/0\.87 and above/);
   });
-  it("still passes a current version (bluesky 0.86.3)", () => {
-    const c = find(evaluateReactNativeChecks(snapshot({ "package.json": pkg("0.86.3") })), "rn_version_supported");
+  it("still passes a supported version (0.87.2)", () => {
+    const c = find(evaluateReactNativeChecks(snapshot({ "package.json": pkg("0.87.2") })), "rn_version_supported");
     expect(c?.status).toBe("PASS");
   });
 });
 
 describe("audit repo-react-native-app-1 — rn_new_architecture", () => {
   it("passes RN >= 0.82 with no newArchEnabled flag (it is the only architecture)", () => {
-    const c = find(evaluateReactNativeChecks(snapshot({ "package.json": pkg("0.86.3") })), "rn_new_architecture");
+    const c = find(evaluateReactNativeChecks(snapshot({ "package.json": pkg("0.87.2") })), "rn_new_architecture");
     expect(c?.status).toBe("PASS");
   });
   it("still warns on an older RN without the flag, and passes it with the flag", () => {
@@ -96,12 +96,12 @@ describe("audit repo-react-native-app-1 — rn_metered_network", () => {
   });
   it("passes a real connection-type gate", () => {
     const a = find(evaluateReactNativeChecks(snapshot({
-      "package.json": pkg("0.86.3"),
+      "package.json": pkg("0.87.2"),
       "src/media/prefetch.ts": `const state = await NetInfo.fetch();\nif (state.type === 'cellular' && wifiOnly) return;\n`,
     })), "rn_metered_network");
     expect(a?.status).toBe("PASS");
     const b = find(evaluateReactNativeChecks(snapshot({
-      "package.json": pkg("0.86.3"),
+      "package.json": pkg("0.87.2"),
       "src/sync.ts": `if (state.details?.isConnectionExpensive) { deferSync(); }\n`,
     })), "rn_metered_network");
     expect(b?.status).toBe("PASS");
@@ -114,7 +114,7 @@ describe("audit repo-react-native-app-1 — rn_accessibility_labels", () => {
       `<Button onPress={() => like(${i})} label={_(msg\`Like post\`)} size="small" color="secondary">\n  <ButtonIcon icon={Heart} />\n</Button>`,
     ).join("\n");
     const c = find(evaluateReactNativeChecks(snapshot({
-      "package.json": pkg("0.86.3"),
+      "package.json": pkg("0.87.2"),
       "src/view/com/post/PostControls.tsx": buttons,
     })), "rn_accessibility_labels");
     expect(c?.status).toBe("PASS");

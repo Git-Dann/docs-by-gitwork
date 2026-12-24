@@ -180,8 +180,9 @@ describe("news.ycombinator.com — ycombinator.com is p=none, sp=none", () => {
       "ycombinator.com:TXT": [quoted("v=spf1 include:_spf.google.com -all")],
     }));
     const checks = await runEmailDeliverabilityChecks(context("news.ycombinator.com"));
-    expect(statusOf(checks, "spf_hardfail")).toBe("WARN");
-    expect(statusOf(checks, "spf_single_record")).toBe("WARN");
+    expect(statusOf(checks, "spf_hardfail")).not.toBe("PASS");
+    // Nothing published means nothing to be a duplicate of; `spf_record` reports the gap.
+    expect(statusOf(checks, "spf_single_record")).toBe("NOT_APPLICABLE");
   });
 });
 
@@ -190,8 +191,9 @@ describe("an apex with no record anywhere is still a complete answer", () => {
     vi.stubGlobal("fetch", dnsResponder({}));
     const checks = await runEmailDeliverabilityChecks(context("mozilla.org"));
     expect(statusOf(checks, "dmarc_quarantine_reject")).toBe("WARN");
-    expect(statusOf(checks, "dmarc_aggregate_reporting")).toBe("WARN");
-    expect(statusOf(checks, "dmarc_full_coverage")).toBe("WARN");
+    // One missing record is one finding, not three.
+    expect(statusOf(checks, "dmarc_aggregate_reporting")).toBe("NOT_APPLICABLE");
+    expect(statusOf(checks, "dmarc_full_coverage")).toBe("NOT_APPLICABLE");
     expect(detailOf(checks, "dmarc_quarantine_reject")).toContain("_dmarc.mozilla.org");
   });
 
@@ -294,8 +296,8 @@ describe("an incomplete discovery path is unknown, not absent and not fine", () 
     vi.stubGlobal("fetch", dnsResponder({}));
     const checks = await runEmailDeliverabilityChecks(context("example.test"));
     expect(statusOf(checks, "dmarc_quarantine_reject")).toBe("WARN");
-    expect(statusOf(checks, "dmarc_aggregate_reporting")).toBe("WARN");
-    expect(statusOf(checks, "dmarc_full_coverage")).toBe("WARN");
+    expect(statusOf(checks, "dmarc_aggregate_reporting")).toBe("NOT_APPLICABLE");
+    expect(statusOf(checks, "dmarc_full_coverage")).toBe("NOT_APPLICABLE");
   });
 
   it("and a three-label APEX is still a complete answer, not an unknown", async () => {

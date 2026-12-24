@@ -13,13 +13,13 @@ import { dispatchNotification } from "@/server/notifications";
 import { readCertificate } from "@/server/pulse-checks/tls-certificate";
 import { platformSuffixOf, registrableDomain } from "@/server/pulse-lite/registrable-domain";
 import { alertBlocks } from "@/lib/monitor-alerts";
+import { rdapLookup } from "@/server/domain-registration";
 import { allMonitorsPath } from "@/server/workspaces/home";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import {
   expiryPhrase,
   expiryTier,
   mostSevereTier,
-  rdapExpiry,
   shouldAnnounceTier,
   sslTier,
   type ExpiryTier,
@@ -49,22 +49,6 @@ export function monitorDomain(type: string, target: string): string | null {
   const host = monitorHost(type, target);
   if (!host || platformSuffixOf(host)) return null;
   return registrableDomain(host);
-}
-
-async function rdapLookup(domain: string): Promise<{ expiresAt: Date | null; error: string | null }> {
-  try {
-    const res = await fetch(`https://rdap.org/domain/${encodeURIComponent(domain)}`, {
-      headers: { accept: "application/rdap+json, application/json" },
-      redirect: "follow",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (res.status === 404) return { expiresAt: null, error: "The registry publishes no RDAP record for this domain" };
-    if (!res.ok) return { expiresAt: null, error: `RDAP answered HTTP ${res.status}` };
-    const expiresAt = rdapExpiry(await res.json());
-    return expiresAt ? { expiresAt, error: null } : { expiresAt: null, error: "The registry does not publish an expiry date" };
-  } catch (err) {
-    return { expiresAt: null, error: err instanceof Error ? err.message : "RDAP lookup failed" };
-  }
 }
 
 function appBaseUrl(): string {

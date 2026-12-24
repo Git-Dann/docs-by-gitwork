@@ -111,7 +111,8 @@ export async function runRolesPermissionsChecks(ctx: ExtendedCheckContext): Prom
 
   // API scope docs
   const hasApiScopeDocs = /api.*scope|oauth.*scope|scope.*permission|scoped.*token|token.*scope/i.test(html);
-  checks.push({ category: CATEGORY, checkKey: "api_scope_documentation", label: "API scopes documented", status: hasApiScopeDocs ? "PASS" : "WARN", detail: hasApiScopeDocs ? "API scope documentation signals detected." : "No API scope documentation detected — document available OAuth/API scopes so developers can request only the permissions they need." });
+  checks.push({ category: CATEGORY, checkKey: "api_scope_documentation", label: "API scopes documented", // Scopes are described in the API docs, not on the page scanned (linear.app documents its own).
+    status: hasApiScopeDocs ? "PASS" : "INCONCLUSIVE", detail: hasApiScopeDocs ? "API scope documentation signals detected." : "The scanned page does not describe API scopes. They are normally listed in the API documentation, which Pulse did not read." });
 
   // Least privilege tokens
   const leastPrivilegePhraseBase = { category: CATEGORY, checkKey: "least_privilege_api_tokens", label: "Scoped / least-privilege API tokens" };

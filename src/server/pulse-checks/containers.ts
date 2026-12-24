@@ -23,6 +23,7 @@
 
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
+import { stripYamlComments } from "./ci-workflows";
 import { isVendoredPath, type RepoSnapshot } from "./native-mobile";
 
 const MAX_QUOTED = 4;
@@ -233,10 +234,98 @@ export function hasImageTag(ref: string): boolean {
   return true;
 }
 
+/** The registry image the shipped stages are built on, with global `ARG X=default` values filled in. */
+function shippedBase(df: Dockerfile): string {
+  const shipped = shippedLines(df);
+  const from = shipped.find((l) => /^FROM\s/i.test(l)) ?? "";
+  const ref = from.replace(/^FROM\s+/i, "").split(/\s+/).filter((p) => !p.startsWith("--"))[0] ?? "";
+  const defaults = new Map<string, string>();
+  for (const l of df.lines) {
+    if (/^FROM\s/i.test(l)) break;
+    const m = /^ARG\s+(\w+)=["']?([^"'\s]+)/i.exec(l);
+    if (m) defaults.set(m[1], m[2]);
+  }
+  return ref.replace(/\$\{(\w+)(?::-([^}]*))?\}|\$(\w+)/g, (whole, a: string, fallback: string, b: string) => defaults.get(a ?? b) ?? fallback ?? whole);
+}
+
+/** Docker library images whose default tag is a full Debian or Ubuntu userland with a smaller variant. */
+const FULL_BY_DEFAULT = new Set([
+  "node", "python", "pypy", "ruby", "golang", "rust", "php", "openjdk", "eclipse-temurin", "amazoncorretto", "maven",
+  "gradle", "elixir", "erlang", "perl", "gcc", "buildpack-deps", "swift", "dart", "haskell", "julia", "clojure",
+  "centos", "fedora", "amazonlinux", "oraclelinux", "rockylinux", "almalinux", "tomcat",
+]);
+/** Images already built on a slim base, or that are one. */
+const SMALL_BY_DEFAULT = new Set([
+  "scratch", "alpine", "busybox", "debian-slim", "nginx", "httpd", "haproxy", "memcached", "redis", "valkey", "postgres", "caddy", "traefik",
+]);
+
+function baseSize(ref: string): "small" | "full" | "unknown" {
+  const image = ref.toLowerCase().split("@")[0];
+  const tagAt = image.lastIndexOf(":");
+  const hasTag = tagAt > image.lastIndexOf("/");
+  const name = (hasTag ? image.slice(0, tagAt) : image).replace(/^(?:docker\.io\/)?(?:library\/)?/, "");
+  const tag = hasTag ? image.slice(tagAt + 1) : "";
+  if (/(?:^|[-.])(?:alpine|slim|distroless|chiseled|nanoserver|musl|micro|minimal|jre)/.test(tag)) return "small";
+  if (/distroless|(?:^|\/)chainguard\/|\/ubi\d*(?:\/ubi)?-?(?:micro|minimal)|(?:^|[-/])(?:slim|alpine|micro|minimal)$/.test(name)) return "small";
+  if (SMALL_BY_DEFAULT.has(name)) return "small";
+  if (/^mcr\.microsoft\.com\/dotnet\/(?:aspnet|runtime|runtime-deps)$/.test(name)) return "small";
+  if (name.includes("$") || tag.includes("$")) return "unknown";
+  if (/^mcr\.microsoft\.com\/dotnet\/sdk$/.test(name)) return "full";
+  if (FULL_BY_DEFAULT.has(name)) return "full";
+  return name === "debian" || name === "ubuntu" ? "full" : "unknown";
+}
+
+/** Does this ignore file keep `target` out of the build context? Last matching line wins,
+ *  as in Docker, so an allow-list (`*` then `!src`) counts. */
+function ignoresPath(text: string, target: ".git" | ".env"): boolean {
+  let ignored = false;
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const negated = line.startsWith("!");
+    const pattern = line.replace(/^!/, "").trim().replace(/^\/|^\.\/|\/(?:\*\*?)?$/g, "").replace(/^\*\*\//, "");
+    const hit = pattern === "*" || pattern === "**" || pattern === "." || pattern === ".*" || pattern === target ||
+      (target === ".env" && /^\*?\.env\*{0,2}$/.test(pattern));
+    if (hit) ignored = !negated;
+  }
+  return ignored;
+}
+
+/** `COPY . .`, whatever flags come first. `COPY --from=` copies out of another stage, not the repository. */
+function copiesWholeContext(line: string): boolean {
+  const m = /^(?:COPY|ADD)\s+((?:--\S+\s+)*)(.*)$/i.exec(line);
+  if (!m || /--from=/i.test(m[1])) return false;
+  return /^(?:\[\s*)?["']?\.\/?["']?[\s,]/.test(m[2]);
+}
+
 function quote(items: string[]): string {
   const shown = [...new Set(items)].slice(0, MAX_QUOTED);
   const more = new Set(items).size - shown.length;
   return shown.join(", ") + (more > 0 ? `, +${more} more` : "");
+}
+
+/** A name like a secret whose value is not one: a path to it, its lifetime, a size limit or a switch. */
+function isSecretMetadata(key: string, value: string): boolean {
+  if (/_(?:FILE|PATH|DIR|NAME|HEADER|TYPE|URL|ALGORITHM|ALG)$/i.test(key)) return true;
+  if (/^(?:true|false|enabled?|disabled?|required|optional|always|never)$/i.test(value)) return true;
+  // A count or a duration, only where the name says it is one: `MYSQL_PASSWORD: 12345678` is a password.
+  return (
+    /TOKENS|TTL|EXPIR|LIFETIME|LIMIT|LENGTH|TIMEOUT|DURATION|MAX_AGE|INTERVAL|ROUNDS|_(?:DAYS|HOURS|MINUTES|SECONDS)$/i.test(key) &&
+    /^\d+(?:ms|[smhdw])?$/i.test(value)
+  );
+}
+
+/** Host paths a Compose service mounts that hold the host's own files. Only `source:target` and the
+ *  long form's `source:` name a host path; `- /var/lib/mysql` alone is an anonymous volume. */
+function sensitiveHostMounts(body: string): string[] {
+  const SENSITIVE = /^\/(?:$|etc(?:\/|$)|root(?:\/|$)|home(?:\/|$)|var\/lib(?:\/|$))/;
+  // Mounting the clock's settings is how a container is given the host's time zone.
+  const HARMLESS = /^\/etc\/(?:localtime|timezone)$/;
+  const sources = [
+    ...[...body.matchAll(/^[ \t]*-[ \t]*["']?(\/[^:\s"']*):\/[^\s"']*/gm)].map((m) => m[1]),
+    ...[...body.matchAll(/^[ \t]*(?:-[ \t]*)?source:[ \t]*["']?(\/[^\s"']*)/gm)].map((m) => m[1]),
+  ];
+  return [...new Set(sources)].filter((s) => SENSITIVE.test(s) && !HARMLESS.test(s));
 }
 
 const CATALOGUE: [string, string][] = [
@@ -271,7 +360,10 @@ const CATALOGUE: [string, string][] = [
 export const CONTAINER_CHECK_KEYS: string[] = CATALOGUE.map(([k]) => k);
 
 export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckInput[] {
-  const dfs = dockerfiles(snapshot);
+  const allDfs = dockerfiles(snapshot);
+  // A dev container (.devcontainer/) is an editor environment, never deployed, and is meant to
+  // hold build tools and run as root. Only its secrets are graded.
+  const dfs = allDfs.filter((d) => !isDevContainerPath(d.path));
   const composes = composeFiles(snapshot);
   // Container files present in the tree but NOT read (the config sample is capped at
   // CONFIG_CAP in tree order). A verdict about ABSENCE drawn from the files we did read
@@ -313,12 +405,76 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
   const dockerKeys = CATALOGUE.filter(([k]) => k.startsWith("docker_")).map(([k]) => k);
   const composeKeys = CATALOGUE.filter(([k]) => k.startsWith("compose_")).map(([k]) => k);
 
-  if (dfs.length === 0) {
+  // Graded for every Dockerfile, dev containers included: a credential written into one is
+  // committed whether or not the image is ever deployed.
+  const gradeImageSecrets = () => {
+    const everyLine = allDfs.flatMap((d) => d.lines);
+    // 6/7. Secrets in the image.
+    const secretEnv = allDfs.flatMap((d) => shippedLines(d)).filter((l) =>
+      /^(ENV|ARG)\s+\w*(SECRET|PASSWORD|TOKEN|API_?KEY|PRIVATE_KEY|CREDENTIAL)\w*\s*[= ]\s*\S/i.test(l),
+    );
+    const isLiteralSecret = (l: string) => !/\$\{?\w+\}?\s*$/.test(l) && !/(=|\s)(""|''|<|\$)/.test(l);
+    const realSecretEnv = secretEnv.filter(isLiteralSecret);
+    // A literal credential in a discarded build stage is not in the shipped image's
+    // metadata — but it is still committed to the repository, and it is in any builder
+    // image that is cached or pushed. That is a WARN, never a PASS that claims no
+    // literal credential exists.
+    const builderSecretEnv =
+      realSecretEnv.length > 0
+        ? []
+        : everyLine.filter(
+            (l) =>
+              /^(ENV|ARG)\s+\w*(SECRET|PASSWORD|TOKEN|API_?KEY|PRIVATE_KEY|CREDENTIAL)\w*\s*[= ]\s*\S/i.test(l) &&
+              isLiteralSecret(l) &&
+              // A build-stage placeholder (`ARG NEXTAUTH_SECRET=secret`, so `next build` can run) is
+              // not a credential.
+              !/[= ]["']?(secret|password|passw0rd|changeme|change_?me|example|dummy|placeholder|test|testing|default|x{3,}|\*+)["']?$/i.test(
+                l,
+              ),
+          );
+    add(
+      "docker_no_secrets_in_env",
+      "No credential is baked into an image layer",
+      realSecretEnv.length > 0 ? "FAIL" : builderSecretEnv.length > 0 ? "WARN" : "PASS",
+      realSecretEnv.length > 0
+        ? `${quote(realSecretEnv)} set a credential as a literal in the Dockerfile. Every ENV and ARG value is stored ` +
+          "in the image metadata and is readable by anyone who can pull the image, with `docker history` — including " +
+          "from a registry the image was later pushed to. Rotate the value; removing the line does not un-publish it."
+        : builderSecretEnv.length > 0
+          ? `${quote(builderSecretEnv)} set a credential as a literal in a build stage that is not part of the final ` +
+            "image, so it is not in the shipped image's metadata. It is still committed to the repository and its " +
+            "history, and it is in any builder image that is cached or pushed. Pass it as a build secret " +
+            "(`RUN --mount=type=secret`) and rotate the value."
+          : "No ENV or ARG instruction assigns a literal credential. Values supplied at runtime or left as build args " +
+            "with no default are not baked into the image.",
+      (realSecretEnv.length > 0 ? realSecretEnv : builderSecretEnv).slice(0, MAX_QUOTED).join(" | ") || undefined,
+    );
+    const copiesEnvFile = everyLine.filter((l) => /^(COPY|ADD)\s+[^\s]*\.env(\.\w+)?\s/i.test(l));
+    add(
+      "docker_no_copy_env_file",
+      "No .env file is copied into the image",
+      copiesEnvFile.length === 0 ? "PASS" : "FAIL",
+      copiesEnvFile.length === 0
+        ? "No instruction copies a .env file into the image."
+        : `${quote(copiesEnvFile)} copy a .env file into the image, so the file — and every credential in it — is a ` +
+          "permanent, extractable layer. Supply configuration at runtime with `--env-file`, a secret manager, or the " +
+          "orchestrator's own secret mechanism.",
+    );
+  };
+
+  if (allDfs.length === 0) {
     skipAll(
       dockerKeys,
       "No Dockerfile was found in this repository, so the container family did not run. A project that deploys " +
         "without containers (a static site, a managed platform build, a mobile app) is not failing these checks — " +
         "they did not apply.",
+    );
+  } else if (dfs.length === 0) {
+    gradeImageSecrets();
+    skipAll(
+      dockerKeys.filter((k) => k !== "docker_no_secrets_in_env" && k !== "docker_no_copy_env_file"),
+      "The only Dockerfiles in this repository define a development container (.devcontainer/), which is an editor " +
+        "environment rather than a deployed image, so this does not apply.",
     );
   } else {
     const allLines = dfs.flatMap((d) => d.lines);
@@ -326,21 +482,10 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
 
     // 1. Root user, the single highest-value container finding. Who the process runs
     // as comes from USER, or failing that from the base image's own default user.
-    // A dev container (.devcontainer/) is an editor environment, never deployed, and is
-    // meant to run as root; it is not graded here.
-    const runtimeImages = dfs.filter((d) => !isDevContainerPath(d.path));
-    const verdicts = runtimeImages.map((d) => ({ d, v: nonRootVerdict(d) }));
+    const verdicts = dfs.map((d) => ({ d, v: nonRootVerdict(d) }));
     const rootImages = verdicts.filter((x) => x.v.verdict === "root");
     const unknownImages = verdicts.filter((x) => x.v.verdict === "unknown");
-    if (runtimeImages.length === 0) {
-      add(
-        "docker_nonroot_user",
-        "The container does not run as root",
-        "SKIPPED",
-        "The only Dockerfiles in this repository define a development container (.devcontainer/), which is an " +
-          "editor environment rather than a deployed image, so who it runs as does not apply.",
-      );
-    } else add(
+    add(
       "docker_nonroot_user",
       "The container does not run as root",
       rootImages.length > 0
@@ -437,82 +582,46 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
     );
 
     // 5. .dockerignore.
-    const hasIgnore = [...snapshot.files.keys()].some((p) => /(^|\/)\.dockerignore$/i.test(p));
-    const ignoreText = [...snapshot.files.entries()].find(([p]) => /(^|\/)\.dockerignore$/i.test(p))?.[1] ?? "";
-    const copiesAll = allLines.some((l) => /^COPY\s+\.\s|^COPY\s+\.\/?\s/i.test(l) || /^ADD\s+\.\s/i.test(l));
-    const ignoresGit = /(^|\n)\s*\.git\b/.test(ignoreText);
-    const ignoresEnv = /(^|\n)\s*(\*\*\/)?\.env/.test(ignoreText) || /(^|\n)\s*\*\.env/.test(ignoreText);
+    // Docker reads `<Dockerfile>.dockerignore` first and the one at the build context's root otherwise.
+    const isIgnoreFile = (p: string) => /(?:^|\/|\.)dockerignore$/i.test(p) && !isVendoredPath(p);
+    const ignoreFiles = [...snapshot.files].filter(([p]) => isIgnoreFile(p));
+    const unreadIgnore = snapshot.paths.some((p) => isIgnoreFile(p) && !snapshot.files.has(p));
+    const copying = dfs.filter((d) => d.lines.some(copiesWholeContext));
+    const copiesAll = copying.length > 0;
+    const shipsCopy = copying.some((d) => shippedLines(d).some(copiesWholeContext));
+    const hasIgnore = ignoreFiles.length > 0;
+    const covers = (target: ".git" | ".env") => ignoreFiles.some(([, text]) => ignoresPath(text, target));
+    const ignoresGit = covers(".git");
+    const ignoresEnv = covers(".env");
+    const ignoreOk = hasIgnore && ignoresGit && ignoresEnv;
     add(
       "docker_dockerignore",
       "A .dockerignore keeps secrets and git history out of the image",
-      !copiesAll ? "SKIPPED" : hasIgnore && ignoresGit && ignoresEnv ? "PASS" : "WARN",
+      !copiesAll ? "SKIPPED" : ignoreOk ? "PASS" : unreadIgnore ? "INCONCLUSIVE" : "WARN",
       !copiesAll
         ? "No Dockerfile copies the whole working directory, so there is no blanket-copy risk for a .dockerignore " +
           "to mitigate."
-        : hasIgnore && ignoresGit && ignoresEnv
+        : ignoreOk
           ? "A .dockerignore is present and excludes both .git and .env files, so a `COPY . .` cannot carry history " +
             "or local secrets into the image."
-          : !hasIgnore
-            ? "A Dockerfile copies the entire working directory (`COPY . .`) and there is no .dockerignore. That " +
-              "ships the .git directory — which contains every version of every file ever committed, including any " +
-              "secret later removed — plus any .env, local database or editor state present at build time. Image " +
-              "layers are individually extractable, so deleting the files in a later RUN does not remove them."
-            : `A .dockerignore exists but does not exclude ${[!ignoresGit && ".git", !ignoresEnv && ".env"]
-                .filter(Boolean)
-                .join(" or ")}. With a \`COPY . .\` those are copied into the image.`,
+          : unreadIgnore
+            ? "The repository has a .dockerignore that was not read in this scan, so what `COPY . .` leaves out is not " +
+              "established. Check that it lists `.git` and `.env*`."
+            : !hasIgnore
+              ? shipsCopy
+                ? "A Dockerfile copies the entire working directory (`COPY . .`) and there is no .dockerignore. That " +
+                  "ships the .git directory, which holds every version of every file ever committed, including any " +
+                  "secret later removed, plus any .env, local database or editor state present at build time. Image " +
+                  "layers are individually extractable, so deleting the files in a later RUN does not remove them."
+                : "A build stage copies the entire working directory (`COPY . .`) and there is no .dockerignore. The " +
+                  "final image only takes what is copied out of that stage, but .git and any local .env still go into " +
+                  "the build cache and into any builder image that is pushed, and they slow every build."
+              : `A .dockerignore exists but does not exclude ${[!ignoresGit && ".git", !ignoresEnv && ".env"]
+                  .filter(Boolean)
+                  .join(" or ")}. With a \`COPY . .\` those are copied into the ${shipsCopy ? "image" : "build stage"}.`,
     );
 
-    // 6/7. Secrets in the image.
-    const secretEnv = dfs.flatMap((d) => shippedLines(d)).filter((l) =>
-      /^(ENV|ARG)\s+\w*(SECRET|PASSWORD|TOKEN|API_?KEY|PRIVATE_KEY|CREDENTIAL)\w*\s*[= ]\s*\S/i.test(l),
-    );
-    const isLiteralSecret = (l: string) => !/\$\{?\w+\}?\s*$/.test(l) && !/(=|\s)(""|''|<|\$)/.test(l);
-    const realSecretEnv = secretEnv.filter(isLiteralSecret);
-    // A literal credential in a discarded build stage is not in the shipped image's
-    // metadata — but it is still committed to the repository, and it is in any builder
-    // image that is cached or pushed. That is a WARN, never a PASS that claims no
-    // literal credential exists.
-    const builderSecretEnv =
-      realSecretEnv.length > 0
-        ? []
-        : allLines.filter(
-            (l) =>
-              /^(ENV|ARG)\s+\w*(SECRET|PASSWORD|TOKEN|API_?KEY|PRIVATE_KEY|CREDENTIAL)\w*\s*[= ]\s*\S/i.test(l) &&
-              isLiteralSecret(l) &&
-              // A build-stage placeholder (`ARG NEXTAUTH_SECRET=secret`, so `next build` can run) is
-              // not a credential.
-              !/[= ]["']?(secret|password|passw0rd|changeme|change_?me|example|dummy|placeholder|test|testing|default|x{3,}|\*+)["']?$/i.test(
-                l,
-              ),
-          );
-    add(
-      "docker_no_secrets_in_env",
-      "No credential is baked into an image layer",
-      realSecretEnv.length > 0 ? "FAIL" : builderSecretEnv.length > 0 ? "WARN" : "PASS",
-      realSecretEnv.length > 0
-        ? `${quote(realSecretEnv)} set a credential as a literal in the Dockerfile. Every ENV and ARG value is stored ` +
-          "in the image metadata and is readable by anyone who can pull the image, with `docker history` — including " +
-          "from a registry the image was later pushed to. Rotate the value; removing the line does not un-publish it."
-        : builderSecretEnv.length > 0
-          ? `${quote(builderSecretEnv)} set a credential as a literal in a build stage that is not part of the final ` +
-            "image, so it is not in the shipped image's metadata. It is still committed to the repository and its " +
-            "history, and it is in any builder image that is cached or pushed. Pass it as a build secret " +
-            "(`RUN --mount=type=secret`) and rotate the value."
-          : "No ENV or ARG instruction assigns a literal credential. Values supplied at runtime or left as build args " +
-            "with no default are not baked into the image.",
-      (realSecretEnv.length > 0 ? realSecretEnv : builderSecretEnv).slice(0, MAX_QUOTED).join(" | ") || undefined,
-    );
-    const copiesEnvFile = allLines.filter((l) => /^(COPY|ADD)\s+[^\s]*\.env(\.\w+)?\s/i.test(l));
-    add(
-      "docker_no_copy_env_file",
-      "No .env file is copied into the image",
-      copiesEnvFile.length === 0 ? "PASS" : "FAIL",
-      copiesEnvFile.length === 0
-        ? "No instruction copies a .env file into the image."
-        : `${quote(copiesEnvFile)} copy a .env file into the image, so the file — and every credential in it — is a ` +
-          "permanent, extractable layer. Supply configuration at runtime with `--env-file`, a secret manager, or the " +
-          "orchestrator's own secret mechanism.",
-    );
+    gradeImageSecrets();
 
     // 8-19. Runtime + build hygiene.
     const missingHealth = dfs.filter((d) => !finalStage(d).some((l) => /^HEALTHCHECK\s/i.test(l)));
@@ -545,14 +654,22 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
           "image tag instead, which is tested as a set.",
     );
 
-    const aptRuns = allLines.filter((l) => /^RUN\b.*apt-get\s+install/i.test(l));
-    const aptCleaned = aptRuns.every((l) => /rm\s+-rf\s+\/var\/lib\/apt\/lists|--no-install-recommends/i.test(l));
+    // Only layers of the shipped image: what a discarded build stage leaves behind never ships.
+    const APT_INSTALL = /\bapt(?:-get)?\s+(?:-\S+\s+|\w+::\S+\s+)*install\b/i;
+    const allAptRuns = allLines.filter((l) => /^RUN\b/i.test(l) && APT_INSTALL.test(l));
+    const aptRuns = dfs.flatMap((d) => shippedLines(d)).filter((l) => /^RUN\b/i.test(l) && APT_INSTALL.test(l));
+    // `--no-install-recommends` installs fewer packages; it does not remove the package lists.
+    const aptCleaned = aptRuns.every((l) =>
+      /\brm\s+(?:-\w+\s+)+(?:\S+\s+)*["']?\/var\/lib\/apt\b|\bapt(?:-get)?\s+distclean\b|--mount=\S*target=\/var\/lib\/apt\b/i.test(l),
+    );
     add(
       "docker_apt_cleanup",
       "Package manager caches are removed in the same layer",
       aptRuns.length === 0 ? "SKIPPED" : aptCleaned ? "PASS" : "WARN",
       aptRuns.length === 0
-        ? "The build installs no apt packages, so there is no apt cache to clean."
+        ? allAptRuns.length > 0
+          ? "apt packages are only installed in a build stage that is discarded, so no apt cache ships."
+          : "The build installs no apt packages, so there is no apt cache to clean."
         : aptCleaned
           ? "apt installs clean their package lists in the same RUN, so the cache does not persist as a layer."
           : "An apt-get install does not remove /var/lib/apt/lists in the same RUN instruction. Because each " +
@@ -566,7 +683,7 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
     add(
       "docker_pinned_packages",
       "Installed packages are version-pinned",
-      aptRuns.length === 0 && unpinnedPkgs.length === 0 ? "SKIPPED" : unpinnedPkgs.length === 0 ? "PASS" : "WARN",
+      allAptRuns.length === 0 && unpinnedPkgs.length === 0 ? "SKIPPED" : unpinnedPkgs.length === 0 ? "PASS" : "WARN",
       unpinnedPkgs.length === 0
         ? "System packages are installed with explicit versions, or none are installed."
         : "System packages are installed without version pins, so the image contents depend on when it was built " +
@@ -663,17 +780,22 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
           "keys or a password baked into the layer. `docker exec` and `kubectl exec` already provide shell access.",
     );
 
-    const slim = froms.every((f) => /(-slim|-alpine|distroless|:.*-slim|scratch)/i.test(f.ref));
+    // Only the base of the SHIPPED image counts; a full image in a build-only stage never ships.
+    const shippedBases = dfs.map((d) => ({ ref: shippedBase(d), size: baseSize(shippedBase(d)) }));
+    const fullBases = shippedBases.filter((b) => b.size === "full").map((b) => b.ref);
+    const unknownBases = shippedBases.filter((b) => b.size === "unknown").map((b) => b.ref);
     add(
       "docker_slim_base",
       "The base image is a slim or distroless variant",
-      slim ? "PASS" : "WARN",
-      slim
-        ? "Base images are slim, Alpine, distroless or scratch, so the runtime carries few packages beyond the " +
-          "application itself."
-        : `${quote(froms.map((f) => f.ref))} use a full distribution base. A full image carries hundreds of packages ` +
-          "the application never calls — every one of which is attack surface that has to be patched and shows up in " +
-          "vulnerability scans. A -slim or distroless variant usually needs no application change.",
+      fullBases.length > 0 ? "WARN" : unknownBases.length > 0 ? "INCONCLUSIVE" : "PASS",
+      fullBases.length === 0
+        ? unknownBases.length > 0
+          ? `${quote(unknownBases)} is not an image Pulse knows the size of, so whether a smaller variant would do is ` +
+            "not established. Check whether its publisher offers a slim, Alpine or distroless tag."
+          : "The shipped images are built on slim, Alpine, distroless or similarly small bases, so they carry few " +
+            "packages beyond the application itself."
+        : `${quote(fullBases)} use a full distribution base. A full image carries many packages ` +
+          "the application never calls, and each one has to be patched and shows up in vulnerability scans. A -slim or distroless variant usually needs no application change.",
     );
   }
 
@@ -686,8 +808,10 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
     return checks;
   }
 
-  const body = composes.map((c) => c.text).join("\n");
-  const cname = (re: RegExp) => composes.filter((c) => re.test(c.text)).map((c) => c.path);
+  // Comments stripped first: `# privileged: true` is a setting someone turned off.
+  const live = composes.map((c) => ({ path: c.path, text: stripYamlComments(c.text) }));
+  const body = live.map((c) => c.text).join("\n");
+  const cname = (re: RegExp) => live.filter((c) => re.test(c.text)).map((c) => c.path);
 
   const priv = cname(/privileged:\s*true/i);
   add(
@@ -736,16 +860,19 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
         "rather than a vulnerability.",
   );
 
-  // m[3] is the matched literal; m[4] is the rest of the same token, so the placeholder
+  // The value is the matched literal plus the rest of the same token, so the placeholder
   // test below sees the WHOLE value (`postgres!Prod2024` must not read as `postgres`).
-  const secretLiterals = [
+  const secretAssignments = [
     ...body.matchAll(
       // Indentation and the value are matched with [ \t], never \s: \s crosses the newline after an EMPTY
       // value (`POSTGRES_PASSWORD:` then `POSTGRES_USER: app` read the next KEY as the password), and
       // `\s{2,}[-\s]*` over a run of blank lines backtracks cubically.
-      /(^|\n)[ \t]{2,}(?:-[ \t]*)?["']?\w*(PASSWORD|SECRET|TOKEN|API_?KEY)\w*["']?[ \t]*[=:][ \t]*(?!\$\{|\$\w|""|'')["']?([\w./+-]{6,})([^\s"'#]*)/gi,
+      /(^|\n)[ \t]{2,}(?:-[ \t]*)?["']?(\w*(?:PASSWORD|SECRET|TOKEN|API_?KEY)\w*)["']?[ \t]*[=:][ \t]*(?!\$\{|\$\w|""|'')["']?([\w./+-]{6,})([^\s"'#]*)/gi,
     ),
-  ].map((m) => m[3] + (m[4] ?? ""));
+  ]
+    .map((m) => ({ key: m[2], value: m[3] + (m[4] ?? "") }))
+    .filter(({ key, value }) => !isSecretMetadata(key, value));
+  const secretLiterals = secretAssignments.map((a) => a.value);
   const plaintextSecret = secretLiterals.length > 0;
   // `POSTGRES_PASSWORD=secret` in a local dev stack is a throwaway default, not a leaked
   // credential: still a WARN (the file may be reused beyond dev), not a FAIL.
@@ -771,6 +898,8 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
         ? `No Compose file read carries a literal credential, but ${unreadComposes.length} more in the repository ` +
           "were not read in this scan's sample."
         : "Credentials in Compose are supplied by interpolation rather than written in as literals.",
+    // Names only: a finding must never repeat the credential itself.
+    plaintextSecret ? `Set to a literal: ${quote(secretAssignments.map((a) => a.key))}` : undefined,
   );
 
   const restart = /restart:\s*["']?(always|unless-stopped|on-failure)/i.test(body);
@@ -787,15 +916,16 @@ export function evaluateContainerChecks(snapshot: RepoSnapshot): PulseScanCheckI
         "crashed, or the host rebooted — stays stopped until someone notices and starts it by hand.",
   );
 
-  const hostRoot = /-\s*["']?(\/|\/etc|\/root|\/home|\/var\/lib)(:|\/)/.test(body);
+  const hostMounts = sensitiveHostMounts(body);
+  const hostRoot = hostMounts.length > 0;
   add(
     "compose_no_host_root_mount",
     "No Compose service bind-mounts a sensitive host path",
     hostRoot ? "WARN" : "PASS",
     hostRoot
-      ? "A service bind-mounts a sensitive host path (/, /etc, /root, /home or /var/lib). Combined with a container " +
-        "running as root — the default — that grants read and write access to host configuration and credentials " +
-        "from inside the container."
+      ? `A service bind-mounts a sensitive host path (${quote(hostMounts)}). Combined with a container running as ` +
+        "root, which is the default, that lets the container reach the host's own configuration or data. Mount only " +
+        "the folder the service needs, and add `:ro` when it only reads."
       : "No service bind-mounts the host filesystem root or a system directory.",
   );
 

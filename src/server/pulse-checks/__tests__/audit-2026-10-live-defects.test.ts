@@ -71,7 +71,7 @@ describe("Chrome extension host permissions", () => {
     expect(store.status).toBe("WARN");
     expect(store.detail).not.toMatch(/rejected/);
     expect(repo.status).toBe("WARN");
-    expect(repo.detail).toMatch(/held for justification/);
+    expect(repo.detail).toMatch(/asks you to justify it/);
   });
 });
 

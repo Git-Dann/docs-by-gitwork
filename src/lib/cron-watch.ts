@@ -29,6 +29,7 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "client-facts": 90 * MIN,
   "pulse-reconcile": 60 * MIN,
   "pulse-run-monitors": 3 * HOUR,
+  "pulse-journeys": 40 * MIN,
   "wedge-course-feed": 3 * HOUR,
   // Weekdays 08–18 hourly: the longest gap is Friday 18:00 to Monday 08:00.
   "crm-sync": 3 * DAY,

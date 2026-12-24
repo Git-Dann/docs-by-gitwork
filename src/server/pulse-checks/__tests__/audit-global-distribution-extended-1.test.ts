@@ -22,8 +22,7 @@ describe("audit global-distribution-extended-1: French market detection", () => 
   it("does not treat an English site with French hreflang alternates as French (github.com)", async () => {
     const html = `<!DOCTYPE html><html lang="en" data-color-mode="auto"><head><link rel="alternate" hreflang="ko-kr" href="https://github.com?locale=ko-kr" /> <link rel="alternate" hreflang="fr-fr" href="https://github.com?locale=fr-fr" /></head><body><a href="/site/terms">Terms</a></body></html>`;
     const checks = await runGlobalDistributionExtended(context(html, "github.com"));
-    expect(find(checks, "cnil_france_compliant")?.status).toBe("PASS");
-    expect(find(checks, "cnil_france_compliant")?.detail).toMatch(/Not applicable/);
+    expect(find(checks, "cnil_france_compliant")?.status).toBe("NOT_APPLICABLE");
     expect(find(checks, "local_legal_notice")?.status).toBe("PASS");
     expect(find(checks, "local_legal_notice")?.detail).toBe("Not applicable.");
   });
@@ -31,14 +30,15 @@ describe("audit global-distribution-extended-1: French market detection", () => 
   it("does not treat a German site with a French language-switcher link as French (münchen.de)", async () => {
     const html = `<html lang="de"><body><ul><li class="dropdown-menu__item"><a lang="en" class="dropdown-item" href="/en">English</a></li><li class="dropdown-menu__item"><a lang="fr" class="dropdown-item" href="/fr">Français</a></li></ul></body></html>`;
     const checks = await runGlobalDistributionExtended(context(html, "xn--mnchen-3ya.de"));
-    expect(find(checks, "cnil_france_compliant")?.detail).toMatch(/Not applicable/);
+    expect(find(checks, "cnil_france_compliant")?.status).toBe("NOT_APPLICABLE");
     expect(find(checks, "local_legal_notice")?.detail).toBe("Not applicable.");
   });
 
   it("still flags a genuinely French-language site without CNIL / Mentions Légales", async () => {
     const html = `<!doctype html><html lang="fr-FR"><head><title>Boutique</title></head><body><footer><a href="/cgv">CGV</a></footer></body></html>`;
     const checks = await runGlobalDistributionExtended(context(html, "boutique-exemple.com"));
-    expect(find(checks, "cnil_france_compliant")?.status).toBe("WARN");
+    // No rule says a page must name the regulator, so not naming it proves nothing.
+    expect(find(checks, "cnil_france_compliant")?.status).toBe("INCONCLUSIVE");
     expect(find(checks, "local_legal_notice")?.status).toBe("WARN");
   });
 
@@ -46,7 +46,7 @@ describe("audit global-distribution-extended-1: French market detection", () => 
     const html = `<html lang="fr"><body><footer><a href="/mentions-legales">Mentions légales</a> Conformément aux recommandations de la CNIL</footer></body></html>`;
     const checks = await runGlobalDistributionExtended(context(html, "www.exemple.fr"));
     expect(find(checks, "cnil_france_compliant")?.status).toBe("PASS");
-    expect(find(checks, "cnil_france_compliant")?.detail).toBe("CNIL compliance signals detected.");
+    expect(find(checks, "cnil_france_compliant")?.detail).toMatch(/names the CNIL/);
     expect(find(checks, "local_legal_notice")?.detail).toBe("Mentions Légales page signals detected.");
   });
 });

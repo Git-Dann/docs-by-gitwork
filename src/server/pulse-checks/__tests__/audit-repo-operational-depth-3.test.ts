@@ -112,7 +112,8 @@ describe("audit repo-operational-depth-3", () => {
         "config/initializers/filter_parameter_logging.rb": "Rails.application.config.filter_parameters += %i[password api_key second_factor_token]",
       }, "obs_depth_structured_redaction"),
     ).toBe("PASS");
-    expect(status({ "config/environments/production.rb": prod }, "obs_depth_structured_redaction")).toBe("WARN");
+    // Nothing sensitive was seen being logged, so it is unknown rather than a finding.
+    expect(status({ "config/environments/production.rb": prod }, "obs_depth_structured_redaction")).toBe("INCONCLUSIVE");
     expect(
       status({
         "config/initializers/filter_parameter_logging.rb": "Rails.application.config.filter_parameters += %i[password]",

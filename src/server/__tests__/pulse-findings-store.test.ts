@@ -1,6 +1,7 @@
 // Storage for Pulse findings (src/server/pulse-findings.ts), against an in-memory database.
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { GUIDANCE } from "@/server/pulse-checks/guidance";
 
 const db = vi.hoisted(() => ({
   scan: null as null | Record<string, unknown>,
@@ -15,6 +16,7 @@ const db = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
     pulseScan: {
       findUnique: async () => db.scan,
       findMany: async ({ where }: { where: { id: { in: string[] } } }) => { db.queries++; return db.scans.filter((s) => where.id.in.includes(s.id as string)); },
@@ -65,6 +67,11 @@ function scan(id: string, clientId: string | null = "c1", createdAt = new Date("
   };
 }
 
+function issueScan() {
+  const c = (checkKey: string, status: string) => ({ checkKey, label: checkKey, category: "Security", status, detail: "none", evidence: null });
+  return { ...scan("s1"), checks: [c("x_frame_options", "FAIL"), c("csp_frame_ancestors", "WARN"), c("ssl_valid", "PASS")] };
+}
+
 describe("finding storage", () => {
   beforeEach(() => {
     db.scan = scan("s1");
@@ -101,7 +108,24 @@ describe("finding storage", () => {
     expect(first.created).toBe(true);
     expect(second).toEqual({ taskId: first.taskId, created: false });
     expect(db.created).toHaveLength(1);
-    expect(db.created[0]).toMatchObject({ clientId: "c1", title: "[Pulse] Content-Security-Policy", priority: "HIGH" });
+    expect(db.created[0]).toMatchObject({ clientId: "c1", title: `[Pulse] ${GUIDANCE.get("csp_header")!.problem}`, priority: "HIGH" });
+  });
+
+  it("one decision covers every check of an issue the scan has, and ignores keys it does not", async () => {
+    db.scan = issueScan();
+    await setFindingDecision(user, "s1", "x_frame_options", "ACCEPTED_RISK", "no login", ["csp_frame_ancestors", "not_a_check"]);
+    expect(db.states.map((s) => [s.checkKey, s.decision, s.note])).toEqual([
+      ["x_frame_options", "ACCEPTED_RISK", "no login"],
+      ["csp_frame_ancestors", "ACCEPTED_RISK", "no login"],
+    ]);
+  });
+
+  it("an issue several checks found goes to the board as one task, whichever of them was clicked", async () => {
+    db.scan = issueScan();
+    const first = await sendFindingToBoard(user, "s1", "csp_frame_ancestors");
+    expect((await sendFindingToBoard(user, "s1", "x_frame_options"))).toEqual({ taskId: first.taskId, created: false });
+    expect(db.created).toHaveLength(1);
+    expect(db.states.map((s) => [s.checkKey, s.taskId]).sort()).toEqual([["csp_frame_ancestors", first.taskId], ["x_frame_options", first.taskId]]);
   });
 
   it("a scan with no client has no board, and says so", async () => {

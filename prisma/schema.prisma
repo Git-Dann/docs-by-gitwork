@@ -563,7 +563,9 @@ model Workspace {
   candidates                  Candidate[]
   suppliers                   Supplier[]
   pulseScans                  PulseScan[]
+  pulseScanImages             PulseScanImage[]
   pulseMonitors               PulseMonitor[]
+  pulseJourneys               PulseJourney[]
   supportClients              SupportClient[]
   studies                     Study[]
   agentConfigs                AgentConfig[]
@@ -3496,11 +3498,28 @@ model PulseFindingState {
   decisionFingerprint String?
   /// The check's status (FAIL / WARN) when the decision was made.
   decisionStatus      String?
+  /// When an accepted risk comes back to Open. Null: only if the finding changes.
+  reviewAt            DateTime?
   createdAt   DateTime              @default(now())
   updatedAt   DateTime              @updatedAt
 
   @@unique([workspaceId, targetKey, checkKey])
   @@index([workspaceId, targetKey])
+}
+
+/// What a person confirmed about a product that no scan can see (src/lib/pulse-signoff.ts). Rows are
+/// only ever added, so the newest is the answer and the rest are its history.
+model PulseSignOff {
+  id          String   @id @default(cuid())
+  workspaceId String
+  targetKey   String
+  question    String
+  answer      String
+  note        String?
+  byId        String?
+  at          DateTime @default(now())
+
+  @@index([workspaceId, targetKey, at])
 }
 
 enum PulseFindingDecision {
@@ -3558,6 +3577,7 @@ model PulseScan {
   // "View starter". See src/server/starters.ts adoptStarterForScan().
   linkedStarterId     String?
   checks              PulseScanCheck[]
+  images              PulseScanImage[]
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
@@ -3604,6 +3624,98 @@ model PulseMonitor {
   @@index([webhookSecret])
   @@index([inputGithubRepo])
   @@index([inputUrl])
+}
+
+/// A thing a real person must be able to do on a product (sign in, add to basket), walked in a
+/// real browser on demand or on a schedule. Scripted steps, no AI. src/server/pulse-journeys/.
+model PulseJourney {
+  id               String            @id @default(cuid())
+  workspaceId      String
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Loose id, as on PulseMonitor. Who may see the journey follows the scan rule: this client's
+  /// people, or whoever made it when there is no client.
+  clientId         String?
+  createdById      String?
+  /// The Pulse project it belongs to (src/lib/pulse-projects.ts `targetKey`).
+  targetKey        String
+  baseUrl          String
+  name             String
+  steps            Json // JourneyStep[] (src/lib/pulse-journeys/steps.ts)
+  viewport         String            @default("DESKTOP") // "PHONE" | "DESKTOP"
+  frequency        String            @default("OFF") // "OFF" | "HOURLY" | "DAILY"
+  isActive         Boolean           @default(true)
+  /// AES-256-GCM envelope of { name: value }. Never sent to a browser.
+  secretsEncrypted String?
+  secretNames      Json? // string[], so the editor can list them without decrypting
+  notifyOnBreak    Boolean           @default(true)
+  notifyOnRecovery Boolean           @default(true)
+  lastStatus       String? // "PASSED" | "FAILED" | "COULD_NOT_RUN"
+  lastRunAt        DateTime?
+  /// Set by a pass, cleared when the steps change: only a journey that has worked can "break".
+  lastPassedAt     DateTime?
+  /// When the "stopped working" alert went. Null once it recovers.
+  alertedAt        DateTime?
+  /// Stamped by whichever scheduler tick takes the run, so two ticks can't both run it.
+  claimedAt        DateTime?
+  runs             PulseJourneyRun[]
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+
+  @@index([workspaceId, targetKey])
+  @@index([frequency, isActive, claimedAt])
+}
+
+/// One walk of a journey. The newest 50 per journey are kept.
+model PulseJourneyRun {
+  id              String       @id @default(cuid())
+  journeyId       String
+  journey         PulseJourney @relation(fields: [journeyId], references: [id], onDelete: Cascade)
+  workspaceId     String
+  scanId          String?
+  trigger         String       @default("MANUAL") // "MANUAL" | "SCHEDULE" | "RETRY"
+  triggeredById   String?
+  status          String       @default("RUNNING") // "RUNNING" | "PASSED" | "FAILED" | "COULD_NOT_RUN"
+  startedAt       DateTime     @default(now())
+  finishedAt      DateTime?
+  durationMs      Int?
+  /// 1-based number of the step that failed.
+  failedStep      Int?
+  /// The plain-words reason for a failure or for not being able to run.
+  message         String?
+  stepResults     Json? // JourneyStepResult[]
+  consoleErrors   Json? // JourneyConsoleError[]
+  failedRequests  Json? // JourneyFailedRequest[]
+  finalUrl        String?
+  viewport        String       @default("DESKTOP")
+  failureShot     Bytes?
+  endShot         Bytes?
+  createdAt       DateTime     @default(now())
+
+  @@index([journeyId, startedAt])
+  @@index([workspaceId, startedAt])
+  @@index([status, startedAt])
+}
+
+/// A picture of a page as a visitor saw it, taken during a site scan. Where each problem is on it
+/// is on `PulseScan.agentData.evidence`. Written and pruned by src/server/pulse-evidence/store.ts.
+model PulseScanImage {
+  id          String    @id @default(cuid())
+  scanId      String
+  scan        PulseScan @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// `<page index>-<width>`. One per scan, kept so in code: a new unique is refused by db push.
+  shotKey     String
+  page        Int
+  pageUrl     String
+  width       Int
+  height      Int
+  contentType String
+  bytes       Bytes
+  createdAt   DateTime  @default(now())
+
+  @@index([scanId, shotKey])
+  @@index([workspaceId, createdAt])
 }
 
 model PulseScanCheck {

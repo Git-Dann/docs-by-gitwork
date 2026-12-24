@@ -1,7 +1,10 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { targetKey } from "@/lib/pulse-projects";
-import { openFindingCounts, type CountableCheck, findingFingerprint, findingTask, type FindingDecision, type FindingState, type FindingTask } from "@/lib/pulse-findings";
+import type { ReportDecisions } from "@/lib/pulse-report-issues";
+import { buildFindings, findingFingerprint, type FindingDecision, type FindingState, type FindingTask } from "@/lib/pulse-findings";
+import { buildIssues, issueTask, openIssueCounts, type CountableCheck, type PulseIssue } from "@/lib/pulse-issues";
+import { withGuidance } from "@/server/pulse-checks/guidance";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { createTask } from "@/server/tasks";
 
@@ -20,7 +23,7 @@ class FindingError extends Error {
 
 const SCAN_SELECT = {
   id: true, workspaceId: true, clientId: true, createdAt: true, inputUrl: true, inputGithubRepo: true, projectName: true,
-  checks: { select: { checkKey: true, label: true, category: true, status: true, detail: true, evidence: true } },
+  checks: { select: { checkKey: true, label: true, category: true, status: true, detail: true, evidence: true, confidence: true, trustBucket: true } },
 } as const satisfies Prisma.PulseScanSelect;
 
 async function loadScan(scanId: string) {
@@ -123,6 +126,7 @@ export async function loadFindingStates(
       taskId: r.taskId ?? legacyByCheck.get(r.checkKey) ?? null,
       decidedByName: r.decidedById ? nameOf.get(r.decidedById) ?? null : null,
       decidedAt: r.decidedAt?.toISOString() ?? null,
+      reviewAt: r.reviewAt?.toISOString() ?? null,
       fingerprint: r.decisionFingerprint ?? null,
       decisionStatus: r.decisionStatus ?? null,
       passedSinceDecision: passedSince(t, r),
@@ -162,13 +166,15 @@ export async function getFindingStates(scanId: string): Promise<FindingsResponse
   return { targetKey: key, clientId: scan.clientId, states: found.states, tasks: found.tasks };
 }
 
+type AdverseCheck = CountableCheck & { label: string; category: string; detail: string | null; evidence: string | null };
+
 /**
- * Open findings for each project's newest completed scan, keyed by scan id. A fixed number
- * of queries for the whole list: the checks of every scan in one read, and the decisions
- * and tasks of every project in `loadFindingStates`.
+ * What each project's newest completed scan found and what the team did about it, keyed by
+ * scan id. A fixed number of queries for the whole list: the checks of every scan in one read,
+ * and the decisions and tasks of every project in `loadFindingStates`.
  */
-export async function countOpenFindingsForScans(scanIds: string[]): Promise<Map<string, { open: number; urgent: number }>> {
-  const out = new Map<string, { open: number; urgent: number }>();
+async function loadAdverseForScans(scanIds: string[]): Promise<Map<string, { checks: AdverseCheck[]; states: FindingState[]; tasks: FindingTask[] }>> {
+  const out = new Map<string, { checks: AdverseCheck[]; states: FindingState[]; tasks: FindingTask[] }>();
   if (scanIds.length === 0) return out;
   const scans = await prisma.pulseScan.findMany({
     where: { id: { in: scanIds } },
@@ -178,9 +184,9 @@ export async function countOpenFindingsForScans(scanIds: string[]): Promise<Map<
   // Only failing and warning checks can be open, so only those are read.
   const checks = await prisma.pulseScanCheck.findMany({
     where: { scanId: { in: scans.map((s) => s.id) }, status: { in: ["FAIL", "WARN"] } },
-    select: { scanId: true, checkKey: true, status: true, category: true, confidence: true, trustBucket: true, detail: true, evidence: true },
+    select: { scanId: true, checkKey: true, label: true, status: true, category: true, confidence: true, trustBucket: true, detail: true, evidence: true },
   });
-  const checksOf = new Map<string, CountableCheck[]>();
+  const checksOf = new Map<string, AdverseCheck[]>();
   for (const c of checks) checksOf.set(c.scanId, [...(checksOf.get(c.scanId) ?? []), c]);
 
   const byWorkspace = new Map<string, typeof scans>();
@@ -189,59 +195,100 @@ export async function countOpenFindingsForScans(scanIds: string[]): Promise<Map<
     const found = await loadFindingStates(workspaceId, list.map((s) => ({ targetKey: targetKey(s), clientId: s.clientId, asOf: s.createdAt })));
     for (const s of list) {
       const f = found.get(targetKey(s));
-      out.set(s.id, openFindingCounts(checksOf.get(s.id) ?? [], f?.states ?? [], f?.tasks ?? []));
+      out.set(s.id, { checks: checksOf.get(s.id) ?? [], states: f?.states ?? [], tasks: f?.tasks ?? [] });
     }
   }
   return out;
 }
 
-/** Record (or clear, with `null`) a decision about one finding. */
+/** Open issues for each project's newest completed scan, keyed by scan id. */
+export async function countOpenFindingsForScans(scanIds: string[]): Promise<Map<string, { open: number; urgent: number }>> {
+  return new Map([...await loadAdverseForScans(scanIds)].map(([id, f]) => [id, openIssueCounts(f.checks, f.states, f.tasks)]));
+}
+
+/** The issues themselves, worded and ranked as the Findings tab has them. */
+export async function issuesForScans(scanIds: string[]): Promise<Map<string, PulseIssue[]>> {
+  return new Map([...await loadAdverseForScans(scanIds)].map(([id, f]) => [id, buildIssues(withGuidance(f.checks), f.states, f.tasks)]));
+}
+
+/**
+ * Record (or clear, with `null`) a decision about a finding. `alsoKeys` are the other checks
+ * of the same issue (src/lib/pulse-issue-groups.ts): one decision covers one problem, however
+ * many checks saw it. Keys that are not part of the scan are ignored.
+ */
 export async function setFindingDecision(
   user: EffectiveUser | null,
   scanId: string,
   checkKey: string,
   decision: FindingDecision | null,
   note: string | null,
+  alsoKeys: string[] = [],
+  reviewInMonths: number | null = null,
 ): Promise<void> {
   const { scan, key } = await loadScan(scanId);
-  const check = scan.checks.find((c) => c.checkKey === checkKey);
-  if (!check) throw new FindingError("That check is not part of this scan.", 404);
-  const data = {
-    decision,
-    note: decision ? note?.trim().slice(0, 1000) || null : null,
-    // What the decision was made about, so it can reopen when that changes.
-    decisionFingerprint: decision ? findingFingerprint(check) : null,
-    decisionStatus: decision ? check.status : null,
-    decidedById: user?.id ?? null,
-    decidedAt: new Date(),
-    scanId,
-  };
-  await prisma.pulseFindingState.upsert({
-    where: { workspaceId_targetKey_checkKey: { workspaceId: scan.workspaceId, targetKey: key, checkKey } },
-    create: { workspaceId: scan.workspaceId, targetKey: key, checkKey, ...data },
-    update: data,
-  });
+  if (!scan.checks.some((c) => c.checkKey === checkKey)) throw new FindingError("That check is not part of this scan.", 404);
+  const wanted = new Set([checkKey, ...alsoKeys]);
+  const decidedAt = new Date();
+  const reviewAt = decision && reviewInMonths ? new Date(decidedAt) : null;
+  reviewAt?.setUTCMonth(reviewAt.getUTCMonth() + reviewInMonths!);
+  await prisma.$transaction(scan.checks.filter((c) => wanted.has(c.checkKey)).map((check) => {
+    const data = {
+      decision,
+      note: decision ? note?.trim().slice(0, 1000) || null : null,
+      // What the decision was made about, so it can reopen when that changes.
+      decisionFingerprint: decision ? findingFingerprint(check) : null,
+      decisionStatus: decision ? check.status : null,
+      decidedById: user?.id ?? null,
+      decidedAt,
+      reviewAt,
+      scanId,
+    };
+    return prisma.pulseFindingState.upsert({
+      where: { workspaceId_targetKey_checkKey: { workspaceId: scan.workspaceId, targetKey: key, checkKey: check.checkKey } },
+      create: { workspaceId: scan.workspaceId, targetKey: key, checkKey: check.checkKey, ...data },
+      update: data,
+    });
+  }));
 }
 
 /**
- * Put one finding on the linked client's board. Idempotent: a finding already on the board
- * returns its task rather than adding a second one.
+ * Put a finding on the linked client's board, with the rest of its issue: one problem is one
+ * task, whichever of its checks was clicked. Idempotent: an issue already on the board returns
+ * its task rather than adding a second one, and links any check that joined it since.
  */
 export async function sendFindingToBoard(user: EffectiveUser, scanId: string, checkKey: string): Promise<{ taskId: string; created: boolean }> {
   const { scan, key } = await loadScan(scanId);
   if (!scan.clientId) throw new FindingError("Link this scan to a client first, so the task has a board to go on.", 400);
-  const check = scan.checks.find((c) => c.checkKey === checkKey);
-  if (!check) throw new FindingError("That check is not part of this scan.", 404);
+  if (!scan.checks.some((c) => c.checkKey === checkKey)) throw new FindingError("That check is not part of this scan.", 404);
 
-  const existing = (await getFindingStates(scanId)).states.find((s) => s.checkKey === checkKey);
-  if (existing?.taskId) return { taskId: existing.taskId, created: false };
+  const { states, tasks } = await getFindingStates(scanId);
+  const taskOf = new Map(states.map((s) => [s.checkKey, s.taskId]));
+  // Grouped without tasks, so a sibling already on the board is still seen as the same issue.
+  const issue = buildIssues(withGuidance(scan.checks), states.map((s) => ({ ...s, taskId: null })), []).find((i) => i.checkKeys.includes(checkKey));
+  if (!issue) throw new FindingError("Only a failing or warning check can go on the board.", 400);
 
-  const t = findingTask(check, scan.id);
-  const task = await createTask(user, { clientId: scan.clientId, title: t.title, description: t.description || undefined, priority: t.priority, metadata: t.metadata });
-  await prisma.pulseFindingState.upsert({
-    where: { workspaceId_targetKey_checkKey: { workspaceId: scan.workspaceId, targetKey: key, checkKey } },
-    create: { workspaceId: scan.workspaceId, targetKey: key, checkKey, taskId: task.id, scanId },
-    update: { taskId: task.id, scanId },
-  });
-  return { taskId: task.id, created: true };
+  const live = new Set(tasks.map((t) => t.id));
+  const existing = [checkKey, ...issue.checkKeys].map((k) => taskOf.get(k)).find((id): id is string => Boolean(id && live.has(id)));
+  let taskId = existing;
+  if (!taskId) {
+    const t = issueTask(issue, scan.id);
+    taskId = (await createTask(user, { clientId: scan.clientId, title: t.title, description: t.description || undefined, priority: t.priority, metadata: t.metadata })).id;
+  }
+  const linkTo = taskId;
+  await prisma.$transaction(issue.checkKeys.filter((k) => taskOf.get(k) !== linkTo).map((k) =>
+    prisma.pulseFindingState.upsert({
+      where: { workspaceId_targetKey_checkKey: { workspaceId: scan.workspaceId, targetKey: key, checkKey: k } },
+      create: { workspaceId: scan.workspaceId, targetKey: key, checkKey: k, taskId: linkTo, scanId },
+      update: { taskId: linkTo, scanId },
+    })));
+  return { taskId: linkTo, created: !existing };
+}
+
+/** The decisions a report needs, and nothing about who made them or why: it can be shared publicly. */
+export async function getReportDecisions(scanId: string): Promise<ReportDecisions> {
+  const { scan, key } = await loadScan(scanId);
+  const { states } = (await loadFindingStates(scan.workspaceId, [{ targetKey: key, clientId: null, asOf: scan.createdAt }])).get(key)!;
+  const found = buildFindings(scan.checks, states, []);
+  const keys = (stage: string) => found.filter((f) => f.stage === stage).map((f) => f.check.checkKey);
+  return { accepted: keys("accepted"), notReal: keys("false_positive") };
 }

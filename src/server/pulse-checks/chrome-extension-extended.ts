@@ -151,9 +151,10 @@ export function evaluateExtensionExtendedChecks(snapshot: RepoSnapshot): PulseSc
       checksSender ? "PASS" : "WARN",
       checksSender
         ? "Message handlers inspect the sender before acting."
-        : "Message listeners act on messages without checking `sender`. A content script runs in the page, so any " +
-          "script on that page can post to it — meaning a hostile page can drive whatever privileged action the " +
-          "background worker performs on the content script's behalf." + thinNote,
+        : "Message listeners act on messages without checking `sender`. The background worker holds " +
+          "the extension's permissions, so if a page takes over one of your content scripts, or a site is allowed by " +
+          "`externally_connectable`, it can ask the worker to act for it. Check `sender.id` and the sender's origin " +
+          "before doing anything privileged." + thinNote,
       thin ? "LOW" : "MEDIUM",
     );
   }
@@ -220,8 +221,8 @@ export function evaluateExtensionExtendedChecks(snapshot: RepoSnapshot): PulseSc
         ? "Broad access is requested, but the extension also declares optional host permissions, so at least some " +
           "site access is asked for in context."
         : "The extension requests access to all sites at install time with no optional host permissions. Chrome shows " +
-          "that as 'Read and change all your data on all websites', which is the single largest cause of install " +
-          "abandonment — and store review asks for a justification that a narrower scope would avoid entirely.",
+          "that as 'Read and change all your data on all websites', a warning that " +
+          "puts people off installing. Store review also asks you to justify it, which a narrower scope avoids.",
   );
 
   const contentScripts = Array.isArray(m.content_scripts) ? (m.content_scripts as { matches?: string[] }[]) : [];
@@ -322,15 +323,20 @@ export function evaluateExtensionExtendedChecks(snapshot: RepoSnapshot): PulseSc
   // declarativeNetRequest passed an MV2 manifest that requests webRequestBlocking and no DNR.
   // Source is consulted only when the manifest says nothing either way, and only as code.
   const usesWebRequest = permissions.includes("webRequest") || permissions.includes("webRequestBlocking");
+  // Only the BLOCKING form is restricted; watching requests with `webRequest` is still allowed.
+  // https://developer.chrome.com/docs/extensions/reference/api/webRequest
+  const blocksRequests = permissions.includes("webRequestBlocking");
   const manifestDnr = permissions.some((p) => /^declarativeNetRequest/.test(p)) || "declarative_net_request" in m;
   const usesDnr = manifestDnr ||
     (!usesWebRequest && ctx.files.some((f) => /declarativeNetRequest\s*\.\s*\w+\s*\(/.test(f.code)));
   add(
     "ext_x_declarative_net_request",
     "Network rules use the declarative API",
-    !usesWebRequest && !usesDnr ? "SKIPPED" : usesDnr ? "PASS" : "WARN",
-    !usesWebRequest && !usesDnr
-      ? "The extension does not modify network requests."
+    !blocksRequests && !usesDnr ? "SKIPPED" : usesDnr ? "PASS" : "WARN",
+    !blocksRequests && !usesDnr
+      ? usesWebRequest
+        ? "The extension only observes network requests with webRequest, which Manifest V3 still allows."
+        : "The extension does not modify network requests."
       : usesDnr
         ? "Network modification uses declarativeNetRequest, which Manifest V3 requires and which does not expose " +
           "request contents to the extension."

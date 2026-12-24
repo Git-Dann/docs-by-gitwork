@@ -91,11 +91,11 @@ describe("distance_selling_notice EU gate", () => {
     expect(await statusOf(cal, "cal.com", "distance_selling_notice", true)).toBe("PASS");
   });
 
-  it("still warns a paying EU shop with no distance-selling information", async () => {
+  it("does not fault a shop whose cancellation terms may be at checkout, and does not pass it either", async () => {
     const shop = `<html lang="de"><body><p>Laufschuhe ab €89,00</p></body></html>`;
-    expect(await statusOf(shop, "www.example.de", "distance_selling_notice", true)).toBe("WARN");
+    expect(await statusOf(shop, "www.example.de", "distance_selling_notice", true)).toBe("INCONCLUSIVE");
     const euroPrices = `<html lang="en"><body><p>From €29 per month</p></body></html>`;
-    expect(await statusOf(euroPrices, "shop.example.com", "distance_selling_notice", true)).toBe("WARN");
+    expect(await statusOf(euroPrices, "shop.example.com", "distance_selling_notice", true)).toBe("INCONCLUSIVE");
   });
 });
 

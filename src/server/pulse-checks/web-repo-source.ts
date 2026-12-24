@@ -35,9 +35,11 @@
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
-import { isVendoredPath, stripCStyleComments, sampleCoverage } from "./native-mobile";
+import { isExampleOrFixturePath, isVendoredPath, stripCStyleComments, sampleCoverage } from "./native-mobile";
+import { supabaseSqlCheck } from "./supabase-sql";
+import { supabaseExtrasChecks } from "./supabase-functions";
 import { anyDependency, parsePackageManifest, type PackageManifest } from "./project-shape";
-import { runBodies, stripYamlComments, triggers as ciTriggers } from "./ci-workflows";
+import { runBodies, stripYamlComments, triggers as ciTriggers, withoutTrustedJobs, workflowRunIsTrusted } from "./ci-workflows";
 import { dockerfiles, isDevContainerPath, nonRootVerdict } from "./containers";
 
 /** Below this sampled-file coverage, absence findings self-downgrade to LOW. */
@@ -66,8 +68,6 @@ interface WebContext {
   docsAndScripts: string;
   /** CI workflows and audit-tool config, which are source evidence of a real gate. */
   automation: string;
-  /** SQL / migration files, for the RLS check. */
-  sql: string;
   pkg: PackageManifest | null;
   /** Sampled fraction of the repo's source files (0–1). */
   coverage: number;
@@ -119,7 +119,6 @@ function buildContext(snapshot: RepoSnapshot): WebContext {
   let gitignore = "";
   let docsAndScripts = "";
   let automation = "";
-  let sql = "";
   let pkgText: string | null = null;
 
   for (const [path, text] of snapshot.files) {
@@ -132,8 +131,7 @@ function buildContext(snapshot: RepoSnapshot): WebContext {
       /(^|\/)(?:\.?security|\.?quality|\.?audit|\.?static[-_ ]analysis|\.?secret[-_ ]scan|\.?supply[-_ ]chain|\.?accessibility|\.?browser[-_ ]tests?|\.?dynamic[-_ ]security)\.(ya?ml|json|toml)$/i.test(path)
     ) {
       automation += "\n" + text;
-    } else if (/\.sql$/i.test(path) && !isVendoredPath(path)) sql += "\n" + text;
-    else if (/(^|\/)package\.json$/i.test(path) && !path.includes("/")) pkgText = text;
+    } else if (/(^|\/)package\.json$/i.test(path) && !path.includes("/")) pkgText = text;
     else if (SOURCE_RE.test(path) && !isVendoredPath(path) && !isBundledStaticLibrary(path)) files.set(path, text);
   }
 
@@ -159,7 +157,6 @@ function buildContext(snapshot: RepoSnapshot): WebContext {
     gitignore,
     docsAndScripts,
     automation,
-    sql,
     pkg: parsePackageManifest(pkgText),
     coverage: sampleCoverage(files.size, sourcePaths.length, snapshot.truncated),
     paths: snapshot.paths,
@@ -173,8 +170,11 @@ function absence(ctx: WebContext, check: Omit<PulseScanCheckInput, "confidence">
     confidence: sound ? "HIGH" : "LOW",
     detail: sound
       ? check.detail
-      : `${check.detail} (Based on ${Math.round(ctx.coverage * 100)}% of this project's source files — below the ` +
-        `threshold for a confident "not present anywhere", so this is inconclusive rather than a failure.)`,
+      : check.status === "PASS"
+        // Something was found, or nothing wrong was: how much was read is all there is to add.
+        ? `${check.detail} (Pulse read ${Math.round(ctx.coverage * 100)}% of this project's source files.)`
+        : `${check.detail} (Pulse read ${Math.round(ctx.coverage * 100)}% of this project's source files, too few to ` +
+          `say it is not there at all, so treat this as inconclusive rather than a failure.)`,
   };
 }
 
@@ -185,7 +185,7 @@ function absence(ctx: WebContext, check: Omit<PulseScanCheckInput, "confidence">
  * developer can act on in the next thirty seconds — and it is what stops the
  * finding being argued with, because it can be checked.
  */
-export function sitesMatching(ctx: WebContext, re: RegExp): { count: number; where: string } {
+export function sitesMatching(ctx: WebContext, re: RegExp): { count: number; where: string; paths: string[] } {
   const hits: string[] = [];
   for (const [path, text] of ctx.files) {
     if (re.test(stripCStyleComments(text))) hits.push(path);
@@ -194,6 +194,7 @@ export function sitesMatching(ctx: WebContext, re: RegExp): { count: number; whe
   const more = hits.length - shown.length;
   return {
     count: hits.length,
+    paths: hits,
     where: shown.join(", ") + (more > 0 ? ` (+${more} more)` : ""),
   };
 }
@@ -212,6 +213,32 @@ const PLAINTEXT_REQUEST = new RegExp(
 function sitesMatchingOutsideTests(ctx: WebContext, re: RegExp): { count: number; where: string } {
   const shipped = new Map([...ctx.files].filter(([path]) => !TEST_PATH.test(path) && !/(?:^|\/)(?:fixtures?|mocks?|__mocks__|examples?|docs?)\//i.test(path)));
   return sitesMatching({ ...ctx, files: shipped }, re);
+}
+
+/**
+ * The rules here that need no context to be right: one line in one file settles each. They are
+ * safe to run over every file of a full checkout (code-health/every-file.ts), and when that
+ * happened its answer replaces the sampled one. They speak only when they find something.
+ */
+export const DANGEROUS_CODE_KEYS = [
+  "web_tls_verification_disabled", "web_jwt_verification", "web_allowed_hosts_wildcard",
+  "web_plaintext_api_calls", "pulse_open_redirect", "pulse_ssrf", "pulse_url_secret",
+] as const;
+
+/** A cheap first look: a file that cannot match any of those rules is never kept or parsed. */
+export const MAYBE_DANGEROUS =
+  /rejectUnauthorized|NODE_TLS_REJECT|InsecureSkipVerify|SSL_VERIFYPEER|\bverify\s*=\s*False|ALLOWED_HOSTS|\bjwt\.(?:decode|verify)|\b(?:redirect|location|fetch|get|post|request)\s*\(\s*(?:req|request|params)\b|(?:\(|[:=])\s*["'`]http:\/\/|[?&](?:api[_-]?key|access[_-]?token|auth(?:orization)?|password|secret)=/i;
+
+/** Those rules, over whichever shipped source files are given. */
+export function dangerousCodeChecks(files: Map<string, string>): PulseScanCheckInput[] {
+  const keys = new Set<string>(DANGEROUS_CODE_KEYS);
+  const paths = [...files.keys()];
+  return evaluateWebSourceChecks({ owner: "", repo: "", paths, files, truncated: false, accessible: true }).filter((c) => keys.has(c.checkKey));
+}
+
+/** Source the project wrote and ships: what the rules above may be run over. */
+export function isShippedSource(path: string): boolean {
+  return SOURCE_RE.test(path) && !isVendoredPath(path) && !isExampleOrFixturePath(path) && !TEST_PATH.test(path) && !isBundledStaticLibrary(path);
 }
 
 export function evaluateWebSourceChecks(snapshot: RepoSnapshot): PulseScanCheckInput[] {
@@ -276,6 +303,11 @@ function aiRepositoryReadinessChecks(ctx: WebContext): PulseScanCheckInput[] {
 const SERVER_FRAMEWORK_DEPS = /^(?:next|express|fastify|koa|hono|@hapi\/hapi|@nestjs\/core|@remix-run\/(?:node|react)|nuxt|@sveltejs\/kit|astro|@builder\.io\/qwik-city)$/;
 const SPA_BUNDLER_DEPS = /^(?:vite|react-scripts|@vitejs\/plugin-react|parcel)$/;
 
+// The directive, after any comments. Each comment is matched one way only: up to the first `*/`, or
+// to the end of its line. A looser pattern backtracks exponentially on `/**//**/…` or `//////…`
+// with no directive after it, and the file is a stranger's (§435).
+export const USE_CLIENT = /^\s*(?:\/\/[^\n]*\n\s*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*["']use client["']/;
+
 /**
  * Does this file ship to the browser? Only three things establish that from a
  * repo: a `"use client"` directive, a browser-only directory, or a pure SPA
@@ -285,10 +317,7 @@ const SPA_BUNDLER_DEPS = /^(?:vite|react-scripts|@vitejs\/plugin-react|parcel)$/
  */
 export function shipsToBrowser(path: string, text: string, pkg: PackageManifest | null): boolean {
   if (/\.(?:py|rb|php|go|java|cs)$/i.test(path)) return false;
-  // A block comment is matched up to its first `*/` and no further. The old lazy
-  // `\/\*[\s\S]*?\*\/` inside a repeated group could also stretch across several comments,
-  // which backtracked exponentially on a file of `/**//**/…` with no directive after it (§435).
-  if (/^\s*(?:\/\/[^\n]*\n\s*|\/\*[^*]*\*+(?:[^/*][^*]*\*+)*\/\s*)*["']use client["']/.test(text)) return true;
+  if (USE_CLIENT.test(text)) return true;
   if (/(^|\/)(?:public|static|client|frontend|browser)\//i.test(path)) return true;
   if (/(^|\/)(?:api|server|functions|lambda|backend)\//i.test(path) || /(^|\/)route\.[cm]?[jt]s$/i.test(path)) return false;
   const spa = anyDependency(pkg, SPA_BUNDLER_DEPS) && !anyDependency(pkg, SERVER_FRAMEWORK_DEPS);
@@ -539,15 +568,28 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
     ctx,
     /(?<![\w.$])eval\s*\((?!\s*\))|\b(?:window|globalThis|top|parent|Kernel|binding|TOPLEVEL_BINDING|builtins|__builtins__)\.eval\s*\((?!\s*\))|new\s+Function\s*\(|(?<![\w.$])exec\s*\(\s*["'`]/,
   );
+  // In a browser-only file ("use client") the code runs in the visitor's page, not on the
+  // server, so the worst case is a script running as that visitor.
+  const evalPaths = [...ctx.files].filter(([path]) => evalSites.paths.includes(path));
+  const browserOnly = evalPaths.length > 0 && evalPaths.every(([, text]) => USE_CLIENT.test(text));
+  // Next.js renders "use client" components on the server as well, so what the page's address
+  // carries can reach this code there.
+  const isNext = Boolean(ctx.pkg?.dependencies?.next ?? ctx.pkg?.devDependencies?.next);
+  const fromAddress = evalPaths.some(([, text]) => /(?<![\w.$])(?:eval|new\s+Function)\s*\([^)\n]*\b(?:searchParams|params|query)\b/.test(text));
+  const visitorOnly = browserOnly && !(isNext && fromAddress);
   if (evalSites.count > 0) {
     checks.push({
       category: CATEGORIES.SECURITY,
       checkKey: "web_dynamic_code_execution",
       label: "No dynamic code execution",
-      status: "FAIL",
+      status: visitorOnly ? "WARN" : "FAIL",
       confidence: "MEDIUM",
-      detail:
-        `\`eval\` or \`new Function\` (or \`exec\` on a string) appears in ${evalSites.count} file(s). If any part ` +
+      detail: visitorOnly
+        ? `\`eval\` or \`new Function\` appears in ${evalSites.count} browser-side file(s). Any text from outside ` +
+          `that reaches it runs as the signed-in visitor. ` +
+          (isNext ? `Next.js also renders these components on the server, so call it only after a click or in an effect, never while rendering. ` : "") +
+          `If running typed code is the point (a playground or a test runner), keep it in a sandboxed iframe or a Web Worker.`
+        : `\`eval\` or \`new Function\` (or \`exec\` on a string) appears in ${evalSites.count} file(s). If any part ` +
         `of that string can be influenced from outside, it is arbitrary code execution in your process — with your ` +
         `database credentials and your environment. Almost every real use has a direct replacement: \`JSON.parse\` ` +
         `for data, a lookup table for dispatch, a real parser for expressions.`,
@@ -565,10 +607,15 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
   // self-limiting: with one quote character the quotes alternate, so the span
   // can only end at the literal's own closing quote. That is why the same shape
   // in the mobile families is not a live defect and was left alone.)
-  const shellSites = sitesMatching(
+  const nodeShell = sitesMatching(
     ctx,
-    /shell\s*=\s*True|child_process[\s\S]{0,60}\bexec\s*\(\s*[`'"][^`'"\n]{0,200}?\$\{|\bexec\s*\(\s*`[^`]{0,200}?\$\{|os\.system\s*\(/,
+    /child_process[\s\S]{0,60}\bexec\s*\(\s*[`'"][^`'"\n]{0,200}?\$\{|\bexec\s*\(\s*`[^`]{0,200}?\$\{/,
   );
+  const pyShell = [...ctx.files].filter(([path, text]) => /\.py$/i.test(path) && pythonShellFromValue(text)).map(([path]) => path);
+  const shellSites = {
+    count: nodeShell.count + pyShell.length,
+    where: [nodeShell.where, ...pyShell.slice(0, MAX_SITES_QUOTED)].filter(Boolean).join(", "),
+  };
   if (shellSites.count > 0) {
     checks.push({
       category: CATEGORIES.SECURITY,
@@ -644,8 +691,7 @@ function credentialChecks(ctx: WebContext): PulseScanCheckInput[] {
           ? `\`.gitignore\` covers environment files.`
           : `A \`.gitignore\` exists but has no \`.env\` rule. Nothing is exposed today, but the next person to create ` +
             `a local \`.env\` — or the next AI-assisted change that scaffolds one — commits it without a warning. ` +
-            `This is the second most common finding in AI-built repositories precisely because the file being present ` +
-            `looks like the job is done. Add \`.env\` and \`.env.*\` (excepting \`.env.example\`).`,
+            `Add \`.env\` and \`.env.*\` (excepting \`.env.example\`).`,
     });
   }
 
@@ -677,27 +723,11 @@ function credentialChecks(ctx: WebContext): PulseScanCheckInput[] {
   // Supabase RLS from the REPO side. Pulse already checks this from a live URL;
   // this catches it in the migrations, before anything is deployed.
   const usesSupabase = anyDependency(ctx.pkg, /^@supabase\//) || /supabase/i.test(ctx.source);
-  if (usesSupabase && ctx.sql) {
-    const enablesRls = /ENABLE\s+ROW\s+LEVEL\s+SECURITY/i.test(ctx.sql);
-    const permissive = /USING\s*\(\s*true\s*\)/i.test(ctx.sql);
-    checks.push({
-      category: CATEGORIES.SECURITY,
-      checkKey: "web_supabase_rls_migrations",
-      label: "Row-level security is enabled in migrations",
-      status: !enablesRls ? "FAIL" : permissive ? "WARN" : "PASS",
-      confidence: "MEDIUM",
-      detail: !enablesRls
-        ? `This project uses Supabase and its committed SQL contains no \`ENABLE ROW LEVEL SECURITY\`. Supabase ships ` +
-          `the anon key to the browser BY DESIGN — it is meant to be public — and row-level security is the only ` +
-          `thing standing between that key and your tables. Without it the key is a read (and often write) pass to ` +
-          `every row. AI builders skip this because the app works either way: RLS off produces a working preview, ` +
-          `RLS on makes queries fail until policies exist, which looks like breakage.`
-        : permissive
-          ? `RLS is enabled, but a policy uses \`USING (true)\`, which passes every row. That is security theatre — ` +
-            `the table reports as protected while remaining fully readable. Scope policies to the caller, e.g. ` +
-            `\`auth.uid() = user_id\`, for select, insert, update and delete separately.`
-          : `Row-level security is enabled in the committed migrations with scoped policies.`,
-    });
+  // The SQL has its own budget in the snapshot; without one, whatever SQL was read stands in.
+  const read = ctx.snapshot.sql ?? { files: new Map([...ctx.snapshot.files].filter(([p]) => /\.sql$/i.test(p) && !isVendoredPath(p))), unread: 0 };
+  if (usesSupabase && read.files.size > 0) {
+    const usedByApp = new Set([...ctx.source.matchAll(/\.from\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g)].map((m) => m[1]));
+    checks.push(supabaseSqlCheck({ files: read.files, unread: read.unread, usedByApp }), ...supabaseExtrasChecks(read.files, read.unread));
   }
 
   return checks;
@@ -716,7 +746,8 @@ function frameworkDefaultChecks(ctx: WebContext): PulseScanCheckInput[] {
   // override file, which is exactly what runs in production.
   const DEV_ONLY_SETTINGS = /(^|\/)(?:dev|development|local|test|tests|testing|settings_(?:dev|test))\.py$/i;
   const debugOn = sitesMatching(
-    { ...ctx, files: new Map([...ctx.files].filter(([p]) => !DEV_ONLY_SETTINGS.test(p))) },
+    { ...ctx, files: new Map([...ctx.files].filter(([p]) => /\.py$/i.test(p) && !DEV_ONLY_SETTINGS.test(p))) },
+    // Python only: the same words in another language are a string or a message.
     /DEBUG\s*=\s*True|debug\s*=\s*True|app\.run\([^)]*debug\s*=\s*True/,
   );
   if (debugOn.count > 0) {
@@ -784,8 +815,15 @@ function frameworkDefaultChecks(ctx: WebContext): PulseScanCheckInput[] {
 
   // Wildcard CORS with credentials, read from SOURCE. The API-behaviour family
   // probes a live URL; this catches it in a repo that is not deployed yet.
-  const corsWildcard = /origin\s*[:=]\s*["']\*["']|cors\s*\(\s*\{[^}]*origin\s*:\s*true/i.test(ctx.source);
-  const corsCredentials = /credentials\s*[:=]\s*(true|True)/.test(ctx.source);
+  // Both halves have to be in the same file: a wildcard on a public API and an HTTP client
+  // that sends credentials somewhere else are not one configuration.
+  const CORS_WILDCARD = /origin\s*[:=]\s*["']\*["']|cors\s*\(\s*\{[^}]*origin\s*:\s*true/i;
+  const corsBoth = [...ctx.files]
+    .map(([path, text]) => [path, stripCStyleComments(text)] as const)
+    .filter(([, text]) => CORS_WILDCARD.test(text) && /credentials\s*[:=]\s*(true|True)/.test(text))
+    .map(([path]) => path);
+  const corsWildcard = CORS_WILDCARD.test(ctx.source);
+  const corsCredentials = corsBoth.length > 0;
   if (corsWildcard) {
     checks.push({
       category: CATEGORIES.SECURITY,
@@ -801,6 +839,9 @@ function frameworkDefaultChecks(ctx: WebContext): PulseScanCheckInput[] {
         : `The CORS configuration allows any origin. That is acceptable for genuinely public, unauthenticated data — ` +
           `confirm nothing behind this API relies on cookies or an Authorization header, because switching ` +
           `credentials on later turns this into a full account-data exposure with no other change.`,
+      evidence: corsCredentials
+        ? corsBoth.slice(0, MAX_SITES_QUOTED).join(", ")
+        : sitesMatching(ctx, CORS_WILDCARD).where.slice(0, 200) || undefined,
     });
   }
 
@@ -828,9 +869,13 @@ function frameworkDefaultChecks(ctx: WebContext): PulseScanCheckInput[] {
 function transportChecks(ctx: WebContext): PulseScanCheckInput[] {
   const checks: PulseScanCheckInput[] = [];
 
-  const tlsOff = sitesMatching(
-    ctx,
-    /verify\s*=\s*False|rejectUnauthorized\s*:\s*false|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0|InsecureSkipVerify\s*:\s*true|CURLOPT_SSL_VERIFYPEER\s*,\s*(?:false|0)/i,
+  // `verify=False` is Python's, spelt with a capital: in lower case it is any variable. In a
+  // jwt.decode call it is the signature check, which `web_jwt_verification` reports. Straight after
+  // a backtick it is a sentence about the setting (this file's own guidance), not the setting.
+  // Code that asks for the other side's certificate is inspecting it, which needs a bad one let in.
+  const tlsOff = sitesMatchingOutsideTests(
+    { ...ctx, files: new Map([...ctx.files].filter(([, text]) => !/\bgetPeerCertificate\s*\(/.test(text))) },
+    /(?<!\bjwt\.decode\([^\n]{0,200})(?<!`)\bverify\s*=\s*False\b|(?<!`)\brejectUnauthorized\s*:\s*false\b|(?<!`)NODE_TLS_REJECT_UNAUTHORIZED["']?\]?\s*=\s*["']?0|\bInsecureSkipVerify\s*:\s*true\b|CURLOPT_SSL_VERIFYPEER\s*(?:,|=>)\s*(?:false|FALSE|0)/,
   );
   if (tlsOff.count > 0) {
     checks.push({
@@ -1005,9 +1050,14 @@ const PR_TEXT_IN_RUN =
 export function untrustedWorkflowFindings(workflows: Map<string, string>): { checkout: string[]; privileged: string[] } {
   const checkout: string[] = [];
   const privileged: string[] = [];
-  for (const [path, text] of workflows) {
+  for (const [path, whole] of workflows) {
     const name = path.replace(/^.*\.github\/workflows\//, "");
-    if (!ciTriggers(text).some((t) => t === "pull_request_target" || t === "workflow_run")) continue;
+    const triggers = ciTriggers(whole);
+    const fromFork = triggers.includes("pull_request_target") || (triggers.includes("workflow_run") && !workflowRunIsTrusted(whole, workflows));
+    if (!fromFork) continue;
+    // Judged on the jobs a pull request can reach. That condition reads the workflow_run event,
+    // so it only holds jobs back when that is what started the workflow.
+    const text = triggers.includes("pull_request_target") ? whole : withoutTrustedJobs(whole).text;
     const checksOutPr = PR_HEAD_CHECKOUT.test(text);
     const injects = runBodies(text).some((body) => PR_TEXT_IN_RUN.test(body));
     if (checksOutPr) checkout.push(name);
@@ -1046,6 +1096,43 @@ const KEYBOARD_ASSERTION =
 /** A test that checks roles, accessible names or runs an accessibility engine (axe checks contrast). */
 const SEMANTICS_ASSERTION =
   /\btoHaveNoViolations\b|\bcheckA11y\(|\binjectAxe\(|\bAxeBuilder\b|@axe-core\/|\bjest-axe\b|\bvitest-axe\b|\bcypress-axe\b|\bpa11y\b|\b(?:get|find|query)(?:All)?ByRole\(|\btoHaveAccessibleName\(|\btoHaveAccessibleDescription\(|\btoHaveRole\(|\btoMatchAriaSnapshot\(/;
+
+/** A test that runs an accessibility engine: the part of SEMANTICS_ASSERTION that is a tool. */
+const ACCESSIBILITY_ENGINE =
+  /\btoHaveNoViolations\b|\bcheckA11y\(|\binjectAxe\(|\bAxeBuilder\b|@axe-core\/|\bjest-axe\b|\bvitest-axe\b|\bcypress-axe\b|\bpa11y\b/;
+/** A CI step or script that runs one directly. */
+const ACCESSIBILITY_RUN_IN_CI = /\bpa11y(?:-ci)?\b|\baxe\s+(?:https?:|--)|\baccessibility[-_ ]test\b|\ba11y[-_ ]test\b/i;
+/** Analysers whose command exits non-zero on a finding, so the CI job goes red. */
+const BLOCKING_ANALYSER =
+  /\bsemgrep\s+ci\b|\/semgrep-action@|\bsemgrep\b[^\n]*--error\b|\bbandit\s+-|\bgosec\b|\bbrakeman\b|\bsnyk\s+code\s+test\b|\b(?:sast|static[-_ ]analysis)\b[^\n]{0,240}\b(?:fail|block|threshold)\b/i;
+/** Analysers that upload findings; what blocks is decided outside the repository. */
+const HOSTED_ANALYSER = /github\/codeql-action\/|\bsonar(?:cloud|qube)?-|\bSonarSource\//i;
+/** The step's failure is thrown away. */
+const IGNORES_EXIT = /\|\|\s*(?:true\b|:|exit\s+0\b)|\s--exit-zero\b|\s-no-fail\b|\s--no-exit-on-warn\b/;
+
+/** The CI text without steps and jobs told to carry on when they fail (`continue-on-error: true`,
+ *  GitLab's `allow_failure: true`). Shell lines continued with a backslash are joined. */
+function failingSteps(ciText: string): string {
+  const lines = ciText.replace(/\\\r?\n\s*/g, " ").split("\n");
+  const drop = new Set<number>();
+  // Where a line's key starts: `- run:` holds its key two columns in.
+  const keyColumn = (l: string) => /^\s*(?:-\s+)?/.exec(l)![0].length;
+  const isItem = (l: string) => /^\s*-\s/.test(l);
+  lines.forEach((line, at) => {
+    if (!/^\s*(?:-\s+)?(?:continue-on-error|allow_failure)\s*:\s*["']?true\b/.test(line)) return;
+    const column = keyColumn(line);
+    let from = at;
+    while (from > 0 && !(isItem(lines[from]) && keyColumn(lines[from]) === column)) {
+      const above = lines[from - 1];
+      from--;
+      if (above.trim() !== "" && !isItem(above) && keyColumn(above) < column) break;
+    }
+    let to = at + 1;
+    while (to < lines.length && (lines[to].trim() === "" || (/^\s*/.exec(lines[to])![0].length >= column))) to++;
+    for (let i = from; i < to; i++) drop.add(i);
+  });
+  return lines.filter((_, i) => !drop.has(i)).join("\n");
+}
 
 function scriptsRunning(ctx: WebContext, re: RegExp): string[] {
   return Object.entries(ctx.pkg?.scripts ?? {})
@@ -1096,18 +1183,49 @@ const DELIVERY_EVIDENCE: Record<string, (ctx: WebContext) => DeliveryVerdict> = 
     const runnerConfig = ctx.paths.some((p) => BROWSER_RUNNER_CONFIG.test(p) && !isVendoredPath(p));
     const scripts = scriptsRunning(ctx, /\b(?:playwright\s+test|cypress\s+run|wdio\s+run|testcafe|nightwatch)\b/i);
     const inCi = BROWSER_RUN_IN_CI.test(ctx.ciText) || ciRunsScript(ctx, scripts);
+    // A suite can install the runner in the CI job itself, so it never appears in package.json.
+    const INSTALLS = /\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add)\b[^\n]*\b(?:playwright(?:-core)?|@playwright\/test|cypress|puppeteer(?:-core)?)\b/i;
+    // Installing it is not using it: mermaid and PDF tools need Puppeteer too. After the install,
+    // something named like a test has to run.
+    const RUNS_TEST = /\b(?:node|npx|tsx|ts-node|bun|deno|python3?|pytest|npm|pnpm|yarn|bash|sh)\b[^\n]*(?:\b|[_/-])(?:e2e|smoke|journeys?|specs?|tests?|browser)(?:\b|[_-])/i;
+    const ciFiles = ctx.workflows.size > 0 ? [...ctx.workflows.values()] : [ctx.ciText];
+    const installing = ciFiles.filter((t) => INSTALLS.test(t));
+    const drives = installing.some((t) => t.split("\n").slice(t.split("\n").findIndex((l) => INSTALLS.test(l))).some((l) => !INSTALLS.test(l) && RUNS_TEST.test(l)));
+    if (drives && !inCi) return { status: "PASS", confidence: "MEDIUM", detail: "A CI job installs a browser automation tool (Playwright, Cypress or Puppeteer) and then runs a test script with it." };
     if (inCi) return { status: "PASS", confidence: "HIGH", detail: "A CI step runs browser tests (Playwright, Cypress or similar), so user journeys are exercised in a real browser before release." };
     if (ctx.unreadCi > 0) return { status: "INCONCLUSIVE", confidence: "LOW", detail: `No CI step running browser tests was found in the CI files read, but ${ctx.unreadCi} more were not read.` };
+    if (installing.length > 0) return { status: "INCONCLUSIVE", confidence: "LOW", detail: "A CI job installs a browser automation tool (Playwright, Cypress or Puppeteer), but Pulse could not see it being used to test the product. Some tools install one to draw diagrams or PDFs." };
     if (runnerDep || runnerConfig) {
       return { status: "WARN", confidence: "HIGH", detail: "A browser test runner is set up, but no CI step runs it, so the journeys it covers are not checked before release. Run it in the pull-request workflow." };
     }
     return { status: "WARN", confidence: "HIGH", detail: "This repository has a browser UI and no browser test runner (Playwright, Cypress or similar). Critical journeys such as sign-in and checkout are then only checked by hand." };
   },
+  pulse_static_analysis_blocking: (ctx) => {
+    const ciText = failingSteps(ctx.ciText).split("\n").filter((l) => !IGNORES_EXIT.test(l)).join("\n");
+    const scripts = scriptsRunning(ctx, BLOCKING_ANALYSER).filter((n) => !IGNORES_EXIT.test(` ${ctx.pkg?.scripts?.[n] ?? ""}`));
+    const blocking = ciText.split("\n").some((l) => BLOCKING_ANALYSER.test(l)) || ciRunsScript({ ...ctx, ciText }, scripts);
+    if (blocking) return { status: "PASS", confidence: "MEDIUM", detail: "A CI step runs a static analyser that fails the job when it finds a problem (for example `semgrep ci` or `semgrep --error`). Make that job a required status check so a red result also stops the merge." };
+    if (HOSTED_ANALYSER.test(ctx.ciText)) return { status: "INCONCLUSIVE", confidence: "LOW", detail: "A static analyser runs in CI, but it reports its findings to a dashboard. Whether they block a merge is set in the repository's branch rules or the tool's quality gate, which are not in the code. Check that the rule is on." };
+    if (ctx.unreadCi > 0) return { status: "INCONCLUSIVE", confidence: "LOW", detail: `No blocking static analysis was found in the CI files read, but ${ctx.unreadCi} more were not read, so this is not established.` };
+    return { status: "WARN", confidence: "HIGH", detail: "No CI step runs a static analyser that fails the job on a finding. Run one on every pull request (for example `semgrep scan --error`, or CodeQL with a branch rule that blocks on alerts)." };
+  },
+  pulse_secret_history_scope: (ctx) => {
+    const files = ctx.workflows.size > 0 ? [...ctx.workflows.values()] : [ctx.ciText];
+    const scanned = files.some((t) => /\bgitleaks\b|\btrufflehog\b/i.test(t) && (/\bfetch-depth\s*:\s*["']?0\b/.test(t) || /\bGIT_DEPTH\s*:\s*["']?0\b/.test(t)));
+    if (scanned) return { status: "PASS", confidence: "HIGH", detail: "CI runs a secret scanner (gitleaks or TruffleHog) on a full checkout (`fetch-depth: 0`), so earlier commits are covered as well as the latest." };
+    const keyword = /\b(?:secret[-_ ]scan|secret[-_ ]detection|credential[-_ ]scan)\b[\s\S]{0,240}\b(?:history|full[-_ ]repo|all[-_ ]commits|pull[-_ ]request)\b/i.test(ctx.automation);
+    if (keyword) return { status: "PASS", confidence: "MEDIUM", detail: "The CI configuration describes a secret scan that covers repository history or pull requests." };
+    return { status: "INCONCLUSIVE", confidence: "LOW", detail: "No secret scan of the full history was found in the CI files read. GitHub secret scanning is switched on in the repository settings and leaves no file, so this is not established." };
+  },
+  pulse_accessibility_assertions: (ctx) =>
+    ACCESSIBILITY_RUN_IN_CI.test(ctx.ciText) || ciRunsScript(ctx, scriptsRunning(ctx, ACCESSIBILITY_RUN_IN_CI))
+      ? { status: "PASS", confidence: "HIGH", detail: "A CI step runs an accessibility check against the rendered pages." }
+      : uiAssertionVerdict(ctx, ACCESSIBILITY_ENGINE, "engine", "run an accessibility engine against the rendered page (AxeBuilder, cypress-axe, jest-axe, pa11y)"),
   pulse_accessibility_keyboard: (ctx) => uiAssertionVerdict(ctx, KEYBOARD_ASSERTION, "keyboard", "operate the UI from the keyboard or assert where focus is (userEvent.tab, keyboard.press, toHaveFocus)"),
   pulse_accessibility_semantics: (ctx) => uiAssertionVerdict(ctx, SEMANTICS_ASSERTION, "semantics", "check roles and accessible names or run an accessibility engine (getByRole, toHaveAccessibleName, axe)"),
 };
 
-function uiAssertionVerdict(ctx: WebContext, re: RegExp, what: "keyboard" | "semantics", how: string): DeliveryVerdict {
+function uiAssertionVerdict(ctx: WebContext, re: RegExp, what: "keyboard" | "semantics" | "engine", how: string): DeliveryVerdict {
   if (!hasUi(ctx)) return { status: "SKIPPED", detail: "No browser UI (components, pages or templates) was found in this repository, so UI accessibility tests do not apply." };
   const hit = [...ctx.testFiles].find(([, text]) => re.test(text));
   if (hit) {
@@ -1116,12 +1234,14 @@ function uiAssertionVerdict(ctx: WebContext, re: RegExp, what: "keyboard" | "sem
       confidence: "HIGH",
       detail: what === "keyboard"
         ? `UI tests exercise keyboard operation or focus (for example in ${hit[0]}).`
+        : what === "engine"
+        ? `UI tests run an accessibility engine (for example in ${hit[0]}).`
         : `UI tests check accessible roles and names or run an accessibility engine (for example in ${hit[0]}).`,
     };
   }
   const unread = unreadTests(ctx);
   if ((ctx.testFiles.size === 0 && unread > 0) || unread > ctx.testFiles.size) {
-    return { status: "INCONCLUSIVE", confidence: "LOW", detail: `No test that ${how.split(" (")[0]} was found in the ${ctx.testFiles.size} test files read, but ${unread} more were not read, so this is not established.` };
+    return { status: "INCONCLUSIVE", confidence: "LOW", detail: `No tests that ${how.split(" (")[0]} were found in the ${ctx.testFiles.size} test files read, but ${unread} more were not read, so this is not established.` };
   }
   return {
     status: "WARN",
@@ -1178,6 +1298,8 @@ function automationChecks(ctx: WebContext): PulseScanCheckInput[] {
   // judge — they defer to the gate instead of repeating its finding twice more.
   const dastGate = gates.find(([key]) => key === "pulse_dynamic_security_gate")!;
   const hasDast = has(dastGate[2]);
+  const journeys = DELIVERY_EVIDENCE.pulse_browser_journeys(ctx);
+  const noBrowserTests = journeys.status === "WARN" && /no browser test runner/.test(journeys.detail ?? "");
   for (const [checkKey, label, pattern, passDetail, warnDetail] of gates) {
     const specific = DELIVERY_EVIDENCE[checkKey];
     if (specific) {
@@ -1201,6 +1323,10 @@ function automationChecks(ctx: WebContext): PulseScanCheckInput[] {
       // so it does not depend on which files the sampler happened to read. Formatter-only
       // configs (.prettierrc, tsconfig.json) do not count.
       (checkKey === "pulse_static_analysis_policy" && staticAnalysisConfigPath);
+    if (!enabled && noBrowserTests && (checkKey === "pulse_browser_failure_evidence" || checkKey === "pulse_browser_release_coverage")) {
+      checks.push({ category: CATEGORIES.CODE_QUALITY, checkKey, label, status: "SKIPPED", detail: "Not assessed: this repository has no browser tests, which is reported on its own." });
+      continue;
+    }
     checks.push(absence(ctx, {
       category: CATEGORIES.CODE_QUALITY,
       checkKey,
@@ -1216,6 +1342,48 @@ function automationChecks(ctx: WebContext): PulseScanCheckInput[] {
 }
 
 // ── Executable delivery and abuse safeguards ───────────────────────────────
+
+/** An install hook that fetches something, or runs code written on the command line. A shell
+ *  script committed in the repository (`sh scripts/setup.sh`) is neither. */
+const REMOTE_OR_INLINE =
+  /\b(?:curl|wget|iwr|irm|Invoke-WebRequest)\b|\bpowershell\b(?![^&|;]*-File\b)|\b(?:ba|z)?sh\s+-\w*c\b|\|\s*(?:sudo\s+)?(?:ba|z)?sh\b|\bnode\s+(?:-e|-p|--eval|--print)\b/i;
+
+/** ARG/ENV pairs on every Dockerfile line, continuations joined. An empty value declares a
+ *  name and embeds nothing; `*_FILE` holds a path; `MAX_TOKENS=4096` is a count. */
+function embedsSecretInLayer(docker: string): boolean {
+  for (const line of docker.replace(/\\\r?\n/g, " ").split("\n")) {
+    const declared = /^\s*(?:ARG|ENV)\s+(.*)$/i.exec(line)?.[1];
+    if (!declared) continue;
+    for (const [, name, raw] of declared.matchAll(/([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s"']*)/g)) {
+      const value = raw.replace(/^["']|["']$/g, "").trim();
+      if (!/SECRET|TOKEN|PASSWORD|API_KEY/i.test(name) || value === "") continue;
+      if (/_(?:FILE|PATH|DIR|NAME|HEADER)$/i.test(name) || (/TOKENS|_(?:TTL|LIMIT|LENGTH|TIMEOUT|EXPIRY)$/i.test(name) && /^\d+$/.test(value))) continue;
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Python runs a shell command built from a value: `os.system(...)` or `shell=True` whose
+ *  command is anything other than a fixed string. */
+function pythonShellFromValue(text: string): boolean {
+  const code = text.replace(/^[ \t]*#.*$/gm, "");
+  // The first closing `"""` ends it: a later one belongs to the next string.
+  const FIXED = /^\s*[rRbB]?("""(?:(?!""")[\s\S])*"""|'''(?:(?!''')[\s\S])*'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')\s*(?=[,)])/;
+  for (const m of code.matchAll(/\bos\.system\s*\(/g)) {
+    const arg = code.slice(m.index! + m[0].length, m.index! + m[0].length + 600);
+    // `"cls" if os.name == "nt" else "clear"` picks between fixed strings.
+    const choice = /^\s*(?:"[^"\n]*"|'[^'\n]*')\s+if\s+(?:os\.name|sys\.platform|platform\.system\(\))[^"'\n]*(?:"[^"\n]*"|'[^'\n]*')\s+else\s+(?:"[^"\n]*"|'[^'\n]*')\s*\)/;
+    if (!FIXED.test(arg) && !choice.test(arg)) return true;
+  }
+  for (const m of code.matchAll(/\bshell\s*=\s*True\b/g)) {
+    const before = code.slice(Math.max(0, m.index! - 800), m.index!);
+    const calls = [...before.matchAll(/\b(?:run|call|check_call|check_output|Popen|getoutput|create_subprocess_shell)\s*\(/g)];
+    const call = calls.at(-1);
+    if (!call || !FIXED.test(before.slice(call.index! + call[0].length))) return true;
+  }
+  return false;
+}
 function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
   const checks: PulseScanCheckInput[] = [];
   const workflow = ctx.automation;
@@ -1232,7 +1400,7 @@ function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
       status: untrusted.checkout.length > 0 ? "FAIL" : ctx.unreadCi > 0 ? "INCONCLUSIVE" : "PASS",
       confidence: untrusted.checkout.length > 0 ? "HIGH" : ctx.unreadCi > 0 ? "LOW" : "HIGH",
       detail: untrusted.checkout.length > 0
-        ? `${untrusted.checkout.join(", ")} run on pull_request_target and check out the pull request's own code. That code then runs with the base repository's secrets and token. A protected environment that holds each run for a maintainer's approval reduces this, but Pulse cannot see whether one is enforced. Keep fork code in a plain pull_request workflow.`
+        ? `These workflows run on a trigger that carries the project's own access (pull_request_target or workflow_run) and check out the pull request's own code: ${untrusted.checkout.join(", ")}. That code then runs with the base repository's secrets and token. A protected environment that holds each run for a maintainer's approval reduces this, but Pulse cannot see whether one is enforced. Keep fork code in a plain pull_request workflow.`
         : ctx.unreadCi > 0
           ? `None of the ${ctx.workflows.size} workflows read check out pull-request code under pull_request_target, but ${ctx.unreadCi} CI files were not read.`
           : `None of the ${ctx.workflows.size} workflows check out the pull request's code under pull_request_target.`,
@@ -1245,7 +1413,7 @@ function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
       status: untrusted.privileged.length > 0 ? "FAIL" : ctx.unreadCi > 0 ? "INCONCLUSIVE" : "PASS",
       confidence: untrusted.privileged.length > 0 ? "HIGH" : ctx.unreadCi > 0 ? "LOW" : "HIGH",
       detail: untrusted.privileged.length > 0
-        ? `${untrusted.privileged.join(", ")} run contributor-controlled code (a checked-out pull request, or pull-request text in a shell step) under pull_request_target or workflow_run, in a workflow that also grants write permissions or reads repository secrets. Split the review step from the privileged step into separate workflows.`
+        ? `These workflows run contributor-controlled code (a checked-out pull request, or pull-request text in a shell step) under pull_request_target or workflow_run, and also grant write permissions or read repository secrets: ${untrusted.privileged.join(", ")}. Split the review step from the privileged step into separate workflows.`
         : ctx.unreadCi > 0
           ? `No workflow read combines contributor-controlled code with write permissions or secrets, but ${ctx.unreadCi} CI files were not read.`
           : `None of the ${ctx.workflows.size} workflows combine contributor-controlled code with write permissions or repository secrets.`,
@@ -1289,17 +1457,28 @@ function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
     });
   }
   if (/\bFROM\b/i.test(docker)) {
-    const secretLayer = /\b(?:ARG|ENV)\s+\w*(?:SECRET|TOKEN|PASSWORD|API_KEY)\w*=/i.test(docker);
+    const secretLayer = embedsSecretInLayer(docker);
     checks.push({ category: CATEGORIES.SECRETS_KEYS, checkKey: "pulse_container_secret_layer", label: "Container layers do not embed secrets", status: secretLayer ? "FAIL" : "PASS", confidence: "HIGH", detail: secretLayer ? "A container build argument or environment layer appears to embed a secret." : "No secret-like container layer declaration found." });
   }
   const checksSource = ctx.source;
   const addFail = (key: string, label: string, pattern: RegExp, detail: string) => { const sites = sitesMatching(ctx, pattern); if (sites.count) checks.push({ category: CATEGORIES.SECURITY, checkKey: key, label, status: "FAIL", confidence: "HIGH", detail, evidence: sites.where }); };
-  addFail("pulse_public_storage_policy", "Storage policies do not expose public write access", /(?:storage|bucket)[\s\S]{0,120}(?:public\s*:\s*true|allow\s+(?:read|write)[\s\S]{0,60}\btrue\b)/i, "Source contains a public storage policy pattern.");
+  // The label is about WRITING. `createBucket("avatars", { public: true })` publishes files for
+  // reading, which is how avatars and product images are normally served, so on its own it
+  // proves nothing about who can upload.
+  const openWrites = sitesMatching(ctx, /(?:storage|bucket)[\s\S]{0,400}?\ballow\s+[\w\s,]*\b(?:write|create|update|delete)\b[\w\s,]*(?::\s*if\s+true\b|;)/i);
+  const publicBuckets = sitesMatching(ctx, /(?:storage|bucket)[\s\S]{0,120}\bpublic\s*:\s*true/i);
+  if (openWrites.count > 0) {
+    checks.push({ category: CATEGORIES.SECURITY, checkKey: "pulse_public_storage_policy", label: "Storage policies do not expose public write access", status: "FAIL", confidence: "HIGH", detail: "A storage rule lets anyone write, with no condition on who they are. Anyone can then upload, replace or delete files. Require a signed-in user and check that they own the path.", evidence: openWrites.where });
+  } else if (publicBuckets.count > 0) {
+    checks.push({ category: CATEGORIES.SECURITY, checkKey: "pulse_public_storage_policy", label: "Storage policies do not expose public write access", status: "INCONCLUSIVE", confidence: "LOW", detail: "A storage bucket is created as public, so anyone with a link can read its files. That is normal for avatars and other published images. Who can write to it is set in the storage policies, which were not found in the code read. Check that uploads need a signed-in user and that nothing private is stored there.", evidence: publicBuckets.where });
+  }
   // A user-SUPPLIED value (query string, form body, route param), not the request's own
   // path: djangoproject.com's `redirect(request.path[:-6])` trims "index/" off the current
   // URL and took a HIGH FAIL as an open redirect.
   addFail("pulse_open_redirect", "Redirect targets are allow-listed", /(?:redirect|location)\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:GET|POST|args|form|values|query_params|data|params|query|body)\b|params\[)/i, "A redirect target appears to come directly from request input (a query, form or route parameter).");
-  addFail("pulse_ssrf", "Server-side fetch targets are not user-controlled", /(?:fetch|axios\.(?:get|post)|request)\s*\(\s*(?:req\.(?:query|body|params)|request\.)/i, "A server-side request target appears to come directly from request input.");
+  // Only named user input counts: `fetch(request.clone())` and `fetch(request.url)` are how a
+  // service worker or a proxy passes on the request it was given.
+  addFail("pulse_ssrf", "Server-side fetch targets are not user-controlled", /(?:fetch|axios\.(?:get|post)|request)\s*\(\s*(?:req|request)\.(?:query|body|params|args|GET|POST|form|values|data|json|query_params|nextUrl\.searchParams|headers\.get|cookies)\b/i, "A server-side request target appears to come directly from request input.");
   const webhook = webhookVerdict(ctx);
   if (webhook) checks.push({ category: CATEGORIES.SECURITY, checkKey: "pulse_webhook_replay", label: "Webhooks verify signatures and replay windows", ...webhook });
   // `tools:` alone is any config object; a tool CALL is the trigger. The label names
@@ -1317,7 +1496,7 @@ function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
   }
 
   const scripts = ctx.pkg?.scripts ?? {};
-  const riskyLifecycle = Object.entries(scripts).some(([name, command]) => /^(?:preinstall|install|postinstall|prepare)$/i.test(name) && /\b(?:curl|wget|powershell|bash|sh|node\s+-e)\b/i.test(command));
+  const riskyLifecycle = Object.entries(scripts).some(([name, command]) => /^(?:preinstall|install|postinstall|prepare)$/i.test(name) && REMOTE_OR_INLINE.test(command));
   if (Object.keys(scripts).length > 0) checks.push({ category: CATEGORIES.SECURITY, checkKey: "pulse_install_lifecycle_risk", label: "Install lifecycle hooks avoid remote or inline execution", status: riskyLifecycle ? "FAIL" : "PASS", confidence: "HIGH", detail: riskyLifecycle ? "An install lifecycle hook performs remote or inline execution. Treat it as release code: pin inputs, review it, or remove it." : "No risky install lifecycle execution found in package scripts." });
 
   const urlSecret = sitesMatching(ctx, /https?:\/\/[^\s"'`]+[?&](?:api[_-]?key|access[_-]?token|auth(?:orization)?|password|secret)=/i);

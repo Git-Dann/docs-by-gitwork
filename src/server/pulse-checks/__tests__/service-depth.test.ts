@@ -179,7 +179,14 @@ describe("email", () => {
   });
 
   it("warns on HTML-only mail", () => {
-    expect(at(mail("send({ html: '<p>hi</p>' });"), "mail_x_plaintext_alternative").status).toBe("WARN");
+    const sendgrid = { "package.json": '{"dependencies":{"@sendgrid/mail":"^8"}}', "m.ts": "send({ html: '<p>hi</p>' });" };
+    expect(at(sendgrid, "mail_x_plaintext_alternative").status).toBe("WARN");
+    // Text elsewhere in the project is not the message's text part.
+    expect(at({ ...sendgrid, "button.ts": "const button = { text: 'Save' };" }, "mail_x_plaintext_alternative").status).toBe("WARN");
+  });
+
+  it("does not warn with Resend, which writes the text part from the HTML", () => {
+    expect(at(mail("send({ html: '<p>hi</p>' });"), "mail_x_plaintext_alternative").status).toBe("PASS");
   });
 
   it("passes when a text part is present", () => {

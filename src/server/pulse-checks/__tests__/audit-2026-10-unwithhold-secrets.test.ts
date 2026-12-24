@@ -100,7 +100,8 @@ describe("repo_secret_keys", () => {
       "lib/main.dart": "void main() {}",
     };
     const c = await secretCheck();
-    expect(c.status).toBe("PASS");
+    // Only the likeliest file was read, so this is no all-clear either.
+    expect(c.status).toBe("INCONCLUSIVE");
     expect(c.detail).toMatch(/public by design/);
     expect(c.detail).toMatch(/firebase_options\.dart/);
   });
@@ -128,10 +129,12 @@ describe("repo_secret_keys", () => {
     expect(c.status).toBe("INCONCLUSIVE");
   });
 
-  it("says how many files it read when it passes", async () => {
+  it("says how many files it read, and gives no all-clear when some were not", async () => {
     files = { "src/config.ts": "export const x = 1;", "src/settings.ts": null };
     const c = await secretCheck();
-    expect(c.status).toBe("PASS");
-    expect(c.detail).toMatch(/1 highest-risk file Pulse read \(1 could not be read\)/);
+    expect(c.status).toBe("INCONCLUSIVE");
+    expect(c.detail).toMatch(/only read 1 of 2 text files/);
+    files = { "src/config.ts": "export const x = 1;", "logo.png": null };
+    expect((await secretCheck()).status).toBe("PASS");
   });
 });

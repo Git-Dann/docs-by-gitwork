@@ -71,7 +71,7 @@ describe("operational-depth catalogue contract", () => {
       // forbidden construct it actually sees (default_deny: a declared allow default) still fails.
       if (rule.absentIsUnknown) expect(["INCONCLUSIVE", rule.onMissing], `${rule.key} adverse fixture`).toContain(adverse.status);
       else expect(adverse.status, `${rule.key} adverse fixture`).toBe(rule.onMissing);
-      expect(adverse.detail, `${rule.key} remediation`).toMatch(/Remediation:/);
+      expect(adverse.detail, `${rule.key} remediation`).toMatch(/To fix it:|To be sure:/);
     }
   });
 

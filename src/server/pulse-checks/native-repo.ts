@@ -691,6 +691,28 @@ export function resolveSnapshotShape(
   return "none";
 }
 
+const SQL_CAP = 200;
+
+/** The SQL that builds a Supabase database: every migration and schema file, not tests, seeds or undo scripts. */
+export function supabaseSqlPaths(paths: readonly string[]): string[] {
+  return paths.filter((p) => /(?:^|\/)(?:supabase|migrations|drizzle|prisma|db|database|sql)\/(?:[^/]+\/)*[^/]+\.sql$/i.test(p) &&
+    !/(?:^|\/)(?:tests?|seeds?|snippets|rollbacks?|down)\/|(?:^|[/._-])(?:seeds?|down|rollback)\.sql$/i.test(p) && !isVendoredPath(p) && !isExampleOrFixturePath(p)).sort();
+}
+
+async function readSupabaseSql(owner: string, repo: string, blobs: { path: string; size?: number }[], files: Map<string, string>): Promise<RepoSnapshot["sql"]> {
+  const usesIt = blobs.some((b) => /(?:^|\/)supabase\/(?:migrations\/|config\.toml$)/i.test(b.path)) ||
+    [...files].some(([p, text]) => /(?:^|\/)package\.json$/i.test(p) && /"@supabase\//.test(text));
+  if (!usesIt) return undefined;
+  const size = new Map(blobs.map((b) => [b.path, b.size ?? 0]));
+  const wanted = supabaseSqlPaths(blobs.map((b) => b.path));
+  const sql = new Map<string, string>();
+  await mapLimit(wanted.filter((p) => size.get(p)! <= MAX_BLOB_BYTES).slice(0, SQL_CAP), FETCH_CONCURRENCY, async (path) => {
+    const text = files.get(path) ?? (await fetchText(owner, repo, path));
+    if (text !== null) sql.set(path, text);
+  });
+  return { files: sql, unread: wanted.length - sql.size };
+}
+
 async function buildSnapshot(owner: string, repo: string): Promise<RepoSnapshot> {
   const tree = await safeGithubRequest<GitTreeResponse>(
     `/repos/${owner}/${repo}/git/trees/HEAD?recursive=1`,
@@ -751,7 +773,8 @@ async function buildSnapshot(owner: string, repo: string): Promise<RepoSnapshot>
     if (text !== null) files.set(path, text);
   });
 
-  return { owner, repo, paths, files, truncated: Boolean(tree.truncated), accessible: true };
+  const sql = await readSupabaseSql(owner, repo, blobs, files);
+  return { owner, repo, paths, files, ...(sql ? { sql } : {}), truncated: Boolean(tree.truncated), accessible: true };
 }
 
 // ── Memo ─────────────────────────────────────────────────────────────────────

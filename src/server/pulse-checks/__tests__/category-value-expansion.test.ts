@@ -88,7 +88,9 @@ describe("operational visibility controls", () => {
 
   it("does not infer operational controls from an ordinary product page", async () => {
     const checks = await runObservabilityExtended(context("<main>Product dashboard</main>"));
-    for (const key of ["public_status_page", "incident_subscriptions"]) expect(statusOf(checks, key)).toBe("WARN");
+    expect(statusOf(checks, "incident_subscriptions")).toBe("WARN");
+    // `status_page` reports a missing one; saying it here as well showed one gap twice.
+    expect(statusOf(checks, "public_status_page")).toBe("NOT_APPLICABLE");
   });
 });
 

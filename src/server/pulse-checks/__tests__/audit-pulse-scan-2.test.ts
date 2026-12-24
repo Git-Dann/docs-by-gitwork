@@ -122,7 +122,7 @@ describe("careers_page", () => {
 
 describe("cookie_policy_page", () => {
   it("does not claim the law requires a DEDICATED page", async () => {
-    route = site("/", home(`<a href="/privacy">Privacy</a>`));
+    route = site("/", home(`<a href="/privacy">Privacy</a><script async src="https://www.googletagmanager.com/gtag/js?id=G-1"></script>`));
     const c = await scan("https://site.test");
     expect(c("cookie_policy_page")?.status).toBe("WARN");
     expect(c("cookie_policy_page")?.detail).not.toMatch(/require transparent disclosure of all cookies/);
@@ -139,9 +139,9 @@ describe("cookie_consent", () => {
   it("does not say a banner is required unconditionally (Wikipedia sets no non-essential cookies)", async () => {
     route = site("/", home(`<a href="/about">About</a>`));
     const c = await scan("https://site.test");
-    expect(c("cookie_consent")?.status).toBe("WARN");
+    expect(c("cookie_consent")?.status).toBe("INCONCLUSIVE");
     expect(c("cookie_consent")?.detail).not.toMatch(/required for EU\/UK markets/);
-    expect(c("cookie_consent")?.detail).toMatch(/non-essential/);
+    expect(c("cookie_consent")?.detail).toMatch(/strictly necessary/);
   }, 60_000);
   it("still passes a real banner", async () => {
     route = site("/", home(`<div id="cookie-banner"><p>We use cookies to collect data and improve our services.</p><button>Accept all cookies</button><button>Reject all cookies</button></div>`));
@@ -156,10 +156,10 @@ describe("ccpa_compliance", () => {
     const c = await scan("https://site.test");
     expect(c("ccpa_compliance")?.status).toBe("PASS");
   }, 60_000);
-  it("still warns with no opt-out link, without claiming a universal requirement or leaking entities", async () => {
+  it("cannot tell whether the law applies when there is no opt-out link, without claiming a universal requirement or leaking entities", async () => {
     route = site("/", home(`<a href="/privacy">Privacy</a>`));
     const c = await scan("https://site.test");
-    expect(c("ccpa_compliance")?.status).toBe("WARN");
+    expect(c("ccpa_compliance")?.status).toBe("INCONCLUSIVE");
     expect(c("ccpa_compliance")?.detail).not.toMatch(/&lsquo;|required for California users/);
     expect(c("ccpa_compliance")?.detail).toMatch(/sell or share/);
   }, 60_000);
@@ -194,8 +194,8 @@ describe("country_region_selector", () => {
     const c = await scan("https://site.test");
     expect(c("country_region_selector")?.status).toBe("PASS");
   }, 60_000);
-  it("still warns when no selector exists", async () => {
-    route = site("/", home(`<a href="/about">About</a>`));
+  it("still warns a shop when no selector exists", async () => {
+    route = site("/", home(`<a href="/products/shoe">Shoe</a>`));
     const c = await scan("https://site.test");
     expect(c("country_region_selector")?.status).toBe("WARN");
   }, 60_000);

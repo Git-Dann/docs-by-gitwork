@@ -20,7 +20,10 @@ import {
   type ConsentPhase,
   type ObservedCookie,
 } from "@/server/pulse-checks/consent-tracking";
+import type { StoredReading } from "@/server/pulse-privacy/cookies";
 import type { PulseScanCheckInput } from "@/types/pulse";
+import { COOKIE_WATCH_SCRIPT } from "./cookie-watch-script";
+import { readStored, watchCookieHeaders } from "./stored-items";
 
 const HARD_TIMEOUT_MS = 40_000;
 const NAV_TIMEOUT_MS = 15_000;
@@ -31,6 +34,8 @@ const AFTER_PRESS_MS = 1_500;
 export interface ConsentTrackingResult {
   checks: PulseScanCheckInput[];
   observation: ConsentObservation | null;
+  /** What the first page stored before and after the choice, for the cookie table. Names, never values. */
+  stored?: StoredReading[];
   collectorError?: string;
 }
 
@@ -87,6 +92,7 @@ export async function collectConsent(
   recorder: { current: string[] },
   reload: () => Promise<void>,
   watchMs: number = WATCH_MS,
+  onPhase: (when: StoredReading["when"]) => Promise<void> = async () => undefined,
 ): Promise<ConsentObservation> {
   const stepErrors: Record<string, string> = {};
   const msg = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 140);
@@ -96,6 +102,7 @@ export async function collectConsent(
   let before: ConsentPhase | null = null;
   try {
     before = { requests: [...recorder.current], cookies: await readCookies(page) };
+    await onPhase("BEFORE_CHOICE");
   } catch (e) {
     stepErrors.before = msg(e);
   }
@@ -111,6 +118,7 @@ export async function collectConsent(
       await reload();
       await wait(watchMs);
       afterReject = { requests: [...recorder.current], cookies: await readCookies(page) };
+      await onPhase("AFTER_REJECT");
     } catch (e) {
       stepErrors.reject = msg(e);
     }
@@ -133,6 +141,7 @@ export async function collectConsent(
 /** `markets`: the scan's target markets; analytics is judged more strictly where the EU applies. */
 export async function runConsentTrackingAgent(url: string, markets: string[] = []): Promise<ConsentTrackingResult> {
   let browser: import("puppeteer-core").Browser | null = null;
+  const stored: StoredReading[] = [];
   let timer: NodeJS.Timeout | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new Error("The consent check timed out.")), HARD_TIMEOUT_MS);
@@ -149,6 +158,8 @@ export async function runConsentTrackingAgent(url: string, markets: string[] = [
       page.on("request", (request) => {
         if (recorder.current.length < 2000) recorder.current.push(request.url());
       });
+      await page.evaluateOnNewDocument(COOKIE_WATCH_SCRIPT);
+      const headerCookies = watchCookieHeaders(page);
       await guardBrowserRequests(page);
       const load = async () => {
         try {
@@ -160,11 +171,18 @@ export async function runConsentTrackingAgent(url: string, markets: string[] = [
         }
       };
       await load();
-      return collectConsent(page, page.url() || safeUrl, recorder, load);
+      const home = page.url() || safeUrl;
+      // The table is a bonus: failing to read it must not cost the consent verdict.
+      return collectConsent(page, home, recorder, load, WATCH_MS, async (when) => {
+        const items = await readStored(page, headerCookies).catch(() => null);
+        if (items) stored.push({ url: home, when, items });
+      });
     })();
     work.catch(() => undefined);
     const observation = await Promise.race([work, deadline]);
-    return { checks: evaluateConsentTracking({ ...observation, markets }), observation };
+    // A refusal page that stores nothing says nothing about the site.
+    const showedNothing = observation.blockedPage || (observation.renderedWords < 5 && stored.every((s) => s.items.length === 0));
+    return { checks: evaluateConsentTracking({ ...observation, markets }), observation, stored: showedNothing ? [] : stored };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "the browser could not load the page.";
     return {

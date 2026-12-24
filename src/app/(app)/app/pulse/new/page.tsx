@@ -92,18 +92,23 @@ async function getPageData(workspaceId: string) {
   };
 }
 
-export default async function PulseNewScanPage() {
+export default async function PulseNewScanPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await pageUser();
   if (!user) return null; // a link preview: the page's title and image, and nothing in it
-  const { clients, configuredProviders, activeProvider } = await getPageData(user.workspaceId);
+  const [{ clients, configuredProviders, activeProvider }, params] = await Promise.all([getPageData(user.workspaceId), searchParams]);
+  const param = (key: string) => {
+    const v = params[key];
+    return typeof v === "string" && v.trim() ? v.trim().slice(0, 300) : undefined;
+  };
 
   return (
-    <AppShell title="New scan" subtitle="Validate a client project with Gitwork Pulse.">
+    <AppShell title="New scan" subtitle="Check a live product, its code, or both.">
       <div className="mx-auto w-full max-w-xl px-1 pt-2 sm:pt-6">
         <PulseNewScanForm
           clients={clients}
           configuredProviders={configuredProviders}
           activeProvider={activeProvider}
+          initial={{ url: param("url"), repo: param("repo"), clientId: param("client"), platform: param("platform"), name: param("name") }}
         />
       </div>
     </AppShell>

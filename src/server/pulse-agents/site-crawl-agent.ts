@@ -6,11 +6,16 @@
 // function in pulse-checks/site-crawl.ts.
 //
 // Every request goes through fetchScannableUrl, which runs the SSRF guard on every
-// hop, redirects included. Internal scans only: run-lite-scan.ts gates it on the
+// hop, redirects included. A site whose served HTML is an app shell is read in a headless
+// browser instead (render-agent.ts, same guard on every request), because a plain fetch
+// gets the same empty document for every address. Internal scans only: run-lite-scan.ts gates it on the
 // same switch as the rendered-browser collectors, so the public embed never crawls.
 
 import { fetchScannableUrl } from "@/server/pulse-lite/url-guard";
-import { assertHostResponding, recordTimeout } from "@/server/pulse-checks/host-breaker";
+import { isMateriallyRicher, openPageRenderer, type PageRenderer } from "@/server/pulse-agents/render-agent";
+import { detectAiBuilder } from "@/server/pulse-checks/vibe-code-hygiene";
+import { detectSpaContext, staticTextWordCount } from "@/server/pulse-lite/spa-detect";
+import { recordTimeout } from "@/server/pulse-checks/host-breaker";
 import {
   analysePage,
   classifyPage,
@@ -37,6 +42,7 @@ import {
   type SitemapCheck,
 } from "@/server/pulse-checks/site-crawl";
 import { pageAnchors } from "@/server/pulse-checks/page-claims";
+import { checkExternalLinks, EXTERNAL_LIMITS } from "./external-links";
 import type { PulseScanCheckInput } from "@/types/pulse";
 
 const USER_AGENT = "Gitwork-Pulse/1.0";
@@ -61,6 +67,10 @@ export interface SiteCrawlResult {
 
 interface Budget {
   deadline: number;
+  /** Requests of this crawl that had their full time and got no answer. */
+  timeouts: number;
+  /** Why the last request that got no answer failed. */
+  lastError?: string;
 }
 
 function remaining(budget: Budget): number {
@@ -86,16 +96,25 @@ async function readCapped(res: Response, maxBytes: number): Promise<string> {
   return body.slice(0, maxBytes);
 }
 
-function keptHeaders(res: Response): Record<string, string> {
+function keptHeaders(get: (name: string) => string | null | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const name of KEPT_HEADERS) {
-    const value = res.headers.get(name);
-    if (value !== null) out[name] = value;
+    const value = get(name);
+    if (value !== null && value !== undefined) out[name] = value;
   }
   return out;
 }
 
 /** GET (or HEAD) a URL within the budget. status 0 = failed, timed out or out of budget. */
+/**
+ * Timeouts after which the crawl stops asking. The crawl keeps its own count rather than obeying
+ * the shared host breaker: two slow probes of odd paths by other checks trip that for two
+ * minutes, and the crawl's first request was then refused as "homepage did not answer" on sites
+ * whose homepage the same scan had just read (stripe.com, clearleft.com, cal.com). Its own
+ * timeouts still count towards the shared breaker.
+ */
+const CRAWL_STOPS_AFTER_TIMEOUTS = 4;
+
 async function fetchOne(
   url: string,
   budget: Budget,
@@ -105,13 +124,17 @@ async function fetchOne(
   const full = opts.timeoutMs ?? CRAWL_LIMITS.pageTimeoutMs;
   const timeout = Math.min(full, remaining(budget));
   if (timeout < 500) return empty;
+  if (budget.timeouts >= CRAWL_STOPS_AFTER_TIMEOUTS) {
+    budget.lastError = `the site stopped answering (${budget.timeouts} requests timed out)`;
+    return empty;
+  }
   // A request cut short because the crawl's own budget ran out says nothing about the
   // host, so only a request that had its full time counts towards the host breaker.
   const budgetCut = timeout < full;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
+  const asked = Date.now();
   try {
-    assertHostResponding(url);
     const res = await fetchScannableUrl(
       url,
       {
@@ -122,14 +145,20 @@ async function fetchOne(
       {},
       { followRedirects: opts.follow ?? true },
     ).catch((e) => {
-      if (controller.signal.aborted && !budgetCut) recordTimeout(url);
+      if (controller.signal.aborted && !budgetCut) {
+        budget.timeouts += 1;
+        recordTimeout(url);
+      }
       throw e;
     });
-    const headers = keptHeaders(res);
+    const headers = keptHeaders((name) => res.headers.get(name));
     const body = opts.method === "HEAD" ? "" : await readCapped(res, opts.maxBytes ?? CRAWL_LIMITS.maxBodyBytes);
     if (opts.method === "HEAD") res.body?.cancel().catch(() => {});
-    return { url, finalUrl: res.url || url, status: res.status, contentType: headers["content-type"] ?? "", headers, body };
-  } catch {
+    return { url, finalUrl: res.url || url, status: res.status, contentType: headers["content-type"] ?? "", headers, body, ms: Date.now() - asked };
+  } catch (error) {
+    budget.lastError = controller.signal.aborted
+      ? `no answer within ${Math.round(timeout / 100) / 10}s`
+      : error instanceof Error ? [error.message, error.cause instanceof Error ? error.cause.message : ""].filter(Boolean).join(": ") : String(error);
     return empty;
   } finally {
     clearTimeout(timer);
@@ -176,23 +205,88 @@ async function readSitemapUrls(origin: string, robotsText: string, budget: Budge
   return { read, urls };
 }
 
-export async function runSiteCrawlAgent(homeUrl: string): Promise<SiteCrawlResult> {
-  const budget: Budget = { deadline: Date.now() + CRAWL_LIMITS.totalBudgetMs };
+/** Is this homepage an app shell, whose pages only exist once its JavaScript has run? */
+function drawnByScript(home: FetchedPage): boolean {
+  let host = "";
+  try { host = new URL(home.finalUrl || home.url).hostname; } catch { /* no host */ }
+  return home.status === 200
+    && detectSpaContext({ builder: detectAiBuilder(host, home.body.toLowerCase()), html: home.body, contentType: home.contentType }).isSpa;
+}
+
+interface DrawnSite {
+  home: FetchedPage;
+  catchAll: FetchedPage;
+  read: (url: string) => Promise<FetchedPage>;
+}
+
+/**
+ * Open the homepage and the random address in the browser. Null when no browser starts or
+ * the homepage does not draw anything more than it served, so the caller falls back to the
+ * fetched HTML and the checks say they could not be answered.
+ */
+async function openDrawnSite(renderer: PageRenderer, home: FetchedPage, randomUrl: string, budget: Budget): Promise<DrawnSite | null> {
+  const read = async (url: string, limit: number = CRAWL_LIMITS.renderedPageTimeoutMs): Promise<FetchedPage> => {
+    const timeout = Math.min(limit, remaining(budget));
+    const failed: FetchedPage = { url, finalUrl: url, status: 0, contentType: "", headers: {}, body: "" };
+    if (timeout < 1_500) return failed;
+    const asked = Date.now();
+    const page = await renderer.read(url, timeout);
+    if (page.status === 0) return failed;
+    const headers = keptHeaders((name) => page.headers[name]);
+    return { url, finalUrl: page.finalUrl || url, status: page.status, contentType: headers["content-type"] ?? "", headers, body: page.html.slice(0, CRAWL_LIMITS.maxBodyBytes), ms: Date.now() - asked };
+  };
+  const [drawnHome, catchAll] = await Promise.all([read(home.finalUrl || home.url, CRAWL_LIMITS.renderedHomeTimeoutMs), read(randomUrl)]);
+  if (drawnHome.status !== 200 || !isMateriallyRicher(staticTextWordCount(home.body), staticTextWordCount(drawnHome.body))) return null;
+  return { home: drawnHome, catchAll, read };
+}
+
+export interface SiteCrawlOptions {
+  /** Injected by the tests. */
+  openRenderer?: () => Promise<PageRenderer>;
+}
+
+export async function runSiteCrawlAgent(homeUrl: string, options: SiteCrawlOptions = {}): Promise<SiteCrawlResult> {
+  const budget: Budget = { deadline: Date.now() + CRAWL_LIMITS.totalBudgetMs, timeouts: 0 };
+  let renderer: PageRenderer | null = null;
   try {
-    const home = await fetchOne(homeUrl, budget);
+    let home = await fetchOne(homeUrl, budget);
+    // One dropped connection must not cost the whole crawl.
+    if (home.status === 0) home = await fetchOne(homeUrl, budget);
     if (home.status === 0) {
-      return { checks: siteCrawlUnavailable("the homepage did not answer the crawl."), observation: null, collectorError: "homepage did not answer" };
+      return { checks: siteCrawlUnavailable("the homepage did not answer the crawl."), observation: null, collectorError: `homepage did not answer: ${budget.lastError ?? "no time left"}`.slice(0, 160) };
     }
     const homeBase = home.finalUrl || homeUrl;
     const origin = new URL(homeBase).origin;
 
-    const [robots, catchAll] = await Promise.all([
+    const randomUrl = `${origin}/__pulse_crawl_${Math.random().toString(36).slice(2, 10)}`;
+    const [robots, fetchedCatchAll] = await Promise.all([
       fetchOne(`${origin}/robots.txt`, budget, { maxBytes: 512 * 1024, timeoutMs: 5_000 }),
-      fetchOne(`${origin}/__pulse_crawl_${Math.random().toString(36).slice(2, 10)}`, budget, { maxBytes: 512 * 1024, timeoutMs: 6_000 }),
+      fetchOne(randomUrl, budget, { maxBytes: 512 * 1024, timeoutMs: 6_000 }),
     ]);
     const robotsText = robots.status === 200 && !/<html\b/i.test(robots.body.slice(0, 500)) ? robots.body : "";
     const rules: RobotsRules | null = robotsText ? parseRobots(robotsText) : null;
     const sitemap = await readSitemapUrls(origin, robotsText, budget);
+
+    let catchAll = fetchedCatchAll;
+    let readPage = (url: string): Promise<FetchedPage> => fetchOne(url, budget);
+    let concurrency: number = CRAWL_LIMITS.concurrency;
+    let rendered = false;
+    let ranOutDrawing = () => false;
+    if (drawnByScript(home)) {
+      const drawBudget: Budget = { timeouts: 0, deadline: Math.min(budget.deadline, Date.now() + CRAWL_LIMITS.renderedBudgetMs) };
+      renderer = await (options.openRenderer ?? openPageRenderer)().catch(() => null);
+      const drawn = renderer ? await openDrawnSite(renderer, home, randomUrl, drawBudget) : null;
+      if (drawn) {
+        budget.deadline = Math.min(budget.deadline, drawBudget.deadline + CRAWL_LIMITS.renderedStatusChecksMs);
+        ranOutDrawing = () => remaining(drawBudget) < 1_500;
+        home = drawn.home;
+        // Undrawn, the served answer still says whether this host answers any address with 200.
+        if (drawn.catchAll.status !== 0) catchAll = drawn.catchAll;
+        readPage = (url) => drawn.read(url);
+        concurrency = CRAWL_LIMITS.renderedConcurrency;
+        rendered = true;
+      }
+    }
 
     const homeLinks = analysePage(home.body, home.headers).links;
     const candidates: CrawlCandidate[] = [
@@ -201,12 +295,21 @@ export async function runSiteCrawlAgent(homeUrl: string): Promise<SiteCrawlResul
     ];
     const { selected, robotsBlocked } = selectPages(candidates, homeBase, CRAWL_LIMITS.maxPages - 1, rules);
 
-    const fetched = await pool(selected, CRAWL_LIMITS.concurrency, (c) => fetchOne(c.url, budget));
+    const fetched = await pool(selected, concurrency, (c) => readPage(c.url));
+    // Internal links found on every page that is really a page.
+    const ctx = { home, catchAllBody: catchAll.status === 200 ? catchAll.body : null, rendered };
+    if (rendered) {
+      // A page that drew the "not found" screen is about to be called a broken link: open it
+      // once more, in case its data simply had not arrived.
+      const doubted = fetched.flatMap((page, i) => (classifyPage(page, ctx) === "soft_404" ? [i] : []));
+      const again = await pool(doubted, concurrency, (i) => readPage(selected[i].url));
+      doubted.forEach((i, n) => { if (again[n].status !== 0) fetched[i] = again[n]; });
+    }
     const pages: CrawledPage[] = selected.map((c, i) => ({ fetch: fetched[i], kind: c.kind, source: c.source }));
 
-    // Internal links found on every page that is really a page.
-    const ctx = { home, catchAllBody: catchAll.status === 200 ? catchAll.body : null };
     const readablePages = [home, ...pages.filter((p) => classifyPage(p.fetch, ctx) === "page").map((p) => p.fetch)];
+
+    const pagesCutShort = rendered && ranOutDrawing() && pages.some((p) => p.fetch.status === 0);
 
     // Legal and trust pages, for the checks that ask what the business publishes
     // (crawl-evidence.ts): linked from the pages read, then one hop on from those.
@@ -215,13 +318,18 @@ export async function runSiteCrawlAgent(homeUrl: string): Promise<SiteCrawlResul
       list.flatMap((page) => pageAnchors(page.body).map((a) => ({ href: a.href, text: a.text, base: page.finalUrl || page.url })));
     const readTrust = async (picks: Array<{ url: string; topic: TrustTopic }>) => {
       for (const p of picks) fetchedIds.add(pageIdentity(p.url));
-      const got = await pool(picks, CRAWL_LIMITS.concurrency, (p) => fetchOne(p.url, budget));
+      const got = await pool(picks, concurrency, (p) => readPage(p.url));
       return picks.map((p, i) => ({ fetch: got[i], topic: p.topic }));
     };
     const trustPages = await readTrust(selectTrustPages(linksOn(readablePages), homeBase, fetchedIds, CRAWL_LIMITS.maxTrustPages, rules));
     const trustReadable = trustPages.filter((t) => classifyPage(t.fetch, ctx) === "page").map((t) => t.fetch);
     for (const t of trustReadable) fetchedIds.add(pageIdentity(t.finalUrl || t.url));
     trustPages.push(...await readTrust(selectTrustPages(linksOn(trustReadable), homeBase, fetchedIds, CRAWL_LIMITS.maxTrustSecondHop, rules)));
+    // Other people's sites are asked at the same time as this site's own links, so they add little.
+    const externalWork = checkExternalLinks(
+      readablePages.map((p) => ({ url: p.finalUrl || p.url, links: analysePage(p.body, p.headers).links })),
+      homeBase, undefined, Math.min(EXTERNAL_LIMITS.budgetMs, Math.max(0, remaining(budget))),
+    ).catch(() => undefined);
     const linkSources = new Map<string, { url: string; from: Set<string> }>();
     for (const page of readablePages) {
       const base = page.finalUrl || page.url;
@@ -264,7 +372,9 @@ export async function runSiteCrawlAgent(homeUrl: string): Promise<SiteCrawlResul
       return { url, status: res.status };
     });
 
+    const externalLinks = await externalWork;
     const observation: CrawlObservation = {
+      ...(externalLinks ? { externalLinks } : {}),
       home,
       pages,
       catchAll: catchAll.status === 0 ? null : { status: catchAll.status, body: catchAll.body },
@@ -272,12 +382,15 @@ export async function runSiteCrawlAgent(homeUrl: string): Promise<SiteCrawlResul
       linksFound: allLinks.length,
       sitemap: { read: sitemap.read, urlCount: sitemap.urls.length, checks: sitemapChecks },
       robotsBlocked,
-      budgetExhausted: remaining(budget) <= 0,
+      budgetExhausted: remaining(budget) <= 0 || pagesCutShort,
+      ...(rendered ? { rendered } : {}),
       trustPages,
     };
     return { checks: evaluateSiteCrawl(observation), observation };
   } catch (error) {
     const message = error instanceof Error ? error.message : "crawl failed";
     return { checks: siteCrawlUnavailable("the crawl could not run."), observation: null, collectorError: message.slice(0, 160) };
+  } finally {
+    await renderer?.close();
   }
 }

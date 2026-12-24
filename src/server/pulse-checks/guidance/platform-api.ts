@@ -1,0 +1,236 @@
+import type { GuidanceTable } from "./types";
+
+/** API quality: the server code, live API responses and the public API docs. */
+export const PLATFORM_API_GUIDANCE: GuidanceTable = {
+  // ── Read from the source ─────────────────────────────────────────────────
+  "api_x_input_validation_schema": {
+    problem: "Data sent to the server is not visibly checked against set rules",
+    why: "Unexpected input can crash a page, save broken records, or change a field the person should not control, such as their own role.",
+    fix: "Describe each request with a schema and reject anything that does not fit: `const data = schema.parse(await req.json())` with Zod in Next.js, `zValidator` in Hono, or a Pydantic model in FastAPI. Return 400 with the field at fault, and pass only the parsed data to the database, never the raw body. Start with routes that change accounts, money or permissions.",
+    effort: "M",
+  },
+  "api_x_pagination": {
+    problem: "Lists appear to be returned in full, without pages",
+    why: "This works with test data and slows down as customers add more. Eventually a busy customer's page times out, and it is usually your largest customer.",
+    fix: "Return a limited number of rows with a way to ask for more: in Prisma `findMany({ take: 50, cursor: { id }, skip: 1, orderBy: { id: \"asc\" } })`, or `.range(0, 49)` in Supabase. Include a `nextCursor` in the reply. Load a list with 10,000 test rows to confirm it stays quick. Lists that are always short need no change.",
+    effort: "M",
+  },
+  "api_x_idempotency": {
+    problem: "Repeating a request may carry out the action twice",
+    why: "When a phone loses signal, apps try again. Without a safeguard the customer can be charged twice or end up with two orders.",
+    fix: "Accept an `Idempotency-Key` header on requests that create or charge, and return the first result when the same key arrives again. Pass one to Stripe too: `stripe.paymentIntents.create(params, { idempotencyKey: order.id })`. Have the client create the key once per attempt by the person, not once per retry. Send the same request twice and confirm one record exists.",
+    effort: "M",
+  },
+  "api_x_versioning": {
+    problem: "The API has no visible version number",
+    why: "Nice to have if only your own app uses it. If customers or a mobile app rely on it, a change can break them with no way to stay on the old behaviour.",
+    fix: "Put a version in the path before outsiders depend on it, for example `/api/v1/orders`, and keep v1 working while you introduce v2. Adding optional fields does not need a new version; removing or renaming them does. Leave internal routes as they are.",
+    effort: "S",
+  },
+  "api_x_timeout_on_outbound": {
+    problem: "Calls to other services have no visible time limit",
+    why: "If a service you rely on hangs, your customers' pages hang with it, and enough stuck requests can bring down the whole site.",
+    fix: "Give every outside call a limit: `fetch(url, { signal: AbortSignal.timeout(10_000) })`, `axios.create({ timeout: 10_000 })`, or `requests.get(url, timeout=10)` in Python. Decide what the customer sees when it is reached. Test by pointing the call at an address that never answers and checking your page still responds.",
+    effort: "S",
+  },
+  "api_x_retry_backoff": {
+    problem: "Failed calls appear to be retried straight away",
+    why: "Repeating at once hits a struggling service harder and can keep it down for longer. It can also use up your own allowance with that provider.",
+    fix: "Wait longer after each failure, with some randomness, and stop after about 3 to 5 tries: `await sleep(Math.random() * Math.min(30_000, 500 * 2 ** attempt))`. Libraries such as `p-retry` or Python's `tenacity` do it for you. Retry only timeouts, 429 and 5xx, honour `Retry-After`, and never blindly repeat a payment.",
+    effort: "S",
+  },
+  "api_depth_response_schema": {
+    problem: "API responses are not visibly checked before they are sent",
+    why: "Private fields can slip into a reply when a new column is added to the database, and nobody notices because the page still looks right.",
+    fix: "Choose the fields you return rather than sending the whole record: a Prisma `select`, or `publicUserSchema.parse(user)`, since a Zod object drops keys it does not list. FastAPI does this with `response_model`. Start with anything returning users or accounts, and test that `passwordHash` and internal notes never appear.",
+    effort: "M",
+  },
+  "api_depth_page_size_cap": {
+    problem: "No upper limit was found on how many records can be requested",
+    why: "Someone could ask for a million rows at once, slowing the service for everyone, or copy your whole catalogue in one go.",
+    fix: "Limit the size on the server whatever is asked for: `const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 100)`, or `z.coerce.number().int().min(1).max(100).default(50)`. Note the maximum in your API docs. Test with `?limit=1000000`: you should get 100 rows or a clear 400.",
+    effort: "S",
+  },
+  "api_depth_cursor_validation": {
+    problem: "Page markers in the API may be accepted without being checked",
+    why: "The marker that asks for the next page comes from the caller. If it is trusted as it is, a changed one can cause errors or reach rows it should not.",
+    fix: "Encode the cursor as one opaque value, for example base64url of `{ createdAt, id }`, then decode and check it with a schema, returning 400 when it is malformed. Sign it with an HMAC if it carries filters. Always apply the signed-in customer's own filter as well as the cursor. Test with a random string.",
+    effort: "S",
+  },
+  "api_depth_conditional_requests": {
+    problem: "The code does not show a way to skip sending unchanged data",
+    why: "Nice to have: when nothing has changed, the server can say so instead of sending everything again. That saves time and data for people on phones.",
+    fix: "Send an `ETag` header on large or often repeated reads, and answer 304 with no body when `If-None-Match` matches. Express already does this for `res.json` and `res.send`, so check a live response first. Use `Cache-Control: private, no-cache` for signed-in data so it is always checked again. Confirm a repeat request returns 304.",
+    effort: "M",
+  },
+  "api_depth_request_deadline": {
+    problem: "Requests to the server have no visible overall time limit",
+    why: "A few very slow requests can use up every available connection, so all your customers wait even though only one page is at fault.",
+    fix: "Set a limit where requests arrive: `export const maxDuration = 30` on Vercel, `proxy_read_timeout 30s` in nginx, or `connect-timeout` middleware in Express. Give the database one as well, such as `statement_timeout = '15s'` in Postgres. Move longer work to a background job. If your host already enforces a limit, note its value.",
+    effort: "S",
+  },
+  "api_depth_webhook_replay_window": {
+    problem: "Old webhook messages may be accepted again",
+    why: "Someone who gets hold of one genuine message could send it again later, repeating a payment or an update. Checking its age closes that gap.",
+    fix: "Use the provider's own verifier, which checks age as well as signature: `stripe.webhooks.constructEvent` allows 5 minutes by default, and Svix's `wh.verify` does the same. For your own webhooks, sign the timestamp together with the body and reject anything older than 5 minutes. Store the event ID too, so a quick repeat is ignored.",
+    effort: "S",
+  },
+  "api_depth_idempotency_persisted": {
+    problem: "Repeat-request keys do not appear to be saved safely",
+    why: "If the key is only held in memory, or saved after the work is done, two requests arriving together can both go through. The customer then pays or orders twice.",
+    fix: "Create a table with a unique constraint on `(account_id, idempotency_key)` and insert the key before doing the work, using `ON CONFLICT DO NOTHING`. If no row was inserted, return the saved response, or 409 while the first is still running. Keep keys for at least 24 hours. Test by sending two identical requests at the same moment.",
+    effort: "M",
+  },
+  "api_depth_contract_validation_ci": {
+    problem: "The API description is not visibly checked for breaking changes",
+    why: "A renamed field can break a customer's integration or your own mobile app without any test failing. An automatic comparison catches it before release.",
+    fix: "Keep an OpenAPI or GraphQL schema in the repository and add a CI step: `oasdiff breaking base.yaml openapi.yaml --fail-on ERR` for REST, or `graphql-inspector diff` for GraphQL, and `spectral lint openapi.yaml` for mistakes. If only your own website uses the API and both ship together, shared TypeScript types may be enough.",
+    effort: "M",
+  },
+  "pulse_request_body_limit": {
+    problem: "No size limit was found on data sent to the server",
+    why: "Someone could send a very large request to fill the server's memory and slow or stop the site for everyone.",
+    fix: "Set one limit for ordinary requests, for example `express.json({ limit: \"100kb\" })`, `bodyLimit: 1048576` in Fastify, or `client_max_body_size 1m;` in nginx. Allow more only on upload routes, or send files straight to storage with a signed link. Your host may already cap it; Vercel Functions stop at 4.5 MB. Post a file over the limit and expect 413.",
+    effort: "S",
+  },
+  // ── Read from live responses ─────────────────────────────────────────────
+  "api_rate_limit_headers": {
+    problem: "API replies do not say how many requests are left",
+    why: "Developers using your API cannot slow down in time, so their integration fails suddenly when it reaches a limit. This matters only if other people build on it.",
+    fix: "Return `RateLimit-Limit`, `RateLimit-Remaining` and `RateLimit-Reset`, and `Retry-After` with every 429. In Express, `express-rate-limit` adds them with `standardHeaders: true`; `@upstash/ratelimit` returns the numbers for you to set. Missing headers do not prove there is no limit, so confirm one exists. Check with `curl -i`.",
+    effort: "S",
+  },
+  "api_response_content_type": {
+    problem: "An API reply does not say what kind of data it contains",
+    why: "Browsers and other software then have to guess. A wrong guess can break an integration or, in some cases, let harmful content run.",
+    fix: "Send `Content-Type: application/json` on JSON replies, along with `X-Content-Type-Options: nosniff`. `Response.json(data)` in Next.js and `res.json(data)` in Express set the type for you, so look for a route writing raw bytes with `res.end`. Check with `curl -i` on the address Pulse scanned.",
+    effort: "S",
+  },
+  "api_request_correlation": {
+    problem: "API replies carry no reference number for support to look up",
+    why: "When a customer reports a failed request, your team has to search the logs by time and guess which one was theirs.",
+    fix: "Create an ID for each request with `crypto.randomUUID()`, include it in every log line, and return it as `X-Request-Id`. Reuse one your proxy already sends, after checking its length and characters. Show it in error messages so people can quote it. OpenTelemetry's `traceparent` does the same job across several services.",
+    effort: "S",
+  },
+  "api_cache_policy": {
+    problem: "An API reply does not say whether it may be stored",
+    why: "Browsers and networks then decide for themselves. Customers may see old information, and private data could be kept somewhere it should not be.",
+    fix: "Set `Cache-Control` on every route: `no-store` for private or account data, and something like `public, max-age=60, stale-while-revalidate=300` for data that is the same for everyone. Never use `public` where the reply depends on who is signed in. Confirm with `curl -i` on a private and a public endpoint.",
+    effort: "S",
+  },
+  "api_error_machine_readable": {
+    problem: "API errors come back as a web page or plain text",
+    why: "Software calling the API expects data it can read. When it gets a page instead, the integration fails with a confusing message and developers contact support.",
+    fix: "Return JSON for unknown API paths too, with the right status, for example 404 and `{ \"error\": { \"code\": \"not_found\", \"message\": \"No such endpoint\" } }`. In Next.js add a catch-all `app/api/[...path]/route.ts`; in Express add a final handler under `/api`. Test with `curl -i https://yourdomain/api/does-not-exist`.",
+    effort: "S",
+  },
+  "api_endpoint_broken": {
+    problem: "Part of the site's API is returning a server error",
+    why: "A feature on the page is calling something that fails, so visitors may see missing content or a button that does nothing.",
+    fix: "Open the address listed in this finding and look up the same time in your server logs or error tracker. Common causes are a missing environment variable in production, a database migration that has not run, or a missing parameter. If the route needs input, return 400 rather than 500 when it is absent. Request it again and confirm the 5xx has gone.",
+    effort: "M",
+  },
+  "api_endpoint_incomplete": {
+    problem: "An API error shows internal details of the server",
+    why: "File paths and code traces tell an attacker how the system is built and where to look for weaknesses. Customers just see a confusing message.",
+    fix: "Catch errors in one place, log the full detail on the server, and send back a short message with a reference number. In Express, add a final `(err, req, res, next)` handler and run with `NODE_ENV=production`; in Django set `DEBUG = False`; in Laravel set `APP_DEBUG=false`. Repeat the request from this finding and check that no path or stack trace appears.",
+    effort: "S",
+  },
+  "api_endpoint_unverified": {
+    problem: "The site refers to an API address that was not found",
+    why: "It may be a leftover link, in which case nobody is affected, or a feature that quietly fails for visitors. It is worth a quick look.",
+    fix: "Search the code for the path in this finding. If nothing uses it, delete the reference. If something does, check the spelling, that the route was deployed, and whether it accepts only POST, since a GET can then answer 404. Use the feature with the browser's network tab open and confirm there are no 404s.",
+    effort: "S",
+  },
+  "api_health_status_endpoint": {
+    problem: "No health check address was found",
+    why: "Monitoring services need a simple page to ask \"are you working?\". Without one, you may hear about an outage from customers first.",
+    fix: "Add `GET /api/health` that returns 200 and `{ \"status\": \"ok\" }` when the app can run `SELECT 1` on the database within a second or two, and 503 when it cannot. Include no versions or secrets. Point an uptime monitor at it. If you have one at another address, nothing is missing.",
+    effort: "S",
+  },
+  "graphql_depth_limiting": {
+    problem: "No limit on complex GraphQL queries could be seen",
+    why: "GraphQL lets a caller ask for data inside data many levels deep. One such request can use enough of the server to slow it for everyone.",
+    fix: "Reject queries beyond about 10 levels and add a cost limit: GraphQL Armor covers both for Apollo Server and GraphQL Yoga, and `graphql-depth-limit` covers depth alone. Limit page sizes inside lists too. If only your own app calls the API, allow just its saved (persisted) queries. Test by nesting a query 20 levels deep: it should be refused.",
+    effort: "S",
+  },
+  "openapi_spec_served": {
+    problem: "No machine-readable API description was found at the usual address",
+    why: "With one, developers and AI tools can build against your API without copying from the docs by hand. This matters only if you offer a public API.",
+    fix: "Publish an OpenAPI 3.1 file at `/openapi.json` and link to it from the docs. FastAPI serves one already; for others generate it from your schemas with `@asteasolutions/zod-to-openapi`, `@nestjs/swagger` or similar, so it stays in step with the code. Check it with `npx @redocly/cli lint openapi.json`. Leave out internal endpoints.",
+    effort: "M",
+  },
+  // ── Read from the public docs or page ────────────────────────────────────
+  "api_versioning_present": {
+    problem: "The page does not mention an API version",
+    why: "Developers want to know that their integration will not break without warning. A version number is the usual promise. It matters only if others use your API.",
+    fix: "State the current version and its base address in the docs, for example `https://api.example.com/v1`, and explain what counts as a breaking change. If you version by header or date instead, as Stripe does, show an example request with it.",
+    effort: "S",
+  },
+  "api_rate_limit_documented": {
+    problem: "The page does not say how many API requests are allowed",
+    why: "Without a number, developers find the limit by hitting it, often when their own customers are busy.",
+    fix: "Add a short section to the API docs with the limit per key and per plan, for example \"100 requests a minute\", what a 429 reply looks like, and how long to wait using `Retry-After`. Say how to ask for more. Check the numbers against your actual configuration.",
+    effort: "S",
+  },
+  "api_auth_method_documented": {
+    problem: "The page does not explain how to sign in to the API",
+    why: "It is the first thing a developer needs. If they cannot make one successful request in a few minutes, many will give up.",
+    fix: "Show where to create a key and one full request that can be copied, such as `curl https://api.example.com/v1/me -H \"Authorization: Bearer YOUR_KEY\"`, with the reply it gives. Explain that keys belong on a server, never in a browser or mobile app. Describe the 401 reply too.",
+    effort: "S",
+  },
+  "api_error_rfc7807": {
+    problem: "The page does not mention the standard format for API errors",
+    why: "Nice to have: a shared format, called Problem Details, lets developers handle your errors with code they already have. A clear format of your own is also fine.",
+    fix: "If you are starting fresh, return errors as `application/problem+json` with `type`, `title`, `status` and `detail`, plus your own `code`. The current standard is RFC 9457, which replaced RFC 7807. If you already have a consistent format, keep it and document it with an example for each status.",
+    effort: "M",
+  },
+  "api_pagination_documented": {
+    problem: "The page does not explain how to fetch long lists",
+    why: "A developer who does not know there are more pages will quietly process only the first one, and your customer's data will be incomplete.",
+    fix: "Document the parameters (`limit` and `cursor`), the default and maximum size, and how to tell there are no more results, such as `nextCursor: null`. Include a short loop that fetches every page, and say what order results come in.",
+    effort: "S",
+  },
+  "api_filtering_sorting": {
+    problem: "The page does not mention filtering or sorting API results",
+    why: "Without it, developers download everything and search it themselves, which is slower for them and puts more load on you.",
+    fix: "Support the few filters people really need, for example `?status=paid&created_after=2026-01-01&sort=-created_at`, and list them in the docs. Accept only named fields from a fixed list, never a column name passed straight to the database, and add an index for each one.",
+    effort: "M",
+  },
+  "api_webhook_docs": {
+    problem: "The page does not describe webhooks",
+    why: "Webhooks tell a customer's system when something happens. Without them, or without clear docs, developers keep asking your API every few seconds instead.",
+    fix: "If you send webhooks, list each event with a sample message, show how to check the signature with code, and state your retry schedule and time limit. If you do not, a service such as Svix can handle signing, retries and the customer's settings page. Skip this if nobody integrates with you.",
+    effort: "M",
+  },
+  "api_sandbox_test_mode": {
+    problem: "The page does not mention a way to test safely",
+    why: "Nice to have: developers prefer to try an API without touching real customers or money. A test area makes them quicker and saves you from cleaning up test data.",
+    fix: "Offer separate test keys with a clear prefix, such as `sk_test_`, that work on their own data and never send real emails or charges. If that is too much, provide a free test workspace. Explain in the docs how the test version differs from the live one.",
+    effort: "L",
+  },
+  "api_sdk_packages": {
+    problem: "The page does not mention ready-made code libraries",
+    why: "Nice to have: a library saves each developer from writing the same connection code. Good docs with copyable examples matter more.",
+    fix: "Start with the language your customers use most, often TypeScript or Python, and generate the library from your OpenAPI file with a tool such as OpenAPI Generator or Speakeasy. Publish it to npm or PyPI from CI with each API release, so it does not fall behind.",
+    effort: "L",
+  },
+  "api_versioned_changelog": {
+    problem: "The page does not link to a list of API changes",
+    why: "When something stops working, developers look for what changed. If they cannot find out, they contact support.",
+    fix: "Publish a dated page listing what was added, changed, deprecated or removed, with breaking changes marked clearly, and link to it from the API docs. Offer an RSS feed or email for people who rely on it. Add the entry in the same pull request as the change.",
+    effort: "S",
+  },
+  "api_deprecation_policy": {
+    problem: "The page does not say how old API features are retired",
+    why: "Businesses that build on you need time to adapt. Without a stated notice period, they cannot judge the risk of relying on your API.",
+    fix: "Write down how much notice you will give, for example 6 months, and how you will tell people. During that time send a `Deprecation` header (RFC 9745) and a `Sunset` header (RFC 8594) with the end date on the affected endpoints, plus a `Link` to the migration guide. Email the owners of keys still calling them.",
+    effort: "S",
+  },
+  "api_sla_documented": {
+    problem: "The page does not state an uptime commitment for the API",
+    why: "Larger customers ask what happens if your service goes down before they depend on it. Smaller ones are usually happy with a status page.",
+    fix: "Measure your real uptime for a few months first, then publish a target you already beat, such as 99.9% a month, how it is measured and what you offer if you miss it. Have your solicitor review it, because it becomes a contract term. Until then, link to a public status page.",
+    effort: "M",
+  },
+};

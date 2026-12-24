@@ -48,6 +48,12 @@ export interface ExtendedCheckContext {
    * pageResult.html.
    */
   contentHtml?: string;
+  /**
+   * Set only in the visitor's view of the page (visitorView in pulse-scan-extended.ts), where
+   * `pageResult.html` is the rendered DOM: the HTML as served, for comparing a probed path's
+   * raw body with this page's.
+   */
+  servedHtml?: string;
   // Jurisdiction context (optional — additive). `targetMarkets` are user-declared,
   // `detectedMarkets` are auto-detected from the page, `effectiveMarkets` is the
   // resolved set used for filtering (declared if any, else detected). Modules can

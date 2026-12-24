@@ -84,7 +84,7 @@ export async function runMissingPagesExtended(ctx: ExtendedCheckContext): Promis
   // A status alone cannot prove a page exists (soft-routed hosts answer 200 with
   // their homepage), so each path must answer with a page that names its topic.
   // In-page <a href>/content signals still count on their own.
-  const homeTitle = pageTitle(html) || null;
+  const homeTitle = pageTitle(ctx.servedHtml ?? html) || null;
   const probe = (path: string, topic: RegExp) => probeTopicPage(httpsUrl, path, topic, homeTitle);
   const [
     legalState, securityState, apiDocsState, sysReqState, roadmapState,

@@ -13,7 +13,7 @@ import { parseWorkspaceBranding } from "@/lib/workspace-branding";
 import {
   GITWORK_IDENTITY,
   careIntakeAddress,
-  pulseReportFooter,
+  reportBrand,
   rebrandValue,
   supplierSignatureVariable,
   supportAuthorLabel,
@@ -167,8 +167,9 @@ describe("another business's documents never say Gitwork", () => {
     expect(clientArchiveFolderNameFor(acme)).toBe("Acme Studio Ltd Client Archives");
   });
 
-  it("the Pulse report footer", () => {
-    expect(pulseReportFooter(acme)).toBe("Confidential · Prepared by Acme Studio Ltd · acme.test");
+  it("who a Pulse report is from", () => {
+    expect(reportBrand(acme)).toMatchObject({ companyName: "Acme Studio Ltd", href: expect.stringContaining("acme.test") });
+    expect(JSON.stringify(reportBrand(acme))).not.toMatch(/gitwork/i);
   });
 
   it("Care: who a reply is from, the intake address, the draft prompt", () => {
@@ -201,7 +202,7 @@ describe("Gitwork-unchanged: the same builders, as Gitwork", () => {
     expect(supplierSignatureVariable(GITWORK_IDENTITY)).toBe("Gitwork Signature");
     expect(signoffBrandLabel(GITWORK_IDENTITY)).toBe("Docs by Gitwork");
     expect(signoffBrandToggleLabel(GITWORK_IDENTITY)).toBe("Show Gitwork branding block");
-    expect(pulseReportFooter(GITWORK_IDENTITY)).toBe("Confidential · Prepared by Gitwork · foundry.gitwork.co.uk");
+    expect(reportBrand(GITWORK_IDENTITY)).toBeUndefined();
     expect(supportAuthorLabel(GITWORK_IDENTITY)).toBe("Gitwork Support");
     expect(careIntakeAddress(GITWORK_IDENTITY, "big-client")).toBe("support+big-client@gitwork.co.uk");
     expect(supportDraftSystemPrompt(GITWORK_IDENTITY)).toContain(

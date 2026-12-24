@@ -73,7 +73,7 @@ export function pageTitleVerdict(rawTitle: string): { status: "WARN" | "INCONCLU
   if (PLACEHOLDER_TITLES.test(title)) {
     return { status: "WARN", detail: `The page title is a framework placeholder ("${title}"), so it is the same on every page that keeps it — WCAG 2.4.2 requires a title that describes this page.` };
   }
-  return { status: "INCONCLUSIVE", detail: `Page title: "${title}". Whether it is unique needs the site's other pages, which a single-page scan does not read.` };
+  return { status: "INCONCLUSIVE", detail: `Page title: "${title}". Whether another page repeats it is judged by the check "Every page has its own title", which reads the site's other pages.` };
 }
 
 export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseScanCheckInput[]> {
@@ -115,12 +115,18 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
 
   // Decorative images may deliberately use alt=""; every other image needs a
   // programmatic alternative (WCAG 1.1.1).
-  const images = html.match(/<img\b[^>]*>/gi) ?? [];
+  // Markup only: a tag written inside a script's text, a template or a comment is not on the page
+  // (techcrunch.com carries an escaped `<img src=\"…">` in a string).
+  const markup = html.replace(/<!--[\s\S]*?-->/g, " ").replace(/<(script|template|style|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\b[^>]*>/gi, " ");
+  const images = markup.match(/<img\b[^>]*>/gi) ?? [];
+  // A framework fills these in: `:alt='item.title'` (allbirds.co.uk), `v-bind:alt`, `[alt]`.
+  const boundAlt = /\s(?:(?:v-bind|x-bind)?:|\[(?:attr\.)?)alt\]?\s*=/i;
   // A bare `alt` is an empty alt; `data-alt` is not an alt. Images removed from the accessibility
   // tree (aria-hidden, role=presentation/none, display:none / visibility:hidden tracking pixels)
   // or named by a non-empty aria-label/aria-labelledby need no alt attribute.
   const imagesWithoutAlt = images.filter((image) =>
     !hasAttribute(image, "alt")
+    && !boundAlt.test(image)
     && !hasProgrammaticName(image)
     && !isAriaHidden(image)
     && !/^(?:presentation|none)$/i.test((attributeValue(image, "role") ?? "").trim())
@@ -133,12 +139,14 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
   });
 
   // Icon-only controls are especially easy to ship without an accessible name.
-  const buttons = html.match(/<button\b[^>]*>[\s\S]*?<\/button>/gi) ?? [];
+  const buttons = markup.match(/<button\b[^>]*>[\s\S]*?<\/button>/gi) ?? [];
   const unnamedButtons = buttons.filter((button) => {
     // An aria-hidden button is outside the accessibility tree and needs no name; whether it is
     // focusable is reported separately by aria_hidden_not_focusable.
     if (isAriaHidden(button.match(/^<button\b[^>]*>/i)?.[0] ?? "")) return false;
     if (/\baria-(?:label|labelledby)\s*=|\btitle\s*=/i.test(button)) return false;
+    // An image's alt text names the button around it.
+    if (/<img\b[^>]*\salt\s*=\s*(?:"\s*[^"\s]|'\s*[^'\s])/i.test(button)) return false;
     return button.replace(/<[^>]+>/g, " ").replace(/&nbsp;/gi, " ").trim().length === 0;
   });
   checks.push({
@@ -148,7 +156,7 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
     evidence: unnamedButtons.length ? unnamedButtons.slice(0, 3).join("\n").slice(0, 500) : undefined,
   });
 
-  const frames = html.match(/<iframe\b[^>]*>/gi) ?? [];
+  const frames = markup.match(/<iframe\b[^>]*>/gi) ?? [];
   // Frames that are display:none / visibility:hidden / aria-hidden (e.g. the GTM <noscript> iframe)
   // are never exposed to assistive technology and need no title.
   const untitledFrames = frames.filter((frame) => !(attributeValue(frame, "title") ?? "").trim() && !isAriaHidden(frame) && !inlineStyleHides(frame));
@@ -159,7 +167,7 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
     evidence: untitledFrames.length ? untitledFrames.slice(0, 3).join("\n").slice(0, 500) : undefined,
   });
 
-  const dialogs = html.match(/<(?:dialog\b|[^>]+\brole=["']dialog["'][^>]*)>/gi) ?? [];
+  const dialogs = markup.match(/<(?:dialog\b|[^>]+\brole=["']dialog["'][^>]*)>/gi) ?? [];
   const unnamedDialogs = dialogs.filter((dialog) => !/\baria-(?:label|labelledby)\s*=|\btitle\s*=/i.test(dialog));
   checks.push({
     category: CATEGORIES.ACCESSIBILITY, checkKey: "dialogs_have_names", label: "Dialogs have accessible names",
@@ -168,7 +176,7 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
     evidence: unnamedDialogs.length ? unnamedDialogs.slice(0, 3).join("\n").slice(0, 500) : undefined,
   });
 
-  const hiddenBlocks = html.match(/<([a-z][\w-]*)\b[^>]*\saria-hidden\s*=\s*(?:"\s*true\s*"|'\s*true\s*'|true(?=[\s/>]))[^>]*>[\s\S]*?<\/\1>/gi) ?? [];
+  const hiddenBlocks = markup.match(/<([a-z][\w-]*)\b[^>]*\saria-hidden\s*=\s*(?:"\s*true\s*"|'\s*true\s*'|true(?=[\s/>]))[^>]*>[\s\S]*?<\/\1>/gi) ?? [];
   const hiddenFocusable = hiddenBlocks.filter((block) => {
     const openingTag = block.match(/^<[^>]*>/)?.[0] ?? "";
     // A hidden / inert / display:none container takes its descendants out of the tab order too.
@@ -182,10 +190,17 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
       return true;
     });
   });
+  // A closed menu, search box or dialog is written exactly like this and hidden by its stylesheet,
+  // which takes its controls out of the tab order too (clearleft.com, techcrunch.com). Only an
+  // element no stylesheet can single out (no class, no id) is proved by the markup alone.
+  const provedVisible = hiddenFocusable.filter((block) => {
+    const openingTag = block.match(/^<[^>]*>/)?.[0] ?? "";
+    return !hasAttribute(openingTag, "class") && !hasAttribute(openingTag, "id");
+  });
   checks.push({
     category: CATEGORIES.ACCESSIBILITY, checkKey: "aria_hidden_not_focusable", label: "aria-hidden content contains no focusable controls",
-    status: hiddenFocusable.length === 0 ? "PASS" : "FAIL",
-    detail: hiddenFocusable.length === 0 ? "No focusable control was found inside aria-hidden content." : `${hiddenFocusable.length} aria-hidden region(s) contain controls that are focusable in the page markup. Unless a stylesheet hides them (display:none or visibility:hidden), keyboard users can land on controls that screen readers are instructed to ignore; remove the control from tab order or do not hide its parent (WCAG 4.1.2).`,
+    status: hiddenFocusable.length === 0 ? "PASS" : provedVisible.length > 0 ? "FAIL" : "INCONCLUSIVE",
+    detail: hiddenFocusable.length === 0 ? "No focusable control was found inside aria-hidden content." : provedVisible.length === 0 ? `${hiddenFocusable.length} aria-hidden region(s) contain links or buttons. This is how a closed menu or dialog looks, and it is fine if the stylesheet hides it (display:none or visibility:hidden), which the markup does not show. To check, press Tab through the page and make sure focus never disappears.` : `${hiddenFocusable.length} aria-hidden region(s) contain controls that are focusable in the page markup. Unless a stylesheet hides them (display:none or visibility:hidden), keyboard users can land on controls that screen readers are instructed to ignore; remove the control from tab order or do not hide its parent (WCAG 4.1.2).`,
     evidence: hiddenFocusable.length ? hiddenFocusable.slice(0, 2).join("\n").slice(0, 500) : undefined,
   });
 
@@ -260,8 +275,8 @@ export async function runWcagChecks(ctx: ExtendedCheckContext): Promise<PulseSca
   checks.push({ category: CATEGORIES.ACCESSIBILITY, checkKey: "session_timeout_warning", label: "Session timeout warning", status: ctx.ctx.isAuthEnabled ? (hasTimeoutWarning ? "PASS" : "WARN") : "PASS", detail: ctx.ctx.isAuthEnabled ? (hasTimeoutWarning ? "Session timeout warning detected." : "Authenticated app detected but no session timeout warning — WCAG 2.2.1 requires warning users before a session expires and giving them a way to extend it.") : "Not applicable — no auth detected." });
 
   // HTML parsing errors (basic check for unclosed tags)
-  const unclosedDiv = (html.match(/<div/gi) ?? []).length;
-  const closedDiv = (html.match(/<\/div>/gi) ?? []).length;
+  const unclosedDiv = (markup.match(/<div\b/gi) ?? []).length;
+  const closedDiv = (markup.match(/<\/div\s*>/gi) ?? []).length;
   const divMismatch = Math.abs(unclosedDiv - closedDiv) > 5;
   checks.push({ category: CATEGORIES.ACCESSIBILITY, checkKey: "valid_html_parsing", label: "No obvious HTML parsing errors", status: divMismatch ? "WARN" : "PASS", detail: divMismatch ? `Significant div tag imbalance detected (${unclosedDiv} open, ${closedDiv} close) — malformed HTML can cause screen readers to misinterpret page structure.` : "HTML tag structure appears balanced." });
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
+import { Button } from "@/components/ui/button";
 import { DispatchIcon } from "@/components/dispatch/dispatch-icon";
 import { useDispatchAvailable } from "@/hooks/use-dispatch";
 import { openDispatch } from "@/lib/dispatch/open";
@@ -40,5 +41,21 @@ export function AskDispatchAboutTask({ clientSlug, taskId }: { clientSlug: strin
     >
       <DispatchIcon className="h-5 w-5" />
     </button>
+  );
+}
+
+/** On a finished Pulse scan: opens Dispatch on the scan's client with a first question written, not sent. */
+export function AskDispatchAboutScan({ clientSlug, projectName }: { clientSlug: string; projectName: string }) {
+  const available = useDispatchAvailable();
+  if (!available) return null;
+  return (
+    <Button
+      variant="secondary"
+      size="sm"
+      leadingIcon={<DispatchIcon className="h-4 w-4" />}
+      onClick={() => openDispatch({ clientSlug, prompt: `Look at the latest Pulse scan of ${projectName}. What should we fix first, and why?` })}
+    >
+      Ask Dispatch
+    </Button>
   );
 }

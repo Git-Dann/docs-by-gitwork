@@ -3,14 +3,15 @@
 import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import Link from "next/link";
-import { ArrowLeftIcon, ArrowPathIcon, ClipboardDocumentCheckIcon, ClipboardDocumentIcon, DocumentArrowDownIcon, DocumentTextIcon, EllipsisHorizontalIcon, EnvelopeIcon, LinkIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowLeftIcon, ArrowPathIcon, ClipboardDocumentCheckIcon, ClipboardDocumentIcon, DocumentArrowDownIcon, DocumentTextIcon, EllipsisHorizontalIcon, EnvelopeIcon, LinkIcon } from "@heroicons/react/24/outline";
+import { AskDispatchAboutScan } from "@/components/dispatch/ask-dispatch";
 import { PulseScanStatusBadge } from "@/components/pulse/pulse-shared";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { actionMenuItem, actionMenuPanel } from "./scan-helpers";
 import type { ScanView } from "./use-scan-view";
 
 export function renderScanToolbar(v: ScanView) {
-  const { canActAsAgency, copied, emailError, emailModalOpen, emailMsg, emailSent, emailTo, emailing, generatingProposal, handleCopy, handleDownloadPdf, handleGenerateProposal, handleRescan, handleSendEmail, handleShare, handleUnshare, isShared, llm, pdfPending, proposalGenError, reportUrl, rescanning, scan, setEmailError, setEmailModalOpen, setEmailMsg, setEmailSent, setEmailTo, shareError, sharing, unsharing } = v;
+  const { canActAsAgency, copied, emailError, emailModalOpen, emailMsg, emailSent, emailTo, emailing, exportError, exporting, generatingProposal, handleCopy, handleDownloadPdf, handleExport, handleGenerateProposal, handleRescan, handleSendEmail, handleShare, handleUnshare, isShared, llm, pdfPending, proposalGenError, reportUrl, rescanning, scan, setEmailError, setEmailModalOpen, setEmailMsg, setEmailSent, setEmailTo, shareError, sharing, unsharing } = v;
   return (
     <>
       {/* Email-this-audit modal */}
@@ -52,10 +53,16 @@ export function renderScanToolbar(v: ScanView) {
             <ArrowLeftIcon className="h-4 w-4" />
             All scans
           </Link>
-          <PulseScanStatusBadge status={scan.status} />
+          {/* A finished scan says so by having a score; only the other states need a word. */}
+          {scan.status !== "COMPLETED" && <PulseScanStatusBadge status={scan.status} />}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Fix, then scan again, is the loop this page exists for, so it is not in the menu. */}
+          <Button variant="secondary" size="sm" onClick={handleRescan} loading={rescanning} leadingIcon={<ArrowPathIcon className="h-4 w-4" />}>
+            Scan again
+          </Button>
+          {scan.clientSlug && <AskDispatchAboutScan clientSlug={scan.clientSlug} projectName={scan.projectName} />}
           {llm && canActAsAgency && (
             scan.generatedProposalId ? (
               <Link href={`/app/docs/${scan.generatedProposalId}`}>
@@ -106,12 +113,6 @@ export function renderScanToolbar(v: ScanView) {
             </MenuButton>
             <MenuItems anchor="bottom end" className={actionMenuPanel}>
               <MenuItem>
-                <button type="button" className={actionMenuItem} onClick={handleRescan} disabled={rescanning}>
-                  <ArrowPathIcon className="h-4 w-4 text-[var(--text-4)]" />
-                  {rescanning ? "Re-scanning…" : "Re-scan"}
-                </button>
-              </MenuItem>
-              <MenuItem>
                 <Link href={`/app/pulse/${scan.id}/report`} target="_blank" rel="noopener noreferrer" className={actionMenuItem}>
                   <DocumentTextIcon className="h-4 w-4 text-[var(--text-4)]" />
                   Report
@@ -123,6 +124,18 @@ export function renderScanToolbar(v: ScanView) {
                   {pdfPending ? "Preparing PDF…" : "PDF"}
                 </button>
               </MenuItem>
+              {([
+                ["csv", "Findings as CSV", true],
+                ["sarif", "Findings as SARIF", Boolean(scan.inputGithubRepo)],
+                ["sbom", "Bill of materials", Boolean(scan.inputGithubRepo)],
+              ] as const).map(([format, words, show]) => show && (
+                <MenuItem key={format}>
+                  <button type="button" className={actionMenuItem} onClick={() => handleExport(format)} disabled={exporting !== null}>
+                    <ArrowDownTrayIcon className="h-4 w-4 text-[var(--text-4)]" />
+                    {words}
+                  </button>
+                </MenuItem>
+              ))}
               {canActAsAgency ? (
                 <MenuItem>
                   <button
@@ -139,6 +152,12 @@ export function renderScanToolbar(v: ScanView) {
           </Menu>
         </div>
       </div>
+
+      {(exporting || exportError) && (
+        <p role="status" className={exportError ? "text-right text-xs text-[var(--danger-500)]" : "text-right text-xs text-[var(--text-3)]"}>
+          {exportError ?? (exporting === "sbom" ? "Reading the lockfiles and looking up licences. This can take a minute." : "Making the file…")}
+        </p>
+      )}
 
       {(isShared && reportUrl) || shareError || proposalGenError ? (
         <div className="flex flex-wrap items-center justify-end gap-2">

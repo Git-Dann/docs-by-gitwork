@@ -267,8 +267,8 @@ describe("7/8 — one support floor for both checks", () => {
       expect(xp(s, "xp_dependency_maintenance")?.status).toBe("WARN");
     }
   });
-  it("PASSes 0.86.x and 0.88.0 on both", () => {
-    for (const v of ["0.86.1", "^0.88.0"]) {
+  it("PASSes 0.87.x and 0.89.0 on both", () => {
+    for (const v of ["0.87.1", "^0.89.0"]) {
       const s = snap({ "package.json": pkg({}, v), "src/App.tsx": "x" });
       expect(rn(s, "rn_version_supported")?.status).toBe("PASS");
       expect(xp(s, "xp_dependency_maintenance")?.status).toBe("PASS");

@@ -101,6 +101,7 @@ export const NOT_SECRET_FIELDS: Record<string, string> = {
   "AiUsageLog.cacheWriteTokens": "a count",
   "AiUsageLog.totalTokens": "a count",
   "DevSignalAssessment.tokenExpiresAt": "a date",
+  "PulseJourney.secretNames": "what each saved secret is called; the values are in secretsEncrypted",
   "Workspace.platformAiKeysAllowed": "a setting",
   "Workspace.turnstileSiteKey": "Turnstile's public site key",
 };

@@ -91,9 +91,12 @@ export interface ScanContext {
   target: ScanTarget;
   /** Features the scan established. A feature not in the set is treated as absent. */
   features: ReadonlySet<ProductFeature>;
+  /** The address opens on a sign-in page, so there is no public page to judge. */
+  signInPage?: boolean;
 }
 
 export type HiddenReason =
+  | "sign_in_page"        // about a public site, and the address opens on a sign-in page
   | "not_this_artefact"   // measures something other than what was scanned
   | "not_this_platform"   // the question does not apply to this product type
   | "feature_absent"      // about a feature the product does not have
@@ -122,6 +125,20 @@ export const SCAN_NOTE_KEYS: ReadonlySet<string> = new Set([
   "repo_accessible",
   "target_content_accessible",
   "spa_content_rendered_for_scan",
+]);
+
+/**
+ * Questions about a product's public site: is there an About page, a trial button, enough text
+ * to rank. Asked of a sign-in page they accuse every web app scanned by its app address, so
+ * there they are left out unless the answer is good. Everything about safety, speed,
+ * accessibility and the law is still asked. `marketing_content` rules are covered already.
+ */
+const PUBLIC_SITE_QUESTIONS: ReadonlySet<string> = new Set([
+  "about_page", "contact_page", "faq_page", "pricing_page", "changelog", "documentation", "status_page",
+  "free_trial_cta", "annual_billing_signal", "demo_booking_signal", "app_marketplace_listed", "money_back_signal",
+  "social_community_link", "social_twitter_site", "social_org_logo_schema", "organization_schema",
+  "has_word_count", "internal_links_present", "meta_robots", "structured_data", "crawl_noindex_key_pages",
+  "aeo_structured_data_valid", "aeo_llms_txt", "has_sitemap", "aeo_sitemap",
 ]);
 
 export const WEB_PLATFORMS: ReadonlySet<PulsePlatform> = new Set(["WEB_APP", "SAAS", "MARKETING_SITE", "OTHER"]);
@@ -198,6 +215,11 @@ export function decideRelevance(
   const isPresenceSite = ctx.target.kind === "website" && !WEB_PLATFORMS.has(ctx.platform);
   const platformOk = isPresenceSite ? rule.presence : rule.platforms.includes(ctx.platform);
   if (!platformOk) return { show: false, reason: "not_this_platform" };
+
+  if (ctx.signInPage && ctx.target.kind === "website" && check.status !== "PASS"
+    && (rule.feature === "marketing_content" || PUBLIC_SITE_QUESTIONS.has(check.checkKey))) {
+    return { show: false, reason: "sign_in_page" };
+  }
 
   if (rule.feature && !ctx.features.has(rule.feature)) return { show: false, reason: "feature_absent", feature: rule.feature };
   return { show: true };

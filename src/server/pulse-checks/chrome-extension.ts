@@ -498,7 +498,7 @@ export function evaluateExtensionManifest(m: Record<string, unknown>, surface: "
           `"Read and change all your data on all websites", which suppresses installs` +
           (surface === "store"
             ? `. `
-            : `, and it is the most common reason a Web Store review is held for justification. `) +
+            : `, and Web Store review asks you to justify it. `) +
           `Some extensions genuinely need it (dark mode, ad blocking, a password manager filling forms on any site). ` +
           `It also means one compromised dependency in this extension can read every page the user opens. ` +
           (surface === "store" ? `If this extension does not need every site, list` : `List`) +
@@ -927,7 +927,6 @@ function extensionCodeChecks(snapshot: RepoSnapshot): PulseScanCheckInput[] {
   const checks: PulseScanCheckInput[] = [];
   const { files, coverage } = extensionSourceFiles(snapshot);
   if (files.length === 0) return checks;
-  const source = files.map((f) => f.text).join("\n");
   // Identifier-level questions (an innerHTML assignment, a listener, a sender check) are asked
   // of CODE, so filter-list data and scriptlet argument strings that merely contain the word
   // — uBOL's generated rulesets ship "/skin|insertAdjacentHTML|netflix/" as data — are not calls.
@@ -1002,17 +1001,14 @@ function extensionCodeChecks(snapshot: RepoSnapshot): PulseScanCheckInput[] {
   // URL parameter named "auth-token" in one file and an unrelated chrome.storage.local in another.
   const tokenWrite = files.find((f) => TOKEN_STORAGE_WRITE_RE.test(f.text));
   if (tokenWrite) {
-    const usesSession = /storage\.session/.test(source);
     checks.push({
       category: CATEGORIES.SECRETS_KEYS,
       checkKey: "ext_token_storage",
       label: "Auth tokens are stored with appropriate lifetime",
-      status: usesSession ? "PASS" : "WARN",
+      // Judged on the write itself: using storage.session for something else does not move this token.
+      status: "WARN",
       confidence: "MEDIUM",
-      detail: usesSession
-        ? `\`chrome.storage.session\` is in use — it is memory-backed and cleared when the browser closes, which is ` +
-          `the right home for a short-lived token.`
-        : `${tokenWrite.path} writes an auth token to \`chrome.storage.local\`/\`sync\`, which persist to disk ` +
+      detail: `${tokenWrite.path} writes an auth token to \`chrome.storage.local\`/\`sync\`, which persist to disk ` +
           `unencrypted in the browser profile and — for \`sync\` — are replicated to every device signed into that ` +
           `Chrome profile. Anything with access to the profile directory can read them. Use ` +
           `\`chrome.storage.session\` for tokens, and prefer \`chrome.identity.getAuthToken\` so Chrome holds the ` +

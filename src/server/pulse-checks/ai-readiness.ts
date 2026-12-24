@@ -187,7 +187,7 @@ export async function runAiReadinessChecks(
     label: "EU AI Act transparency disclosure",
     status: hasAiActDisclosure ? "PASS" : "WARN",
     detail: hasAiActDisclosure
-      ? "AI-generated content disclosure detected — meets EU AI Act transparency requirements."
+      ? "The page tells people that AI is involved. Whether that is enough for Article 50 of the EU AI Act depends on where the notice appears and what the AI does, which Pulse does not judge."
       : "No AI content disclosure detected. The EU AI Act (2024) requires that users be informed when interacting with AI-generated content.",
   });
 
@@ -207,11 +207,12 @@ export async function runAiReadinessChecks(
     category: CATEGORY,
     checkKey: "ai_provider_detected",
     label: "AI provider detected on page",
-    status: providers.length > 0 ? "PASS" : "WARN",
+    // Information about the product, not a standard it can miss.
+    status: providers.length > 0 ? "PASS" : "NOT_APPLICABLE",
     detail:
       providers.length > 0
         ? `AI providers detected: ${providers.join(", ")}.`
-        : "AI signals detected but no specific provider identified — checks above are based on general AI patterns.",
+        : "The page does not name an AI provider. There is no need to.",
   });
 
   return checks;
@@ -224,7 +225,7 @@ const AI_OBSERVABILITY_HOSTS = /\b((?:[a-z0-9-]+\.)*(?:helicone\.ai|langfuse\.co
  * string inside an inline script. A link to the vendor's site in the page text is not use.
  */
 export function aiObservabilityHost(html: string): string | null {
-  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) ?? [];
+  const scripts = html.match(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi) ?? [];
   for (const tag of scripts) {
     const src = /\bsrc\s*=\s*["']([^"']+)["']/i.exec(tag)?.[1];
     const haystack = src ? src : tag.replace(/^<script\b[^>]*>/i, "");

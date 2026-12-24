@@ -1,5 +1,6 @@
 import { CATEGORIES, type CheckCategory } from "./pulse-checks/categories";
 import { privacyNoticeRightsChecks } from "./pulse-checks/privacy-notice-rights";
+import { isKnownVendorHost, isPolyfillIo } from "./pulse-checks/third-party-hosts";
 import { applyLanguageApplicability, languageTechStack } from "@/server/pulse-checks/repo-language";
 import { errorMonitoringTool, hostingPlatformOf, isFirstPartyHost, RESPONSE_TIME_FAIL_MS, responseTimeVerdict } from "@/server/pulse-checks/web-basics";
 import { detectCi, detectDependencyUpdates, detectLinter, detectTests, type Detection, type RepoBasicsInput } from "@/server/pulse-checks/repo-basics";
@@ -16,6 +17,9 @@ import {
 import { computeScoreBreakdown } from "./pulse-checks/score-breakdown";
 import { detectAiBuilder } from "./pulse-checks/vibe-code-hygiene";
 import { parseSetCookieHeader } from "./pulse-checks/security-extended";
+import { isBrokenLink, repairChain } from "./pulse-checks/tls-health";
+import { spfLookupVerdict, txtValue } from "./pulse-checks/spf-lookups";
+import { domainRegistrationCheck } from "./pulse-checks/domain-registration";
 import { adminExposureVerdict, probeAdminPaths } from "./pulse-checks/admin-exposure";
 import { nonCardPaymentMethods, paymentAssurance, priceCurrencies, stripeUseOnPage, webhookRouteIsLive } from "./pulse-checks/payment-page-evidence";
 import { socialProofEvidence } from "./pulse-checks/page-evidence";
@@ -23,7 +27,7 @@ import { detectDataLayer, envFilesVerdict } from "./pulse-checks/repo-data-and-e
 import { detectSpaContext, isEmptyShell as isEmptyRenderShell, reclassifySpaChecks, staticTextWordCount } from "./pulse-lite/spa-detect";
 import { effectiveFrameAncestors, permitsEveryOrigin } from "./pulse-checks/csp-sources";
 import { analyzeHost, boundedDmarcCandidates, organizationalDomainCandidates, registrableDomain } from "./pulse-lite/registrable-domain";
-import { isMateriallyRicher, runRenderAgent, type RenderResult } from "./pulse-agents/render-agent";
+import { isMateriallyRicher, oneElementPerLine, runRenderAgent, type RenderResult } from "./pulse-agents/render-agent";
 import {
   applyNativeApplicability,
   nativeTechStack,
@@ -32,6 +36,7 @@ import {
 import { detectRepoShape, getRepoSnapshot, type SnapshotShape } from "./pulse-checks/native-repo";
 import { runStandardsVerificationCatalog } from "./pulse-checks/standards-verification";
 import { appIconSizesVerdict, companyRegistrationVerdict, cookieBannerSignals, cookieConsentGranularVerdict, cookieTrackersLoaded, corsWildcardVerdict } from "./pulse-checks/page-signals";
+import { featuresFromPage } from "./pulse-checks/product-features";
 import { fetchScannableUrl } from "./pulse-lite/url-guard";
 import {
   detectUrlSurfaceKind,
@@ -59,6 +64,7 @@ import {
   emailProviderVerdict, linkedSocialProfiles, lookupTxt, productHuntVerdict, reviewPlatformEvidence,
   rumVerdict, spfNamesFor, STATUS_MENTION, statusEvidence, uptimeMonitoringVerdict, walletVerdict,
   type StatusEvidence,
+  statusPageLinks,
 } from "./pulse-checks/vendor-evidence";
 
 export const SCAN_VERSION = "pulse-v3";
@@ -133,12 +139,21 @@ async function fetchPage(url: string): Promise<FetchResult | null> {
 
 /** Why a page could not be fetched — said in words a site owner can act on. */
 export type FetchFailure =
-  | { kind: "tls"; detail: string }
+  | { kind: "tls"; detail: string; code: string }
   | { kind: "timeout"; detail: string }
   | { kind: "redirects"; detail: string }
   | { kind: "refused"; detail: string }
   | { kind: "dropped"; detail: string }
   | { kind: "other"; detail: string };
+
+/** What a certificate error code means, for someone who has never seen one. */
+function certificateCause(code: string): string {
+  if (/CERT_HAS_EXPIRED/.test(code)) return " It has expired, so browsers show a full-page warning.";
+  if (/SELF_SIGNED/.test(code)) return " It was not issued by an authority browsers trust, so they show a full-page warning.";
+  if (/ALTNAME_INVALID/.test(code)) return " It was issued for a different address, so browsers show a full-page warning.";
+  if (isBrokenLink(code)) return " The server does not send a certificate that links its own to a trusted authority, and Pulse could not find it either.";
+  return "";
+}
 
 export function classifyFetchError(error: unknown): FetchFailure {
   const e = error as { name?: string; message?: string; code?: string; cause?: { code?: string; message?: string } };
@@ -148,7 +163,8 @@ export function classifyFetchError(error: unknown): FetchFailure {
     return { kind: "timeout", detail: `The site did not respond within ${Math.round(FETCH_TIMEOUT_MS / 1000)} seconds.` };
   }
   if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS|SSL|certificate/i.test(`${code} ${msg}`)) {
-    return { kind: "tls", detail: `The HTTPS connection failed: the certificate was rejected (${(e?.cause?.code ?? e?.code ?? "TLS error").toString()}).` };
+    const tlsCode = (e?.cause?.code ?? e?.code ?? "TLS error").toString();
+    return { kind: "tls", code: tlsCode, detail: `The HTTPS connection failed: the certificate was rejected (${tlsCode}).${certificateCause(tlsCode)}` };
   }
   if (/too many redirects/i.test(msg)) {
     return { kind: "redirects", detail: "The URL redirected too many times (a redirect loop or an unusually long chain)." };
@@ -234,6 +250,29 @@ export const CAREERS_LINK_TOKENS = [
   "(?<![^/])careers(?:$|/|\\.(?:html?|php|aspx?)$)",
   "(?<=//)careers\\.",
 ];
+
+/** Whole path segments naming an About page, a changelog and documentation. */
+export const ABOUT_LINK_TOKENS = [
+  "(?<![^/])(?:about(?:[-_]?us|[-_]the[-_]company)?|our[-_]story|our[-_]company|who[-_]we[-_]are|company|team|ueber-uns|unternehmen|a-propos)(?:$|/|\\.(?:html?|php|aspx?)$)",
+  "(?<=//)about\\.",
+];
+export const CHANGELOG_LINK_TOKENS = [
+  "(?<![^/])(?:changelog|change-log|release-notes|releases|whats-new|what-s-new|product-updates)(?:$|/|\\.(?:html?|php|aspx?)$)",
+  "(?<=//)(?:changelog|updates|releases)\\.",
+];
+export const DOCS_LINK_TOKENS = [
+  "(?<![^/])(?:docs?|documentation|developers?|api-docs|guides?|help(?:-?(?:center|centre))?)(?:$|/|\\.(?:html?|php|aspx?)$)",
+  "(?<=//)(?:docs?|developers?|help)\\.",
+];
+/** Hosts of public bodies, which the UK and EU rules require to publish an accessibility statement. */
+const PUBLIC_SECTOR_HOST = /\.(?:gov|gov\.[a-z]{2}|nhs\.uk|ac\.uk|police\.uk|mod\.uk|europa\.eu|gouv\.fr|bund\.de)$/i;
+
+/** An absent page is a finding only for the kind of site that needs one. */
+function onlyWhereNeeded(check: PulseScanCheckInput, needed: boolean, whyNot: string): PulseScanCheckInput {
+  return needed || check.status === "PASS" || check.status === "INCONCLUSIVE" || check.status === "SKIPPED"
+    ? check
+    : { ...check, status: "NOT_APPLICABLE", detail: whyNot };
+}
 
 /**
  * Link tokens for a contact page: a whole `contact` / `contact-us` / `contactus` path
@@ -1336,6 +1375,42 @@ export function linksOwnStatusPage(html: string, scannedHost: string): boolean {
  * unquoted attribute values (minifiers drop the quotes), and requires whitespace before
  * the attribute so `data-src=` is not read as `src=`.
  */
+/** Versioned files on public CDNs: the ones a Subresource Integrity hash can pin. */
+export function pinnableSubresources(html: string): { url: string; pinned: boolean }[] {
+  const PUBLIC_CDN = /^(?:https?:)?\/\/(?:cdnjs\.cloudflare\.com|cdn\.jsdelivr\.net|unpkg\.com|code\.jquery\.com|ajax\.googleapis\.com|ajax\.aspnetcdn\.com|(?:maxcdn|stackpath|netdna)\.bootstrapcdn\.com)\//i;
+  return (stripInertMarkup(html).match(/<(?:script|link)\b[^>]*>/gi) ?? []).flatMap((tag) => {
+    if (/^<link/i.test(tag) && !/\brel\s*=\s*["']?(?:stylesheet|modulepreload)/i.test(tag)) return [];
+    const url = /\s(?:src|href)\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1] ?? "";
+    // An exact version: `@4` or `@latest` is meant to change.
+    if (!PUBLIC_CDN.test(url) || !/[@/-]v?\d+\.\d+\.\d+/.test(url)) return [];
+    return [{ url, pinned: /\sintegrity\s*=\s*["']?sha/i.test(tag) }];
+  });
+}
+
+/** What no hash protects, beyond the pinnable files: who serves each script and stylesheet from another host. */
+export function unpinnedSubresources(html: string, pageUrl: string): { polyfillIo: string[]; floating: string[]; unknownHosts: string[] } {
+  let pageHost = "";
+  try { pageHost = new URL(pageUrl).hostname.toLowerCase(); } catch { /* every host is then another one */ }
+  const polyfillIo: string[] = [];
+  const floating: string[] = [];
+  const unknownHosts = new Set<string>();
+  for (const tag of stripInertMarkup(html).match(/<(?:script|link)\b[^>]*>/gi) ?? []) {
+    if (/^<link/i.test(tag) && !/\brel\s*=\s*["']?(?:stylesheet|modulepreload)/i.test(tag)) continue;
+    const raw = /\s(?:src|href)\s*=\s*["']?([^"'\s>]+)/i.exec(tag)?.[1] ?? "";
+    if (!/^(?:https?:)?\/\//i.test(raw)) continue;
+    let host = "";
+    try { host = new URL(raw, "https://placeholder.invalid").hostname.toLowerCase(); } catch { continue; }
+    if (isPolyfillIo(host)) polyfillIo.push(raw);
+    if (/\sintegrity\s*=\s*["']?sha/i.test(tag) || (pageHost !== "" && isFirstPartyHost(host, pageHost))) continue;
+    if (isPolyfillIo(host)) continue;
+    // `lodash@latest`, `htmx.org@2`, or no version: what it serves can change.
+    if (/(?:^|\.)(?:jsdelivr\.net|unpkg\.com)$/.test(host)) {
+      if (!/[@/-]v?\d+\.\d+\.\d+/.test(raw)) floating.push(raw);
+    } else if (!isKnownVendorHost(host)) unknownHosts.add(host);
+  }
+  return { polyfillIo, floating, unknownHosts: [...unknownHosts] };
+}
+
 export function countCrossOriginSubresources(html: string, pageUrl: string): number {
   let pageHost = "";
   try {
@@ -1617,7 +1692,7 @@ export async function resolveLegalDocumentChecks(input: {
         detail:
           kind === "privacy"
             ? "No privacy policy link found in the page markup — required for GDPR, CCPA, and app store distribution."
-            : "No terms of service link found in the page markup — required for any product collecting payments or user data.",
+            : "No terms of service link found in the page markup — a product that takes payments or holds accounts needs terms to rely on when something goes wrong.",
         evidence: "No matching link, and no legal index page to check",
       });
     }
@@ -1768,7 +1843,7 @@ export async function resolveLegalDocumentChecks(input: {
       detail:
         (kind === "privacy"
           ? "No privacy policy found — required for GDPR, CCPA, and app store distribution."
-          : "No terms of service found — required for any product collecting payments or user data.") +
+          : "No terms of service found — a product that takes payments or holds accounts needs terms to rely on when something goes wrong.") +
         ` Pulse checked the page's links and then fetched ${checkedAndAbsent.length} candidate page${checkedAndAbsent.length === 1 ? "" : "s"} directly; none served one.${shellSuffix}` +
         // Never silently drop a candidate we could not reach: the verdict is FAIL on
         // the evidence we DO have, and the gap is stated in full — the real count, and
@@ -3139,7 +3214,7 @@ export async function runUrlChecks(
      */
     renderJs?: boolean;
     /** Called once with the page the checks are judged on, before the first wave. */
-    onPageContext?: (page: { html: string; contentType: string | null; paymentsFromOtherEvidence: boolean }) => void;
+    onPageContext?: (page: { html: string; finalUrl: string; contentType: string | null; paymentsFromOtherEvidence: boolean }) => void;
   },
 ): Promise<{
   checks: PulseScanCheckInput[];
@@ -3193,7 +3268,29 @@ export async function runUrlChecks(
     }
   })();
 
-  const { page: pageResult, failure: fetchFailure } = await fetchPageWithReason(httpsUrl);
+  let opened = await fetchPageWithReason(httpsUrl);
+  // A certificate with a link missing: browsers fetch the link themselves and open the site, so the
+  // scan does the same, with verification still on, and `tls_certificate_chain` says what is wrong.
+  let repairedChain: string | null = null;
+  if (!opened.page && opened.failure?.kind === "tls" && isBrokenLink(opened.failure.code)) {
+    const host = new URL(httpsUrl).hostname;
+    // The site's other name too: the first address may only redirect to the broken one.
+    const fixed = await Promise.all([host, host.startsWith("www.") ? host.slice(4) : `www.${host}`].map((h) => repairChain(h)));
+    if (fixed.some(Boolean)) {
+      opened = await fetchPageWithReason(httpsUrl);
+      if (opened.page) repairedChain = fixed.find(Boolean)!.issuer;
+    }
+  }
+  const { page: pageResult, failure: fetchFailure } = opened;
+
+  // Only read once a page came back, so HTTPS worked.
+  const sslStatus = repairedChain ? "WARN" as const : "PASS" as const;
+  const sslDetail = repairedChain
+    ? `HTTPS works in most browsers, but the server leaves out a certificate ("${repairedChain}"), so some phones, apps and services refuse to connect. Pulse fetched it, as a browser does, checked it, and carried on.`
+    : "HTTPS connection succeeded.";
+
+  // The registry can take seconds to answer, so it is asked now and read with the DNS checks.
+  const registration = pageResult ? domainRegistrationCheck(new URL(httpsUrl).hostname) : null;
 
   // ── Nothing to inspect: say so ONCE, then stop. ──────────────────────────────────
   // This used to fall through to a branch that stamped "Could not reach the site." as a
@@ -3206,9 +3303,9 @@ export async function runUrlChecks(
   // simply was not let in or was pointed at a file (sign-in, bot protection, rate limit,
   // timeout). The first is a launch blocker; the second says nothing about the product, and
   // reporting it as BLOCKED told OpenAI, ChatGPT and G2 their sites were broken.
-  const notInspectable = (detail: string, evidence: string, ssl: PulseScanCheckInput["status"], sslDetail: string, outcome: "FAIL" | "INCONCLUSIVE" = "FAIL") => {
+  const notInspectable = (detail: string, evidence: string, ssl: PulseScanCheckInput["status"], sslWhy: string, outcome: "FAIL" | "INCONCLUSIVE" = "FAIL") => {
     const out: PulseScanCheckInput[] = [
-      { category: CATEGORIES.INFRASTRUCTURE, checkKey: "ssl_valid", label: "HTTPS / SSL certificate", status: ssl, detail: sslDetail, evidence: httpsUrl },
+      { category: CATEGORIES.INFRASTRUCTURE, checkKey: "ssl_valid", label: "HTTPS / SSL certificate", status: ssl, detail: sslWhy, evidence: httpsUrl },
       {
         category: CATEGORIES.INFRASTRUCTURE,
         checkKey: "target_content_accessible",
@@ -3263,8 +3360,8 @@ export async function runUrlChecks(
         ? `The server is rate-limiting requests from Pulse right now (HTTP ${status}). That is a limit on how often it may be asked, not a fact about the site — re-scan in a few minutes.`
         : `The URL returned HTTP ${status}, so there is no page to assess.${status === 401 || status === 403 ? " It looks protected (sign-in, IP allow-list or bot protection) — scan a public URL, or the source repository." : " Check the address, or scan the site's homepage."}`,
       `${pageResult.finalUrl || httpsUrl} → ${status}`,
-      "PASS",
-      "HTTPS connection succeeded.",
+      sslStatus,
+      sslDetail,
       shut ? "INCONCLUSIVE" : "FAIL",
     );
   }
@@ -3275,8 +3372,8 @@ export async function runUrlChecks(
     return notInspectable(
       `The URL serves a file (${pageContentType.split(";")[0]}), not a web page. Scan the site's homepage instead.`,
       `${pageResult.finalUrl || httpsUrl} (${pageContentType})`,
-      "PASS",
-      "HTTPS connection succeeded.",
+      sslStatus,
+      sslDetail,
       "INCONCLUSIVE",
     );
   }
@@ -3308,8 +3405,8 @@ export async function runUrlChecks(
     category: CATEGORIES.INFRASTRUCTURE,
     checkKey: "ssl_valid",
     label: "HTTPS / SSL certificate",
-    status: pageResult ? "PASS" : "FAIL",
-    detail: pageResult ? "HTTPS connection succeeded." : "HTTPS connection failed or certificate error.",
+    status: sslStatus,
+    detail: sslDetail,
     evidence: httpsUrl,
   });
 
@@ -3374,12 +3471,16 @@ export async function runUrlChecks(
         rendered?.html && isMateriallyRicher(staticWords, rendered.renderedWords),
       );
       if (adopted && rendered?.html) {
-        contentHtml = rendered.html;
+        contentHtml = oneElementPerLine(rendered.html);
         spaShell = false;
         renderAdopted = true;
       }
       checks.push(renderCoverageCheck({ rendered, staticWords, adopted, requested: Boolean(contextHints?.renderJs) }));
     }
+
+    // Vendor evidence reads what the page LOADS and LINKS (vendor-evidence.ts). Scripts can be
+    // injected at runtime, so the served HTML and the rendered DOM are both read.
+    const scriptAndContentHtml = contentHtml === pageResult.html ? contentHtml : `${pageResult.html}\n${contentHtml}`;
 
     // Catch-all baseline — probe a random nonexistent path. If the host returns
     // 200 (the app shell) for a URL that cannot exist, it serves catch-all 200s
@@ -3433,6 +3534,7 @@ export async function runUrlChecks(
     // from the same page, and the first wave streams shortly after this.
     contextHints?.onPageContext?.({
       html: contentHtml,
+      finalUrl: pageResult.finalUrl || httpsUrl,
       contentType: pageResult.headers["content-type"] ?? null,
       paymentsFromOtherEvidence: correctedPaymentSignal,
     });
@@ -3457,7 +3559,9 @@ export async function runUrlChecks(
         category, checkKey, label, status: "INCONCLUSIVE",
         detail: st === "failed"
           ? "The page probe did not complete, so whether this page exists could not be established."
-          : "The path answered, but with a page that does not name itself as this — often the site's homepage served for any path — so whether this page exists could not be established.",
+          : renderAdopted && catchAll200
+            ? "The page Pulse read does not link one, and this site answers every address with the same JavaScript app, so trying the usual addresses shows nothing."
+            : "The path answered, but with a page that does not name itself as this — often the site's homepage served for any path — so whether this page exists could not be established.",
       };
     };
     const homeTitle = pageTitle(pageResult.html) || null;
@@ -3609,12 +3713,17 @@ export async function runUrlChecks(
     });
 
     const hasCanonical = hasCanonicalLink(pageResult.html);
+    const canonicalByScript = !hasCanonical && contentHtml !== pageResult.html && hasCanonicalLink(contentHtml);
     checks.push({
       category: CATEGORIES.SEO,
       checkKey: "canonical_url",
       label: "Canonical URL",
       status: hasCanonical ? "PASS" : "WARN",
-      detail: hasCanonical ? "Canonical URL tag found." : "No canonical URL tag.",
+      detail: hasCanonical
+        ? "Canonical URL tag found."
+        : canonicalByScript
+          ? "The HTML as served has no canonical tag; the page adds one with JavaScript. Google can read it once it renders the page, but crawlers that do not run JavaScript never see it. Put it in the served HTML."
+          : "No canonical URL tag.",
     });
 
     const hasH1 = /<h1[\s>]/i.test(contentHtml);
@@ -3821,26 +3930,34 @@ export async function runUrlChecks(
       evidence: stripeInPage ?? (liveStripeSignal ? `GET /api/webhooks/stripe → ${liveStripeWebhookStatus}` : undefined),
     });
 
-    const hasPricingPage = linksPricingPage(pageResult.html, baseUrl);
+    const hasPricingPage = linksPricingPage(contentHtml, baseUrl);
+    const sellsPlans = Boolean(stripeInPage) && !featuresFromPage(contentHtml).has("ecommerce");
     checks.push({
       category: CATEGORIES.PAYMENTS,
       checkKey: "pricing_page",
       label: "Pricing/billing UI",
-      status: hasPricingPage ? "PASS" : "WARN",
-      detail: hasPricingPage ? "Pricing or billing page links detected." : "No pricing/billing page links found.",
+      // Only a product sold by plan needs a pricing page. A brochure or an agency sells
+      // nothing here, and a shop puts its prices on the products.
+      status: hasPricingPage ? "PASS" : sellsPlans ? "WARN" : "NOT_APPLICABLE",
+      detail: hasPricingPage
+        ? "Pricing or billing page links detected."
+        : sellsPlans
+          ? "This page takes payments through Stripe and links no pricing page, so visitors cannot see what it costs before they start."
+          : "Nothing on this page is sold by plan, so it needs no pricing page. If you do sell plans, link the prices from here.",
     });
 
-    const hasAuth = hasAuthEntryLink(pageResult.html, hostname);
+    const hasAuth = hasAuthEntryLink(contentHtml, hostname);
     checks.push({
       category: CATEGORIES.AUTHENTICATION,
       checkKey: "auth_ui_signals",
       label: "Login/signup UI",
-      status: hasAuth ? "PASS" : "WARN",
-      detail: hasAuth ? "Login or signup links detected." : "No login/signup links detected.",
+      // A site without accounts is not missing a sign-in link.
+      status: hasAuth ? "PASS" : "NOT_APPLICABLE",
+      detail: hasAuth ? "Login or signup links detected." : "This page links no sign-in or sign-up. That is only a gap if the product has accounts.",
     });
 
     const authProviders = ["clerk", "next-auth", "nextauth", "supabase", "auth0", "lucia", "kinde"];
-    const hasOAuthSignals = authProviders.some((p) => pageResult.html.toLowerCase().includes(p));
+    const hasOAuthSignals = authProviders.some((p) => scriptAndContentHtml.toLowerCase().includes(p));
     checks.push({
       category: CATEGORIES.AUTHENTICATION,
       checkKey: "oauth_signals",
@@ -3851,7 +3968,7 @@ export async function runUrlChecks(
 
     // Observability
     // The SDK's script, init call or ingest endpoint — not the bare word "sentry" in page text.
-    const errorTool = errorMonitoringTool(pageResult.html);
+    const errorTool = errorMonitoringTool(scriptAndContentHtml);
     const hasErrorMonitoring = errorTool !== null;
     checks.push({
       category: CATEGORIES.OBSERVABILITY,
@@ -3863,13 +3980,14 @@ export async function runUrlChecks(
         : "No error-monitoring SDK (Sentry, Bugsnag, etc.) is referenced in the page HTML. These SDKs are normally bundled into JavaScript files or run server-side, which this check does not read, so whether the site has error monitoring could not be established.",
     });
 
-    const hasAnalytics = hasAnalyticsSignal(pageResult.html);
+    const hasAnalytics = hasAnalyticsSignal(scriptAndContentHtml);
     checks.push({
       category: CATEGORIES.OBSERVABILITY,
       checkKey: "analytics_present",
       label: "Analytics",
-      status: hasAnalytics ? "PASS" : "WARN",
-      detail: hasAnalytics ? "Analytics tool detected." : "No analytics detected (GA4, Plausible, PostHog, etc.).",
+      // GOV.UK loads its analytics only after consent, and many sites count visits on the server.
+      status: hasAnalytics ? "PASS" : "INCONCLUSIVE",
+      detail: hasAnalytics ? "Analytics tool detected." : "No analytics tool was seen. It may load only after a visitor accepts cookies, or run on the server, so this does not show that visits are not measured.",
     });
 
     // Health endpoint returns JSON/text for monitors, not the app shell — so
@@ -3888,17 +4006,17 @@ export async function runUrlChecks(
     });
 
     // Legal & Compliance
-    const htmlLower = pageResult.html.toLowerCase();
-    // Vendor evidence reads what the page LOADS and LINKS (vendor-evidence.ts). Scripts can be
-    // injected at runtime, so the served HTML and the rendered DOM are both read.
-    const scriptAndContentHtml = contentHtml === pageResult.html ? contentHtml : `${pageResult.html}\n${contentHtml}`;
+    // The page a visitor sees: every use below asks what the page says or links. On a
+    // server-rendered site contentHtml IS the served HTML. Checks about what crawlers get
+    // without JavaScript (title, description, og:, canonical, hints) read pageResult.html.
+    const htmlLower = contentHtml.toLowerCase();
     let statusPageEvidence: StatusEvidence = { confirmed: null, unreadable: null };
 
     // Auto-detect the markets this site appears to serve (TLD / lang / currency).
     // Used as the jurisdiction-filter fallback when the user didn't declare markets;
     // always recorded for audit + the "we also detected X" UI hint. Set before the
     // extended/compliance checks stream so emitted statuses match the final set.
-    detectedMarkets = detectMarketsFromPage({ hostname, html: pageResult.html, htmlLower });
+    detectedMarkets = detectMarketsFromPage({ hostname, html: contentHtml, htmlLower });
     if (effectiveMarkets.length === 0) effectiveMarkets = detectedMarkets;
 
     // ⚠️ Launch-blocking legal checks. See the `resolveLegalDocumentChecks` note
@@ -3955,7 +4073,8 @@ export async function runUrlChecks(
       confidence: legalVerdicts.privacy.confidence,
     });
 
-    checks.push({
+    // No law asks a brochure or an agency site for terms: they matter once people sign up or pay.
+    checks.push(onlyWhereNeeded({
       category: CATEGORIES.LEGAL,
       checkKey: "terms_of_service",
       label: "Terms of Service",
@@ -3963,7 +4082,8 @@ export async function runUrlChecks(
       detail: legalVerdicts.terms.detail,
       evidence: legalVerdicts.terms.evidence,
       confidence: legalVerdicts.terms.confidence,
-    });
+    }, hasAuth || hasStripe || (["payments", "accounts"] as const).some((f) => featuresFromPage(contentHtml).has(f)),
+    "No terms were found, and nothing on this page signs people up or takes payment, so none are expected. Add them before you do either."));
 
     // ⚠️ This used to be a CLOSED VENDOR LIST (cookiebot / osano / onetrust / ...), so a
     // SELF-HOSTED banner was invisible. Live-scanned www.gov.uk on 2026-08-22 and it was
@@ -3978,6 +4098,7 @@ export async function runUrlChecks(
     // Privacy settings" toast client-side, so the static HTML alone reported it missing.
     const hasCookieBanner = hasCookieConsentMechanism(pageResult.html) ||
       (contentHtml !== pageResult.html && hasCookieConsentMechanism(contentHtml));
+    const pageTrackers = cookieTrackersLoaded(contentHtml);
     const hasCookieLink = ["/cookie-policy", "/cookies", "/legal/cookies"].some((p) =>
       htmlLower.includes(`href="${p}`) || htmlLower.includes(`href='${p}`),
     );
@@ -3985,9 +4106,14 @@ export async function runUrlChecks(
       category: CATEGORIES.LEGAL,
       checkKey: "cookie_consent",
       label: "Cookie consent / GDPR",
-      status: hasCookieBanner || hasCookieLink ? "PASS" : "WARN",
+      // Consent is owed for non-essential cookies, so the finding needs one. Without a tracker
+      // on the page, no banner is what the law allows, or one Pulse was not shown.
+      status: hasCookieBanner || hasCookieLink ? "PASS" : pageTrackers.length > 0 ? "WARN" : "INCONCLUSIVE",
+      evidence: !hasCookieBanner && !hasCookieLink && pageTrackers.length > 0 ? `Loads ${pageTrackers.join(", ")}` : undefined,
       detail: hasCookieBanner || hasCookieLink
         ? "Cookie consent or GDPR compliance mechanism detected."
+        : pageTrackers.length === 0
+        ? "No cookie banner was seen, and no analytics or advertising script was seen loading either. A site that sets only strictly necessary cookies needs no banner. Banners can also be shown only to visitors in some countries."
         : "No cookie consent banner or cookie-settings control found in this page's markup. UK/EU rules (PECR, the ePrivacy Directive) require consent before setting non-essential cookies such as analytics or advertising; a site that sets only strictly necessary cookies needs no banner.",
     });
 
@@ -3995,7 +4121,7 @@ export async function runUrlChecks(
     // `https://support.gymshark.com/en-US/article/returns-policy` from its footer and was
     // told it had no refund policy, because only root-relative `href="/refund…"` counted.
     // Every old prefix is still a token, so nothing that passed before stops passing.
-    const hasRefundPolicy = linksPathContaining(pageResult.html, ["refund", "return-policy", "returns-policy", "cancellation", "money-back"]);
+    const hasRefundPolicy = linksPathContaining(contentHtml, ["refund", "return-policy", "returns-policy", "cancellation", "money-back"]);
     checks.push({
       category: CATEGORIES.LEGAL,
       checkKey: "refund_policy",
@@ -4020,29 +4146,35 @@ export async function runUrlChecks(
 
     checks.push(routePageCheck(
       "Missing Pages", "about_page", "About / Team page",
-      aboutPage,
-      "/about page found.",
-      "No /about page — builds team credibility and brand trust with prospects.",
+      // Whole segment only, as for contact: /pages/our-story and /company/about count, and
+      // /blog/about-pricing does not.
+      linksOwnPathContaining(contentHtml, ABOUT_LINK_TOKENS, hostname) ? "present" : aboutPage,
+      "An About page was found.",
+      "No About page was found, linked from here or at /about. People look for who is behind a site before they trust it.",
     ));
 
     // The page's own contact link outranks a guessed /contact (see linksPathContaining):
     // www.theguardian.com links /help/contact-us and supabase.com links /contact-us — both
     // 200 — while /contact 404s on both, and both were told users had no way to reach them.
     // Whole segment only: /features/contacts, /contact-lenses and /css/contact.css are not it.
+    // So is an email or phone link, or a help centre: the point is that people can reach you.
     const linksContact = linksOwnPathContaining(contentHtml, CONTACT_LINK_TOKENS, hostname);
+    const otherContact = !linksContact && (/<a\b[^>]*\shref\s*=\s*["']?(?:mailto|tel):/i.test(stripInertMarkup(contentHtml)) ||
+      linksOwnPathContaining(contentHtml, FAQ_LINK_TOKENS, hostname));
     checks.push(routePageCheck(
       "Missing Pages", "contact_page", "Contact page",
-      linksContact ? "present" : contactPage,
-      linksContact ? "Contact page linked from this page." : "/contact page found.",
-      "No /contact page — users need a way to reach you for support and sales inquiries.",
+      linksContact || otherContact ? "present" : contactPage,
+      linksContact ? "Contact page linked from this page." : otherContact ? "The page gives another way to get in touch (an email or phone link, or a help centre)." : "/contact page found.",
+      "No contact page, email link or help centre was found on this page, so people have no clear way to reach you.",
     ));
 
-    checks.push(routePageCheck(
+    // One way to get help is enough: a contact page or email link does the job an FAQ would.
+    checks.push(onlyWhereNeeded(routePageCheck(
       "Missing Pages", "faq_page", "FAQ / Help page",
-      linksOwnPathContaining(pageResult.html, FAQ_LINK_TOKENS, hostname) ? "present" : faqPage,
+      linksOwnPathContaining(contentHtml, FAQ_LINK_TOKENS, hostname) ? "present" : faqPage,
       "FAQ or help page found.",
-      "No /faq page — reduces support burden and improves onboarding.",
-    ));
+      "No help or FAQ page, and no other way to get an answer was found on this page.",
+    ), !linksContact && !otherContact, "No FAQ or help page was found. The page gives people another way to get in touch, so this is optional."));
 
     // A status page is the page itself: a hosted status page the site links (status.cal.com,
     // www.vercel-status.com, acme.statuspage.io), opened and confirmed, or a status widget the
@@ -4067,12 +4199,16 @@ export async function runUrlChecks(
               status: "INCONCLUSIVE",
               detail: `The site links what looks like its status page (${statusPageEvidence.unreadable}), but Pulse could not open it to confirm.`,
             }
-            : STATUS_MENTION.test(pageResult.html)
+            : STATUS_MENTION.test(contentHtml)
               ? {
                 status: "INCONCLUSIVE",
                 detail: "The page mentions a status-page or uptime service but links no status page and loads no status widget, so a status page could not be found from it.",
               }
-              : { status: "WARN", detail: "No status page — needed to communicate incidents and build operational trust." };
+              // Only a service people sign in to has an uptime its customers follow, unless the
+              // site links a status page of its own that turned out not to be there.
+              : hasAuth || statusPageLinks(contentHtml, hostname).length > 0
+                ? { status: "WARN", detail: "No status page — needed to communicate incidents and build operational trust." }
+                : { status: "NOT_APPLICABLE", detail: "No status page was found, and nothing here suggests a service people sign in to, so none is expected." };
     checks.push({
       category: CATEGORIES.MISSING_PAGES,
       checkKey: "status_page",
@@ -4080,12 +4216,12 @@ export async function runUrlChecks(
       ...statusPageVerdict,
     });
 
-    checks.push(routePageCheck(
+    checks.push(onlyWhereNeeded(routePageCheck(
       "Missing Pages", "changelog", "Changelog / What's new",
-      changelogPage,
-      "/changelog page found.",
+      linksOwnPathContaining(contentHtml, CHANGELOG_LINK_TOKENS, hostname) ? "present" : changelogPage,
+      "A changelog or What's new page was found.",
       "No changelog — users want to know what's shipping; important for retention and credibility.",
-    ));
+    ), hasAuth, "A changelog is for the customers of a product. Nothing here suggests one people sign in to."));
 
     // SaaS Readiness
     const hasBillingPortal = ["/billing", "/billing-portal", "/subscription", "/manage-subscription"].some((p) =>
@@ -4152,8 +4288,10 @@ export async function runUrlChecks(
       category: CATEGORIES.SAAS,
       checkKey: "support_channel",
       label: "Support channel",
-      status: hasSupportWidget || hasSupportLink ? "PASS" : "WARN",
-      detail: hasSupportWidget || hasSupportLink
+      status: hasSupportWidget || hasSupportLink || linksContact || otherContact ? "PASS" : "WARN",
+      detail: !hasSupportWidget && !hasSupportLink && (linksContact || otherContact)
+        ? "The page links a way to get in touch."
+        : hasSupportWidget || hasSupportLink
         ? "Support page or live chat widget detected."
         : "No support channel found — users with no help path will churn silently.",
     });
@@ -4182,7 +4320,7 @@ export async function runUrlChecks(
       status: hasOnboarding ? "PASS" : "WARN",
       detail: hasOnboarding
         ? "Onboarding or welcome flow link detected."
-        : "No onboarding flow — most vibe-coded apps skip this; it's the #1 activation lever.",
+        : "No onboarding flow — new users are left to work out the first step on their own.",
     });
 
     // Mobile & Accessibility
@@ -4197,7 +4335,7 @@ export async function runUrlChecks(
         : "No viewport meta tag — site will not render correctly on mobile devices.",
     });
 
-    const hasHtmlLang = /<html[^>]+lang=/i.test(pageResult.html);
+    const hasHtmlLang = /<html[^>]+lang=/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.MOBILE,
       checkKey: "html_lang",
@@ -4208,7 +4346,7 @@ export async function runUrlChecks(
         : "No lang attribute on <html> element — required for screen reader accessibility.",
     });
 
-    const hasAriaAttributes = /aria-[a-z]+=/i.test(pageResult.html);
+    const hasAriaAttributes = /aria-[a-z]+=/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.MOBILE,
       checkKey: "aria_attributes",
@@ -4219,13 +4357,13 @@ export async function runUrlChecks(
         : "No ARIA attributes in the page markup. Native HTML elements need none, so this only matters if the page builds custom controls (menus, dialogs, tabs) from generic elements — those need ARIA roles and states.",
     });
 
-    const hasResponsiveImages = /srcset|<picture\b|\bloading=["']?lazy\b/i.test(pageResult.html);
+    const hasResponsiveImages = /srcset|<picture\b|\bloading=["']?lazy\b/i.test(contentHtml);
     // Only RASTER images can be served at the wrong size. news.ycombinator.com ships two
     // <img> — an 18px SVG logo and a 0-width spacer GIF — and was told it "may cause poor
     // performance and layout issues on mobile". SVGs scale; icons and spacers have
     // nothing to make responsive. An image is "tiny" only when it declares a small
     // dimension AND no dimension of 49px or more — a 1200x40 banner strip still counts.
-    const rasterImgTags = (pageResult.html.match(/<img\b[^>]*>/gi) ?? []).filter((img) => {
+    const rasterImgTags = (contentHtml.match(/<img\b[^>]*>/gi) ?? []).filter((img) => {
       if (/\bsrc=["']?(?:data:image\/svg|[^"'\s>]*\.svg(?:[?#"'\s>]|$))/i.test(img)) return false;
       const dims = [...img.matchAll(/\b(?:width|height)=["']?(\d+)(?![\d.%])/gi)].map((m) => Number(m[1]));
       const tiny = dims.some((n) => n <= 48) && !dims.some((n) => n >= 49);
@@ -4233,7 +4371,7 @@ export async function runUrlChecks(
     });
     // On a client-rendered shell the images have not rendered yet, so "no raster images"
     // is unobserved, not absent: keep the WARN for reclassifySpaChecks to downgrade.
-    const noRasterImages = rasterImgTags.length === 0 && !spaShell && !isEmptyRenderShell(pageResult.html);
+    const noRasterImages = rasterImgTags.length === 0 && !spaShell && !isEmptyRenderShell(contentHtml);
     checks.push({
       category: CATEGORIES.MOBILE,
       checkKey: "responsive_images",
@@ -4242,7 +4380,7 @@ export async function runUrlChecks(
       detail: hasResponsiveImages
         ? "Responsive image patterns detected (srcset, lazy loading, picture element)."
         : noRasterImages
-          ? "Not applicable — the served HTML has no raster <img> elements (only SVGs, icons or spacers, or none), so there is nothing to serve at different sizes."
+          ? "Not applicable — the page has no raster <img> elements (only SVGs, icons or spacers, or none), so there is nothing to serve at different sizes."
           : rasterImgTags.length > 0
             ? `${rasterImgTags.length} raster image(s) in the page have no srcset, <picture> or lazy loading — may cause poor performance and layout issues on mobile.`
             : "No responsive image patterns — may cause poor performance and layout issues on mobile.",
@@ -4361,7 +4499,7 @@ export async function runUrlChecks(
         : "No favicon detected — vibe-coded apps often retain the AI platform's default icon after launch.",
     });
 
-    const hasManifestLink = /rel=["']manifest["']/i.test(pageResult.html);
+    const hasManifestLink = /rel=["']manifest["']/i.test(contentHtml);
     const hasManifest = hasManifestLink || manifestFound;
     checks.push({
       category: CATEGORIES.MOBILE,
@@ -4433,7 +4571,7 @@ export async function runUrlChecks(
         : "No apple-touch-icon (no <link rel=apple-touch-icon> and nothing served at /apple-touch-icon.png) — iOS falls back to a screenshot or generic icon when the site is added to the home screen.",
     });
 
-    const hasAppStoreLink = hasAppleAppStoreLink(pageResult.html);
+    const hasAppStoreLink = hasAppleAppStoreLink(contentHtml);
     checks.push({
       category: CATEGORIES.APP_STORE,
       checkKey: "apple_app_store",
@@ -4444,7 +4582,7 @@ export async function runUrlChecks(
         : "No Apple App Store signals — if targeting iOS users, consider a native app or PWA submission.",
     });
 
-    const googlePlay = googlePlaySignal(pageResult.html);
+    const googlePlay = googlePlaySignal(contentHtml);
     const hasGooglePlayLink = googlePlay !== null;
     checks.push({
       category: CATEGORIES.APP_STORE,
@@ -4518,7 +4656,9 @@ export async function runUrlChecks(
       category: CATEGORIES.GLOBAL_DISTRIBUTION,
       checkKey: "ccpa_compliance",
       label: "CCPA (California privacy rights)",
-      status: hasCcpaSignal ? "PASS" : "WARN",
+      // Whether the law applies turns on turnover and on what is done with the data, neither of
+      // which is on a page. `ccpa_do_not_sell` asks the same question where there is evidence.
+      status: hasCcpaSignal ? "PASS" : "INCONCLUSIVE",
       detail: hasCcpaSignal
         ? "CCPA compliance signals detected — California consumer privacy rights addressed."
         : "No CCPA/CPRA opt-out link (\"Do Not Sell or Share My Personal Information\" or \"Your Privacy Choices\") found on this page. The link is required of businesses that meet CCPA thresholds and sell or share California residents' personal information.",
@@ -4541,7 +4681,7 @@ export async function runUrlChecks(
       evidence: currencies.length ? currencies.join(", ") : undefined,
     });
 
-    const hasRtlSupport = /dir=["']rtl["']/i.test(pageResult.html) || htmlLower.includes(":dir(rtl)") || htmlLower.includes("[dir=rtl]");
+    const hasRtlSupport = /dir=["']rtl["']/i.test(contentHtml) || htmlLower.includes(":dir(rtl)") || htmlLower.includes("[dir=rtl]");
     checks.push({
       category: CATEGORIES.GLOBAL_DISTRIBUTION,
       checkKey: "rtl_support",
@@ -4552,7 +4692,7 @@ export async function runUrlChecks(
         : "No RTL support detected — required for Arabic (420M speakers), Hebrew, Farsi, and Urdu-speaking markets.",
     });
 
-    const hasLanguageSwitcher = /href=["'][^"']*\/(en|de|fr|es|ja|zh|ko|ar|pt|nl|it|pl|sv)[\/"']/i.test(pageResult.html) ||
+    const hasLanguageSwitcher = /href=["'][^"']*\/(en|de|fr|es|ja|zh|ko|ar|pt|nl|it|pl|sv)[\/"']/i.test(contentHtml) ||
       htmlLower.includes('hreflang="x-default"') ||
       htmlLower.includes("language-selector") ||
       htmlLower.includes("lang-switcher") ||
@@ -4633,12 +4773,13 @@ export async function runUrlChecks(
       category: CATEGORIES.SEO,
       checkKey: "meta_robots",
       label: "Robots meta tag",
-      status: blocksIndexing ? "FAIL" : hasMetaRobots ? "PASS" : "WARN",
+      // No robots tag means "index, follow", which is what a public page wants.
+      status: blocksIndexing ? "FAIL" : "PASS",
       detail: blocksIndexing
-        ? "noindex robots meta tag detected — search engines will not index this page."
+        ? "This page tells search engines not to list it (a robots meta tag with noindex). If that was left over from building the site, remove it."
         : hasMetaRobots
-          ? "Robots meta tag found."
-          : "No robots meta tag — add one to control indexing behaviour per page.",
+          ? "The robots meta tag allows this page to be listed."
+          : "There is no robots meta tag, so search engines may list this page. That is the normal setting.",
     });
 
     const hasOgSiteName = /property=["']og:site_name["']/i.test(pageResult.html);
@@ -4653,21 +4794,35 @@ export async function runUrlChecks(
     });
 
     // ─── Additional Security ───────────────────────────────────────────────────
-    const hasSri = /integrity=["'][a-z0-9+/=\-]+["']/i.test(pageResult.html);
+    // Only what a hash can pin. A versioned file on a public CDN never changes, so it can carry
+    // one; Google Tag Manager, Stripe.js and other vendor loaders change under the same address
+    // and would break, and the site's own asset host is not a third party.
+    const pinnable = pinnableSubresources(pageResult.html);
+    const hasSri = pinnable.length > 0 ? pinnable.every((r) => r.pinned) : /integrity=["'][a-z0-9+/=\-]+["']/i.test(pageResult.html);
     // SRI pins a subresource fetched from ANOTHER host. badssl.com and www.gov.uk load every
     // script from their own origin, so "a compromised CDN could inject malicious code" was not
     // true of them: there is nothing third-party for SRI to pin.
     const crossOriginSubresourceCount = countCrossOriginSubresources(pageResult.html, pageResult.finalUrl || httpsUrl);
+    const unpinned = unpinnedSubresources(pageResult.html, pageResult.finalUrl || httpsUrl);
+    const unhashed = pinnable.filter((r) => !r.pinned);
+    const sri: Pick<PulseScanCheckInput, "status" | "detail" | "evidence"> = unpinned.polyfillIo.length > 0
+      ? { status: "FAIL", detail: "This page loads a script from polyfill.io. That address was sold in 2024 and then served malicious code to sites using it. Remove it now. Current browsers do not need it.", evidence: unpinned.polyfillIo.slice(0, 3).join(", ") }
+      : unhashed.length > 0
+        ? { status: "WARN", detail: `${unhashed.length} file${unhashed.length === 1 ? "" : "s"} from a public CDN ${unhashed.length === 1 ? "has" : "have"} no integrity hash. If that CDN were compromised it could serve modified code to your visitors.`, evidence: unhashed.slice(0, 3).map((r) => r.url).join(", ") }
+        : unpinned.floating.length > 0
+          ? { status: "WARN", detail: `${unpinned.floating.length} file${unpinned.floating.length === 1 ? " is" : "s are"} loaded from a public CDN with no exact version, so what your visitors run can change without you changing anything. Name an exact version and add its integrity hash, or serve the file yourself.`, evidence: unpinned.floating.slice(0, 3).join(", ") }
+          : hasSri
+            ? { status: "PASS", detail: "Integrity hashes found on scripts from other hosts, so a changed file would be refused." }
+            : crossOriginSubresourceCount === 0
+              ? { status: "NOT_APPLICABLE", detail: "Every script and stylesheet on this page is served from its own origin, so there is no third-party resource for Subresource Integrity to pin." }
+              : unpinned.unknownHosts.length > 0
+                ? { status: "INCONCLUSIVE", detail: `Files are loaded from ${unpinned.unknownHosts.slice(0, 3).join(", ")}${unpinned.unknownHosts.length > 3 ? ` and ${unpinned.unknownHosts.length - 3} more` : ""} with no integrity hash. Pulse cannot tell whether that is your own asset host, where none is needed, or somebody else's. If it is not yours, serve the files yourself or add a hash.`, evidence: unpinned.unknownHosts.slice(0, 5).join(", ") }
+                : { status: "NOT_APPLICABLE", detail: "The files loaded from other hosts are on this site's own domain or are vendor scripts that change under the same address, which a hash would break." };
     checks.push({
       category: CATEGORIES.SECURITY,
       checkKey: "subresource_integrity",
       label: "Subresource Integrity (SRI)",
-      status: hasSri ? "PASS" : crossOriginSubresourceCount === 0 ? "NOT_APPLICABLE" : "WARN",
-      detail: hasSri
-        ? "SRI hashes found on external scripts — supply-chain injection attacks mitigated."
-        : crossOriginSubresourceCount === 0
-          ? "Every script and stylesheet on this page is served from its own origin, so there is no third-party resource for Subresource Integrity to pin."
-          : `No SRI hashes on the ${crossOriginSubresourceCount} script${crossOriginSubresourceCount === 1 ? "" : "s"}/stylesheet${crossOriginSubresourceCount === 1 ? "" : "s"} loaded from another host — if that host were compromised it could serve modified code to your visitors.`,
+      ...sri,
     });
 
     const setCookieHeader = pageResult.headers["set-cookie"] ?? "";
@@ -4745,7 +4900,7 @@ export async function runUrlChecks(
         : "Server header does not expose detailed version information.",
     });
 
-    const pageHasMixedContent = hasMixedContent(pageResult.html);
+    const pageHasMixedContent = hasMixedContent(contentHtml);
     checks.push({
       category: CATEGORIES.SECURITY,
       checkKey: "no_mixed_content",
@@ -4771,8 +4926,8 @@ export async function runUrlChecks(
     // `loading=lazy` is valid unquoted HTML. And with no <img>/<iframe> in the served HTML
     // (anthropic.com, zalando.de, docs.github.com/en/rest) there is nothing here to judge —
     // anthropic.com injects its images with its own script loader.
-    const hasNativeLazy = /loading\s*=\s*["']?lazy\b/i.test(pageResult.html);
-    const hasStaticMedia = /<(img|iframe)\b/i.test(pageResult.html);
+    const hasNativeLazy = /loading\s*=\s*["']?lazy\b/i.test(contentHtml);
+    const hasStaticMedia = /<(img|iframe)\b/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.PERFORMANCE,
       checkKey: "native_lazy_loading",
@@ -4782,7 +4937,9 @@ export async function runUrlChecks(
         ? "loading=lazy detected — images below the fold load on demand, reducing initial page weight."
         : hasStaticMedia
           ? "Images or iframes are in the page HTML but none use loading=lazy — add it to below-the-fold images to cut initial page weight (never to the hero/LCP image, which should load eagerly)."
-          : "Not assessed — the served HTML contains no <img> or <iframe> elements, so there is nothing in it to lazy-load; any images on the rendered page are added by script.",
+          : contentHtml !== pageResult.html
+            ? "Not assessed: the page contains no <img> or <iframe> elements even after it was rendered, so there is nothing to lazy-load."
+            : "Not assessed: the served HTML contains no <img> or <iframe> elements, so there is nothing in it to lazy-load; any images on the rendered page are added by script.",
     });
 
     const fontDisplay = fontDisplayVerdict(pageResult.html);
@@ -4926,13 +5083,14 @@ export async function runUrlChecks(
 
     // A link on the page outranks a HEAD on a guessed path: it is evidence we already
     // hold, and it costs nothing. See linksPathContaining for the www.gov.uk case.
-    const linksAccessibility = linksPathContaining(pageResult.html, ["accessibility"]);
-    checks.push(routePageCheck(
+    const linksAccessibility = linksPathContaining(contentHtml, ["accessibility"]);
+    checks.push(onlyWhereNeeded(routePageCheck(
       "Legal & Compliance", "accessibility_statement", "Accessibility statement",
       linksAccessibility ? "present" : combinePageStates(accessibilityPage, accessibilityAlt),
       "Accessibility statement page found.",
       "No accessibility statement found — mandatory for EU/UK public-sector sites (Web Accessibility Directive / PSBAR 2018); the European Accessibility Act requires accessibility information from in-scope consumer services such as e-commerce and banking; recommended for everyone else.",
-    ));
+    ), PUBLIC_SECTOR_HOST.test(hostname) || featuresFromPage(contentHtml).has("ecommerce"),
+    "Optional for this site. Public bodies in the UK and EU must publish one, and online shops selling to people in the EU must say how they meet the accessibility rules. For anyone else it is good practice."));
 
     const hasCoppaSignals = ["under 13", "13 years", "children's privacy", "coppa", "child-directed", "parental consent", "age gate", "age verification"].some((s) => htmlLower.includes(s));
     checks.push({
@@ -4942,12 +5100,12 @@ export async function runUrlChecks(
       status: hasCoppaSignals ? "PASS" : "WARN",
       detail: hasCoppaSignals
         ? "COPPA compliance signals detected — children's privacy handling addressed."
-        : "No COPPA signals — if any users could be under 13 (US) or 16 (EU), additional parental consent is legally required.",
+        : "The page says nothing about children. If your product is for children, or you know children use it, a parent must agree before you collect their data: under 13 in the US and UK, and under 13 to 16 in the EU depending on the country.",
     });
 
     checks.push(routePageCheck(
       "Legal & Compliance", "dpa_available", "Data Processing Agreement (GDPR Art. 28)",
-      linksOwnPathContaining(pageResult.html, DPA_LINK_TOKENS, hostname) ? "present" : combinePageStates(dpaPage, dpaAlt),
+      linksOwnPathContaining(contentHtml, DPA_LINK_TOKENS, hostname) ? "present" : combinePageStates(dpaPage, dpaAlt),
       "DPA page found — GDPR Art. 28 processor obligations documented.",
       "No DPA available — required for B2B enterprise customers under GDPR; absence blocks EU procurement.",
     ));
@@ -4973,7 +5131,12 @@ export async function runUrlChecks(
     const homepageHasPolicyDate = legalPageConfirms("privacy", contentHtml) &&
       (htmlLower.includes("last updated") || htmlLower.includes("last revised") || htmlLower.includes("effective date") || htmlLower.includes("last modified"));
     const privacyPolicyUrl = homepageHasPolicyDate ? null : findPrivacyPolicyHref(contentHtml, baseUrl);
-    const privacyPolicyPage = privacyPolicyUrl ? await fetchSnippet(privacyPolicyUrl, 8000, 600_000) : null;
+    let privacyPolicyPage = privacyPolicyUrl ? await fetchSnippet(privacyPolicyUrl, 8000, 600_000) : null;
+    if (renderAdopted && privacyPolicyUrl && privacyPolicyPage?.status === 200 && isEmptyRenderShell(privacyPolicyPage.body)) {
+      // The policy is drawn by JavaScript like the rest of the site: read it the same way.
+      const policy = await runRenderAgent(privacyPolicyUrl);
+      if (policy.html) privacyPolicyPage = { ...privacyPolicyPage, body: policy.html };
+    }
     const privacyPolicyRead = privacyPolicyPage !== null && privacyPolicyPage.status === 200 && legalPageConfirms("privacy", privacyPolicyPage.body);
     const hasPrivacyLastUpdated = homepageHasPolicyDate || (privacyPolicyRead && policyHasMaintenanceDate(privacyPolicyPage?.body ?? ""));
     checks.push({
@@ -4998,13 +5161,13 @@ export async function runUrlChecks(
           : null,
     ));
 
-    const linksCookiePolicy = linksPathContaining(pageResult.html, ["cookie-policy", "cookiepolicy", "cookies", "cookie"]);
-    checks.push(routePageCheck(
+    const linksCookiePolicy = linksPathContaining(contentHtml, ["cookie-policy", "cookiepolicy", "cookies", "cookie"]);
+    checks.push(onlyWhereNeeded(routePageCheck(
       "Legal & Compliance", "cookie_policy_page", "Dedicated cookie policy page",
       linksCookiePolicy ? "present" : combinePageStates(cookiePolicyPage, cookiePolicyAlt),
       "Dedicated cookie policy page found.",
       "No dedicated cookie policy page found (none linked, and /cookie-policy and /cookies did not serve one). UK/EU ePrivacy rules (PECR, the ePrivacy Directive) require clear information about any non-essential cookies a site sets — a dedicated page or a cookies section in the privacy policy both satisfy that, and a site that sets none needs neither.",
-    ));
+    ), pageTrackers.length > 0, "No cookie policy was found, and no analytics or advertising script was seen loading. A site that sets only strictly necessary cookies does not need a separate page."));
 
     const hasDpoContact = htmlLower.includes("dpo@") || htmlLower.includes("privacy@") || htmlLower.includes("data protection officer") || htmlLower.includes("data-protection@");
     checks.push({
@@ -5051,7 +5214,7 @@ export async function runUrlChecks(
       "Missing Pages", "blog_resources", "Blog / resources hub",
       combinePageStates(blogPage, blogAlt),
       "Blog or resources page found — content marketing enabled.",
-      "No blog or resources section — content marketing drives 3× more leads than outbound for SaaS.",
+      "No blog or resources section — useful articles are one way for new customers to find you through search.",
     ));
 
     checks.push(routePageCheck(
@@ -5072,12 +5235,12 @@ export async function runUrlChecks(
       "No press page — journalists need a media kit (logo, screenshots, founder bio) to write about you.",
     ));
 
-    checks.push(routePageCheck(
+    checks.push(onlyWhereNeeded(routePageCheck(
       "Missing Pages", "documentation", "Documentation / developer docs",
-      combinePageStates(docsPage, docsAlt),
+      linksOwnPathContaining(contentHtml, DOCS_LINK_TOKENS, hostname) ? "present" : combinePageStates(docsPage, docsAlt),
       "Documentation page found.",
       "No docs page — users and developers need documentation to onboard and integrate successfully.",
-    ));
+    ), hasAuth, "Documentation is for the users of a product. Nothing here suggests one people sign in to."));
 
     checks.push(routePageCheck(
       "Missing Pages", "integrations_page", "Integrations / partners page",
@@ -5097,6 +5260,9 @@ export async function runUrlChecks(
       /<title>\s*client challenge\s*<\/title>/i.test(baselineProbe.body)
     );
     let has404Page = false;
+    // No answer, a block or a server error says nothing about the page a visitor would get
+    // (monzo.com and cal.com timed out once and were told they had none).
+    let notFoundUnread = false;
     if (!catchAll200) {
       try {
         const notFoundResponse = await fetchWithTimeout(`${baseUrl}/this-page-does-not-exist-pulse-check`, {
@@ -5104,20 +5270,27 @@ export async function runUrlChecks(
           redirect: "manual",
         });
         if (notFoundResponse.status === 404) {
-          const notFoundHtml = await notFoundResponse.text().catch(() => "");
-          has404Page = notFoundHtml.length > 200 && !notFoundHtml.toLowerCase().includes("cannot get");
+          // A body that would not download says nothing about the page either, so it throws to the
+          // catch below (plausible.io was told it had none). Only Express's own "Cannot GET /path"
+          // is a raw error, not a page that happens to use the words.
+          const notFoundHtml = await notFoundResponse.text();
+          has404Page = notFoundHtml.length > 200 && !/(?:^|>)\s*cannot get \//i.test(notFoundHtml);
+        } else {
+          notFoundUnread = [401, 403, 429].includes(notFoundResponse.status) || notFoundResponse.status >= 500;
         }
       } catch {
-        // ignore
+        notFoundUnread = true;
       }
     }
     checks.push({
       category: CATEGORIES.MISSING_PAGES,
       checkKey: "custom_404_page",
       label: "Custom 404 error page",
-      status: has404Page ? "PASS" : baselineChallenged ? "INCONCLUSIVE" : "WARN",
+      status: has404Page ? "PASS" : baselineChallenged || notFoundUnread ? "INCONCLUSIVE" : "WARN",
       detail: has404Page
         ? "Custom 404 page detected — broken links lead to a branded error experience."
+        : notFoundUnread
+        ? "Not assessable: the request for a page that does not exist got no usable answer, so how the site handles missing pages could not be seen."
         : baselineChallenged
         ? "Not assessable — the request for an unknown path was answered with a bot-protection challenge page (HTTP 200), not the site's own response, so how the site handles missing pages could not be observed."
         : catchAll200
@@ -5155,7 +5328,7 @@ export async function runUrlChecks(
       status: hasFreeTrial ? "PASS" : "WARN",
       detail: hasFreeTrial
         ? "Free trial or free plan CTA detected — reduces purchase friction."
-        : "No free trial signal — freemium or free trial converts 3–5× better than paid-only for early SaaS.",
+        : "No free trial signal — letting people try it first is optional, and lowers the risk of signing up.",
     });
 
     const saasApplicable = isCategoryApplicable(platform, CATEGORIES.SAAS, surfaceKind);
@@ -5186,7 +5359,7 @@ export async function runUrlChecks(
       "SaaS Readiness", "affiliate_program", "Affiliate / referral program",
       combinePageStates(affiliatePage, affiliateAlt),
       "Affiliate or referral program page found — word-of-mouth growth enabled.",
-      "No affiliate or referral program — referral programs can generate 15–30% of SaaS revenue.",
+      "No affiliate or referral program — an optional way to reward customers who recommend you.",
     ));
 
     checks.push(routePageCheck(
@@ -5223,7 +5396,7 @@ export async function runUrlChecks(
       category: CATEGORIES.OBSERVABILITY,
       checkKey: "uptime_monitoring",
       label: "External uptime monitoring",
-      ...uptimeMonitoringVerdict(statusPageEvidence, pageResult.html),
+      ...uptimeMonitoringVerdict(statusPageEvidence, contentHtml),
     });
 
     // Log shipping is read from the repository (repo-operations.ts): a vendor name in the
@@ -5277,7 +5450,10 @@ export async function runUrlChecks(
       category: CATEGORIES.PAYMENTS,
       checkKey: "bnpl_options",
       label: "Buy Now Pay Later (BNPL)",
-      ...bnplVerdict(scriptAndContentHtml),
+      // Paying in instalments is a choice for a shop, not for software sold by the month.
+      ...((bnpl) => bnpl.status === "WARN" && !featuresFromPage(contentHtml).has("ecommerce")
+        ? { status: "NOT_APPLICABLE" as const, detail: "Nothing on this page is a shop, so buy now, pay later is not expected." }
+        : bnpl)(bnplVerdict(scriptAndContentHtml)),
     });
 
     // A crypto checkout script or link, or "we accept bitcoin" in readable text. The word
@@ -5339,8 +5515,8 @@ export async function runUrlChecks(
     // A locale switcher IS the region selector on most global sites: stripe.com's footer ships
     // `locale-switcher__button` ("{country}. Choose your country") and figma.com a
     // `localeSelectorDialog`; the country/region-selector-only pattern missed both.
-    const hasCountrySelector = /(?:country|region|locale)[\s_-]?(?:selector|switcher|picker)|select[\s\S]{0,200}country|choose your country/i.test(pageResult.html) || htmlLower.includes("country-dropdown");
-    checks.push({
+    const hasCountrySelector = /(?:country|region|locale)[\s_-]?(?:selector|switcher|picker)|select[\s\S]{0,200}country|choose your country/i.test(contentHtml) || htmlLower.includes("country-dropdown");
+    checks.push(onlyWhereNeeded({
       category: CATEGORIES.GLOBAL_DISTRIBUTION,
       checkKey: "country_region_selector",
       label: "Country / region selector",
@@ -5348,7 +5524,7 @@ export async function runUrlChecks(
       detail: hasCountrySelector
         ? "Country or region selector detected — users can choose their market."
         : "No country/region selector — global users expect to set their region for localised pricing and content.",
-    });
+    }, featuresFromPage(contentHtml).has("ecommerce"), "Prices and delivery that change by country need a country picker. Nothing here is a shop, so none is expected."));
 
     // Readable text or a badge's alt text. "soc2" in a CSS class or a script is not a claim.
     const complianceQuote = complianceClaim(contentHtml);
@@ -5420,7 +5596,7 @@ export async function runUrlChecks(
       status: reviewEvidence.length > 0 ? "PASS" : "WARN",
       detail: reviewEvidence.length > 0
         ? `The page links or embeds a review profile: ${reviewEvidence.map((e) => `${e.platform} (${e.where})`).join(", ")}.`
-        : "No review platform links — Trustpilot or G2 badges add verifiable social proof; 72% of buyers trust reviews.",
+        : "No review platform links — a link to Trustpilot or G2 lets buyers check what customers say.",
       evidence: reviewEvidence[0]?.where,
     });
 
@@ -5436,7 +5612,7 @@ export async function runUrlChecks(
     });
 
     const hasTeamPresence = (["founder", "our team", "meet the team", "co-founder"].some((s) => htmlLower.includes(s))) &&
-      /<img[^>]+src=["'][^"']+["'][^>]*>/i.test(pageResult.html);
+      /<img[^>]+src=["'][^"']+["'][^>]*>/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.TRUST_BRAND,
       checkKey: "team_presence",
@@ -5462,7 +5638,7 @@ export async function runUrlChecks(
     ));
 
     // ─── Code Quality (URL-detectable) ─────────────────────────────────────────
-    const hasPlaceholderText = pageResult.html.toLowerCase().includes("lorem ipsum") || pageResult.html.toLowerCase().includes("placeholder text here");
+    const hasPlaceholderText = contentHtml.toLowerCase().includes("lorem ipsum") || contentHtml.toLowerCase().includes("placeholder text here");
     checks.push({
       category: CATEGORIES.CODE_QUALITY,
       checkKey: "no_placeholder_text",
@@ -5483,10 +5659,11 @@ export async function runUrlChecks(
       try { if (u) ownHostsForHash.add(new URL(u).hostname.toLowerCase().replace(/^www\./, "")); } catch { /* skip */ }
     }
     // Protocol-relative URLs (`//stats.example.org/#/x`) are absolute too.
-    const hashRouteRe = /((?:https?:)?\/\/[^\s"'<>#]*)?#\/[a-z]/gi;
+    // Links only: `#/` also turns up in script text, comments and SVG paths.
+    const hashRouteRe = /\bhref\s*=\s*["']?((?:https?:)?\/\/[^\s"'<>#]*)?[^\s"'<>#]*#\/[a-z]/gi;
     let hashMatch: RegExpExecArray | null;
     let hasOwnHashRoute = false;
-    while (!hasOwnHashRoute && (hashMatch = hashRouteRe.exec(pageResult.html))) {
+    while (!hasOwnHashRoute && (hashMatch = hashRouteRe.exec(contentHtml))) {
       if (!hashMatch[1]) { hasOwnHashRoute = true; break; }
       try { hasOwnHashRoute = ownHostsForHash.has(new URL(hashMatch[1], "https://relative.invalid/").hostname.toLowerCase().replace(/^www\./, "")); } catch { /* unparseable URL: not this site's route */ }
     }
@@ -5545,12 +5722,27 @@ export async function runUrlChecks(
         ...parentNames.map((name) => dnsLookup(`_dmarc.${name}`, "TXT")),
       ]);
 
-      const spf = spfCheckVerdict({
+      const published = spfCheckVerdict({
         hostname,
         txt: txtLookup,
         mx: mxLookup,
         registrable: hostAnalysis.registrable,
       });
+      // A record that is there can still be one receivers give up on: more than ten lookups, or an
+      // include that leads nowhere. Two records is `spf_single_record`'s finding.
+      const spfRecords = txtLookup.answers.filter((a) => a.type === DNS_TYPE.TXT).map((a) => txtValue(a.data)).filter((record) => /^v=spf1(?:\s|$)/i.test(record));
+      let spf = published.status === "PASS" && spfRecords.length === 1
+        ? await spfLookupVerdict(hostname, spfRecords[0])
+        : published;
+      // Mail is sent from the name without `www`. SPF does not inherit, so nothing is assumed from
+      // that record, but one that is broken is the owner's real problem and worth more than this.
+      const mailName = hostname.replace(/^www\./, "");
+      if (published.status !== "PASS" && mailName !== hostname && mailName === hostAnalysis.registrable) {
+        const own = (await dnsLookup(mailName, "TXT")).answers.filter((a) => a.type === DNS_TYPE.TXT).map((a) => txtValue(a.data)).filter((record) => /^v=spf1(?:\s|$)/i.test(record));
+        const counted = own.length === 1 ? await spfLookupVerdict(mailName, own[0]) : null;
+        if (counted?.status === "FAIL" || counted?.status === "WARN") spf = counted;
+      }
+      if (registration) checks.push(await registration);
       checks.push({
         category: CATEGORIES.SECURITY,
         checkKey: "spf_record",
@@ -5784,7 +5976,11 @@ export async function runUrlChecks(
 
     // A wildcard carries no credentials, so on its own it exposes nothing private: a
     // warning about where else it is sent, not a failure (page-signals.ts).
-    checks.push(corsWildcardVerdict({ category: CATEGORIES.SECURITY, checkKey: "cors_not_wildcard", label: "CORS not open to all origins" }, pageResult.headers));
+    // On a public web page it exposes only what anyone can already open, so it is not a finding
+    // at all; an API's own origin rules are judged by the API checks.
+    const pageCors = corsWildcardVerdict({ category: CATEGORIES.SECURITY, checkKey: "cors_not_wildcard", label: "CORS not open to all origins" }, pageResult.headers);
+    const publicPage = /text\/html/i.test(pageResult.headers["content-type"] ?? "") && !pageResult.headers["access-control-allow-credentials"];
+    checks.push(pageCors.status === "WARN" && publicPage ? { ...pageCors, status: "NOT_APPLICABLE" } : pageCors);
 
     // ─── A4: Content Quality (HTML analysis) ──────────────────────────────────
     // `</script >` and `</style >` close their element too, and tags come out until none are left
@@ -5823,7 +6019,9 @@ export async function runUrlChecks(
             : "No heading tags detected — headings are critical for SEO and screen reader navigation.",
     });
 
-    const imgTags = contentHtml.match(/<img[^>]*>/gi) ?? [];
+    // Images taken out of the accessibility tree need no alt (hoppscotch.io's code editor draws
+    // eight aria-hidden spacer images), the same rule images_have_alt applies.
+    const imgTags = (contentHtml.match(/<img[^>]*>/gi) ?? []).filter((img) => /\salt\s*=/i.test(img) || !/\saria-hidden\s*=\s*["']?true|\srole\s*=\s*["']?(?:presentation|none)\b/i.test(img));
     // A valueless `alt` (`<img src=x alt>`, Framer's default for decorative images) IS alt="" —
     // a valid WCAG 1.1.1 decorative marking. `\s` before it keeps `data-alt=` from counting,
     // and quoted VALUES are blanked first so `class="hero alt"` is not read as an attribute.
@@ -5892,12 +6090,13 @@ export async function runUrlChecks(
         : "No service worker detected. Service workers enable offline support, background sync, and dramatically faster repeat visits via cache-first loading.",
     });
 
-    const a5HasManifestLink = /<link[^>]+rel=["']manifest["']/i.test(pageResult.html);
+    const a5HasManifestLink = /<link[^>]+rel=["']manifest["']/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.PERFORMANCE,
       checkKey: "web_app_manifest_linked",
       label: "Web app manifest linked",
-      status: a5HasManifestLink ? "PASS" : "WARN",
+      // Only an app people install needs one, and `pwa_manifest` already reports it.
+      status: a5HasManifestLink ? "PASS" : "NOT_APPLICABLE",
       detail: a5HasManifestLink
         ? "Web app manifest linked — PWA install prompt and home screen support enabled."
         : "No <link rel=\"manifest\"> found. A manifest.json enables Add to Home Screen on mobile, defines app name/icons, and is required for PWA install prompts.",
@@ -5957,7 +6156,7 @@ export async function runUrlChecks(
     });
 
     // ─── A7: SaaS / Business Signals ──────────────────────────────────────────
-    let hasAnnualBilling = hasAnnualBillingSignal(stripInertMarkup(pageResult.html));
+    let hasAnnualBilling = hasAnnualBillingSignal(stripInertMarkup(contentHtml));
     // Plans and the monthly/yearly toggle usually live on /pricing, not the homepage
     // (bolt.new: "Save up to 28% with yearly billing" exists only on /pricing).
     // fetchSnippet, not probePath: probePath reads the WHOLE body before slicing it.
@@ -5981,7 +6180,8 @@ export async function runUrlChecks(
           : "No annual billing wording (\"billed annually\", a yearly price, or a monthly/annual toggle) found on this page or at /pricing. If you offer annual plans, show the option where buyers compare prices.",
     });
 
-    const hasMoneyBack = /money[\s-]back|30[\s-]day|14[\s-]day|7[\s-]day|\brefund\b/i.test(pageResult.html);
+    // A number of days alone is not a guarantee ("30-day post-launch support" passed as one).
+    const hasMoneyBack = /money[\s-]back|\brefunds?\b|\b(?:30|14|7)[\s-]days?[\s-](?:[\w-]+\s+){0,2}(?:guarantee|returns?)\b/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.SAAS,
       checkKey: "money_back_signal",
@@ -5995,7 +6195,7 @@ export async function runUrlChecks(
     // A vendor's NAME is not its widget: figma.com PASSed on a blog slug
     // "/blog/intercom-pioneer-ai-summit…" and bolt.new on a HubSpot customer logo. Require
     // the widget's own loader host or API global.
-    const hasLiveChat = /widget\.intercom\.io|js\.intercomcdn\.com|intercomSettings|client\.crisp\.chat|\$crisp\b|code\.tidio\.co|js\.driftt\.com|drift\.load\(|js\.usemessages\.com|HubSpotConversations|wchat\.freshchat\.com|fcWidget|fw-cdn\.com\/\d+\/\d+\.js|fwSettings|static\.zdassets\.com|v2\.zopim\.com|\$zopim\b|embed\.tawk\.to|Tawk_API|ladesk\.com|call\.chatra\.io|ChatraID|beacon-v2\.helpscout\.net|cdn\.livechatinc\.com|__lc\.license/i.test(pageResult.html);
+    const hasLiveChat = /widget\.intercom\.io|js\.intercomcdn\.com|intercomSettings|client\.crisp\.chat|\$crisp\b|code\.tidio\.co|js\.driftt\.com|drift\.load\(|js\.usemessages\.com|HubSpotConversations|wchat\.freshchat\.com|fcWidget|fw-cdn\.com\/\d+\/\d+\.js|fwSettings|static\.zdassets\.com|v2\.zopim\.com|\$zopim\b|embed\.tawk\.to|Tawk_API|ladesk\.com|call\.chatra\.io|ChatraID|beacon-v2\.helpscout\.net|cdn\.livechatinc\.com|__lc\.license/i.test(scriptAndContentHtml);
     // hs-scripts.com is HubSpot's general loader: it carries analytics and forms on most
     // HubSpot sites and injects the chat widget only when chat is switched on. Its
     // presence neither proves nor rules out chat, so it makes the answer unknown.
@@ -6012,7 +6212,7 @@ export async function runUrlChecks(
           : "No live chat or support widget loader (Intercom, Crisp, Drift, Zendesk, Freshchat, Tawk.to and others) found in the page HTML. A widget added through a tag manager is not visible to this check.",
     });
 
-    const hasDemoBooking = DEMO_BOOKING_PATTERN.test(pageResult.html);
+    const hasDemoBooking = DEMO_BOOKING_PATTERN.test(contentHtml);
     checks.push({
       category: CATEGORIES.SAAS,
       checkKey: "demo_booking_signal",
@@ -6031,10 +6231,10 @@ export async function runUrlChecks(
       status: hasSocialProofNumbers ? "PASS" : "WARN",
       detail: hasSocialProofNumbers
         ? "Quantified social proof (numeric user/customer count) detected — specific numbers build credibility."
-        : "No numeric social proof found. Specific numbers ('10,000 teams') convert 3x better than vague claims ('thousands of customers').",
+        : "No numeric social proof found. A specific, true number ('10,000 teams') is easier to believe than 'thousands of customers'.",
     });
 
-    const hasVideoEmbed = /youtube\.com\/embed|loom\.com\/embed|vimeo\.com\/video|wistia\.com|mux\.com/i.test(pageResult.html);
+    const hasVideoEmbed = /youtube\.com\/embed|loom\.com\/embed|vimeo\.com\/video|wistia\.com|mux\.com/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.SAAS,
       checkKey: "video_embed_present",
@@ -6042,12 +6242,12 @@ export async function runUrlChecks(
       status: hasVideoEmbed ? "PASS" : "WARN",
       detail: hasVideoEmbed
         ? "Product demo video embed detected — visual product demonstration available."
-        : "No product demo video detected. A demo video on the landing page typically increases conversion rate by 20-80%.",
+        : "No product demo video detected. A short demo lets people see the product before they sign up.",
     });
 
     // ─── A8: Developer / API Signals ──────────────────────────────────────────
-    const hasApiDocsSignal = /api\s+docs|api\s+reference|developer\s+docs?\b/i.test(pageResult.html) ||
-      /href=["'][^"']*\/(docs|api-docs|developers|api\/docs)[^"']*["']/i.test(pageResult.html);
+    const hasApiDocsSignal = /api\s+docs|api\s+reference|developer\s+docs?\b/i.test(contentHtml) ||
+      /href=["'][^"']*\/(docs|api-docs|developers|api\/docs)[^"']*["']/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.SAAS,
       checkKey: "api_docs_signal",
@@ -6109,9 +6309,9 @@ export async function runUrlChecks(
     });
 
     // ─── A9: Conversion & UX Signals ──────────────────────────────────────────
-    const hasSearch = /<input[^>]+type=["']search["']/i.test(pageResult.html) ||
-      /role=["']search["']/i.test(pageResult.html) ||
-      /placeholder=["'][^"']*search[^"']*["']/i.test(pageResult.html) ||
+    const hasSearch = /<input[^>]+type=["']search["']/i.test(contentHtml) ||
+      /role=["']search["']/i.test(contentHtml) ||
+      /placeholder=["'][^"']*search[^"']*["']/i.test(contentHtml) ||
       /\b(algolia|typesense|fuse\.js)\b/i.test(pageResult.html);
     checks.push({
       category: CATEGORIES.SAAS,
@@ -6140,7 +6340,7 @@ export async function runUrlChecks(
       },
     ));
 
-    const hasNewsletter = /newsletter|\bsubscribe\b|mailing\s+list|email\s+updates/i.test(pageResult.html);
+    const hasNewsletter = /newsletter|\bsubscribe\b|mailing\s+list|email\s+updates/i.test(contentHtml);
     checks.push({
       category: CATEGORIES.SAAS,
       checkKey: "newsletter_signup",
@@ -7103,7 +7303,9 @@ export async function runGithubChecks(
   const hasCypress =
     names.some((n) => n === "cypress.json" || n === "cypress.config.js" || n === "cypress.config.ts" || n === "cypress") ||
     allTreePaths.some((p) => /(^|\/)(cypress\.config\.[cm]?[jt]s|cypress\.json)$/.test(p) && notExampleOrVendored(p));
-  const hasE2eTests = hasPlaywright || hasCypress;
+  // A suite can drive a browser with no config file of its own (tests/smoke/run.mjs).
+  const hasE2eFolder = allTreePaths.some((p) => /(^|\/)(e2e|playwright|cypress|smoke)\/(?:.*\/)?[^/]+\.[cm]?[jt]sx?$/i.test(p) && notExampleOrVendored(p));
+  const hasE2eTests = hasPlaywright || hasCypress || hasE2eFolder;
   const hasDevContainer = names.includes(".devcontainer");
   const isRenovateConfig = (p: string) => /^(\.github\/|\.gitlab\/)?(renovate\.json5?|\.renovaterc(\.json5?)?)$/.test(p);
   const hasRenovateConfig = names.some(isRenovateConfig) || treeHas((p) => isRenovateConfig(p));
@@ -7171,7 +7373,7 @@ export async function runGithubChecks(
       label: "E2E test suite (Playwright / Cypress)",
       status: hasE2eTests ? "PASS" : "WARN",
       detail: hasE2eTests
-        ? "End-to-end test configuration found."
+        ? hasPlaywright || hasCypress ? "End-to-end test configuration found." : "A folder of end-to-end tests was found."
         : "No E2E tests detected — Playwright or Cypress would catch regressions that unit tests miss.",
     },
     {

@@ -203,8 +203,8 @@ const goodApp = () =>
       "android/app/src/main/AndroidManifest.xml":
         '<manifest><application android:label="Acme" /></manifest>',
       "android/app/build.gradle":
-        "android { compileSdk 36\n defaultConfig { minSdk 25 targetSdk 35 }\n buildTypes { release { minifyEnabled true\n shrinkResources true } } }",
-      ".fvm/fvm_config.json": '{"flutterSdkVersion": "3.32.8"}',
+        "android { compileSdk 36\n defaultConfig { minSdk 25 targetSdk 36 }\n buildTypes { release { minifyEnabled true\n shrinkResources true } } }",
+      ".fvm/fvm_config.json": '{"flutterSdkVersion": "3.47.1"}',
       "lib/core/client/dio_client.dart": GOOD_DART,
     },
     ["test/auth_test.dart", "test/feed_test.dart", "test/player_test.dart"],

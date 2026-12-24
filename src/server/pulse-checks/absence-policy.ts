@@ -21,39 +21,144 @@
 
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { ScanTarget } from "./check-relevance";
+import { SPEED_LAB_EVIDENCE } from "@/server/pulse-speed/words";
 
-/** Adverse only when Pulse looked and did not find it; the control sits where Pulse cannot see. */
-export const UNOBSERVABLE_ABSENCE: ReadonlySet<string> = new Set([
-  "accessibility_statement_eaa", "account_settings", "ai_prompt_injection_guardrail",
-  "api_health_status_endpoint", "api_rate_limit_headers", "api_sla_documented", "apm_signals",
-  "aria_roles_valid", "audit_log_api_export", "auth_password_reset", "auth_security_notifications",
-  "billing_portal", "bing_webmaster_verified", "biometric_auth_signals",
-  "breach_password_detection", "brute_force_protection", "business_depth_change_approval",
-  "business_depth_continuity_objectives", "business_depth_incident_runbook",
-  "business_depth_support_escalation", "business_depth_vendor_register",
-  "ccpa_notice_at_collection", "community_forum_slack", "coppa_signals", "csrf_protection_signals",
-  "custom_roles", "data_deletion_right", "data_export_csv_pdf", "data_retention_schedule",
-  "email_verification_flow", "enterprise_sso", "eu_vat", "flutter_target_sdk",
-  "form_error_identification", "g2_capterra_listed", "gdpr_article13_notice",
-  "gdpr_dpa_list_public", "gdpr_dpo_contact", "gdpr_right_to_object", "google_business_profile",
-  "graphql_depth_limiting", "guest_anonymous_mode", "health_endpoint", "in_app_notifications",
-  "incident_subscriptions", "infra_depth_database_tls", "invite_expiry", "invite_revocation",
-  "invite_workflow", "invoicing_capability", "ip_allowlisting", "keyboard_shortcuts_ui",
-  "last_admin_protection", "load_balancer_detected", "magic_link_auth", "mfa_admin_enforced",
-  "mfa_signals", "migration_import_guide", "no_unused_javascript", "obs_depth_slo_versioned",
-  "onboarding_flow", "otp_expiry_configured", "ownership_transfer",
-  "pages_depth_incident_history_route", "pages_depth_onboarding_guide_route",
-  "pages_depth_security_disclosure_route", "passkey_webauthn_support", "password_reset",
-  "payment_checkout_provider", "payment_recurring_terms", "payment_refund_policy",
-  "payments_depth_dunning_state", "payments_depth_tax_calculation", "pci_saq_evidence",
-  "physical_address_footer", "pricing_comparison_table", "pulse_secret_history_scope",
-  "pulse_secret_remediation", "real_user_monitoring", "refund_policy", "saml_sso_available",
-  "scim_user_provisioning", "search_engine_verified", "security_whitepaper",
-  "session_timeout_warning", "social_consent_mode", "social_event_tracking",
-  "sso_scim_provisioning", "svc_express_rate_limit", "system_requirements_page", "tax_automation",
-  "timezone_locale_support", "token_expiry_short", "uptime_monitoring",
-  "us_privacy_rights_request", "us_state_optout_signals", "wallet_payments",
-]);
+/**
+ * Adverse only when Pulse looked and did not find it, and the thing can exist without showing
+ * where Pulse looked. Each group says WHY it could not be settled: one shared sentence ("decided
+ * behind sign-in or on the server") used to be put on all of them, which was untrue of an
+ * address in a footer, an ARIA role or a Search Console tag.
+ */
+const UNOBSERVABLE_GROUPS: ReadonlyArray<{ reason: string; keys: readonly string[] }> = [
+  {
+    reason: "Not established from outside. This part of the product is behind sign-in, which Pulse does not do, so finding no sign of it on the public pages does not show it is missing.",
+    keys: [
+      "account_settings", "audit_log_api_export", "billing_portal", "custom_roles",
+      "data_deletion_right", "data_export_csv_pdf", "enterprise_sso", "email_verification_flow",
+      "guest_anonymous_mode", "in_app_notifications", "invite_expiry", "invite_revocation",
+      "invite_workflow", "invoicing_capability", "last_admin_protection", "onboarding_flow",
+      "ownership_transfer", "passkey_webauthn_support", "biometric_auth_signals", "magic_link_auth",
+      "mfa_admin_enforced", "mfa_signals", "auth_password_reset", "password_reset",
+      "auth_security_notifications", "saml_sso_available", "scim_user_provisioning",
+      "sso_scim_provisioning", "session_timeout_warning", "timezone_locale_support",
+    ],
+  },
+  {
+    reason: "Not established from outside. This runs on the server and leaves nothing on a public page either way, so a website scan cannot tell whether it is in place.",
+    keys: [
+      "ai_prompt_injection_guardrail", "breach_password_detection", "brute_force_protection",
+      "csrf_protection_signals", "graphql_depth_limiting", "ip_allowlisting",
+      "load_balancer_detected", "otp_expiry_configured", "token_expiry_short",
+    ],
+  },
+  {
+    reason: "Not established from outside. The usual addresses gave no answer Pulse could use, and this often sits at an address or on a host that is not advertised.",
+    keys: [
+      "api_health_status_endpoint", "health_endpoint",
+    ],
+  },
+  {
+    reason: "Not established from outside. The responses Pulse received were not signed-in API calls, and these headers are often sent only on those.",
+    keys: [
+      "api_rate_limit_headers",
+    ],
+  },
+  {
+    reason: "Not established from outside. Monitoring can run on the server, in a bundled file or from a separate service, none of which has to show on the page.",
+    keys: [
+      "apm_signals", "real_user_monitoring", "uptime_monitoring",
+    ],
+  },
+  {
+    reason: "Not established. This is normally written in the privacy policy, terms or another legal page, and this check found no mention on the page it read, so it may still be stated elsewhere.",
+    keys: [
+      "ccpa_notice_at_collection", "coppa_signals", "data_retention_schedule",
+      "gdpr_article13_notice", "gdpr_dpa_list_public", "gdpr_dpo_contact", "gdpr_right_to_object",
+      "refund_policy", "payment_refund_policy", "payment_recurring_terms",
+      "us_privacy_rights_request", "us_state_optout_signals", "accessibility_statement_eaa",
+    ],
+  },
+  {
+    reason: "Not established. Pulse found no postal address on the page it read. It may be on a contact, legal or terms page instead.",
+    keys: [
+      "physical_address_footer",
+    ],
+  },
+  {
+    reason: "Not established. Ownership can also be verified by a DNS record, an uploaded file or a linked Google account, none of which shows in the page, so having no verification tag does not mean the site is unverified.",
+    keys: [
+      "search_engine_verified", "bing_webmaster_verified",
+    ],
+  },
+  {
+    reason: "Not established. This is a listing on another company's site, and the page Pulse read does not link one. The listing may still exist.",
+    keys: [
+      "g2_capterra_listed", "google_business_profile",
+    ],
+  },
+  {
+    reason: "Not established. The markup Pulse read has no landmark elements (<main>, <nav>, <header>, <footer>) and no ARIA landmark roles. They can still be added after the page loads, so check the open page.",
+    keys: [
+      "aria_roles_valid",
+    ],
+  },
+  {
+    reason: "Not established. An error message only appears once someone submits the form with a mistake, and Pulse does not submit forms.",
+    keys: [
+      "form_error_identification",
+    ],
+  },
+  {
+    reason: "Not established. Shortcuts are handled in the site's scripts and need no mention on the page, so none being mentioned does not show there are none.",
+    keys: [
+      "keyboard_shortcuts_ui",
+    ],
+  },
+  {
+    reason: "Not established. How much of the shipped code goes unused can only be measured while the page runs, and the page's markup does not show it.",
+    keys: [
+      "no_unused_javascript",
+    ],
+  },
+  {
+    reason: "Not established. The page Pulse read does not mention or link this. It may be on another page, such as help, documentation or a trust centre.",
+    keys: [
+      "api_sla_documented", "community_forum_slack", "incident_subscriptions",
+      "migration_import_guide", "pci_saq_evidence", "pricing_comparison_table",
+      "security_whitepaper", "system_requirements_page",
+    ],
+  },
+  {
+    reason: "Not established. Payment methods, tax and checkout normally appear only when someone starts to pay, and Pulse does not start a purchase.",
+    keys: [
+      "eu_vat", "payment_checkout_provider", "tax_automation", "wallet_payments",
+    ],
+  },
+  {
+    reason: "Not established. Tags like this are usually set up inside a tag manager or a script file, which the page's markup does not show.",
+    keys: [
+      "social_consent_mode", "social_event_tracking",
+    ],
+  },
+  {
+    reason: "Not established from the code. Pulse found no sign of this in the repository, but it can be set up or kept outside it, for example with a hosting provider or in another tool.",
+    keys: [
+      "business_depth_change_approval", "business_depth_continuity_objectives",
+      "business_depth_incident_runbook", "business_depth_support_escalation",
+      "business_depth_vendor_register", "infra_depth_database_tls",
+      "obs_depth_slo_versioned", "pages_depth_incident_history_route",
+      "pages_depth_onboarding_guide_route", "pages_depth_security_disclosure_route",
+      "payments_depth_dunning_state", "payments_depth_tax_calculation",
+      "pulse_secret_history_scope", "pulse_secret_remediation", "svc_express_rate_limit",
+    ],
+  },
+];
+
+const UNOBSERVABLE_REASON: ReadonlyMap<string, string> = new Map(
+  UNOBSERVABLE_GROUPS.flatMap(({ reason, keys }) => keys.map((key): [string, string] => [key, reason])),
+);
+
+export const UNOBSERVABLE_ABSENCE: ReadonlySet<string> = new Set(UNOBSERVABLE_REASON.keys());
 
 /** Not having it is a choice, not a defect. */
 export const OPTIONAL_ABSENCE: ReadonlySet<string> = new Set([
@@ -69,7 +174,7 @@ export const OPTIONAL_ABSENCE: ReadonlySet<string> = new Set([
   "icp_license", "infra_depth_readiness_liveness", "intellectual_property_notice",
   "investor_backing_listed", "is_monorepo", "iso_27701_signals", "language_switcher",
   "legal_hub_page", "live_chat_signal", "local_business_schema", "local_phone_numbers",
-  "mail_x_bounce_handling", "mail_x_reply_to_set", "meta_robots", "module_script_type",
+  "mail_x_bounce_handling", "mail_x_reply_to_set", "module_script_type",
   "money_back_signal", "newsletter_signup", "oauth_signals", "offline_mode_capable",
   "og_site_name", "pages_depth_accessibility_route", "pages_depth_data_export_route",
   "pages_depth_privacy_request_route", "pages_depth_supported_platforms_route",
@@ -90,9 +195,13 @@ export const OPTIONAL_ABSENCE: ReadonlySet<string> = new Set([
   "uk_pecr_cookie_law", "video_embed_present", "volume_discount_signals",
 ]);
 
-const UNOBSERVABLE_DETAIL =
-  "Not established from outside. This is decided behind sign-in or on the server, so finding no sign of it on the public pages does not show it is missing.";
 const OPTIONAL_DETAIL = "Optional — not having it is not a defect.";
+
+/**
+ * Keys whose FAIL is never an absence: Pulse read code that does the opposite of the safeguard
+ * (`ssl: { rejectUnauthorized: false }`). "No sign of this was found" would be untrue of it.
+ */
+const FAIL_IS_SEEN: ReadonlySet<string> = new Set(["infra_depth_database_tls"]);
 
 const isAdverse = (status: PulseScanCheckInput["status"]) => status === "WARN" || status === "FAIL";
 
@@ -118,17 +227,21 @@ export function applyAbsencePolicy(
   target?: ScanTarget["kind"],
 ): PulseScanCheckInput {
   if (!isAdverse(check.status)) return check;
+  // Measured in a browser: nothing about it rests on not finding something.
+  if (check.evidence?.startsWith(SPEED_LAB_EVIDENCE)) return check;
+  if (check.status === "FAIL" && FAIL_IS_SEEN.has(check.checkKey)) return check;
   if (target === "website" && UNOBSERVABLE_ON_WEBSITE.has(check.checkKey)) {
     return { ...check, status: "INCONCLUSIVE", detail: ON_WEBSITE_DETAIL, evidence: check.detail ? `Probe said: ${check.detail}` : check.evidence };
   }
   if (target === "api" && UNOBSERVABLE_ON_API.has(check.checkKey)) {
     return { ...check, status: "INCONCLUSIVE", detail: ON_API_DETAIL, evidence: check.detail ? `Probe said: ${check.detail}` : check.evidence };
   }
-  if (UNOBSERVABLE_ABSENCE.has(check.checkKey)) {
+  const reason = UNOBSERVABLE_REASON.get(check.checkKey);
+  if (reason) {
     return {
       ...check,
       status: "INCONCLUSIVE",
-      detail: UNOBSERVABLE_DETAIL,
+      detail: reason,
       evidence: check.detail ? `Probe said: ${check.detail}` : check.evidence,
     };
   }

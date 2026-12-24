@@ -41,12 +41,14 @@ describe("ccpa_do_not_sell real-world link wordings", () => {
 
   it("does NOT pass a footer with only privacy policy and cookie settings", async () => {
     const html = `<footer><a href="./privacy">Privacy</a><a href="/terms">Terms</a><button>Cookie settings</button></footer>`;
-    expect(await doNotSell(html)).toBe("WARN");
+    expect(await doNotSell(html)).toBe("INCONCLUSIVE");
   });
 
   it("does NOT treat a 'we do not sell your personal information' claim as an opt-out link", async () => {
     const html = `<p>We do not sell your personal information to third parties.</p><a href="/privacy">Privacy Policy</a>`;
-    expect(await doNotSell(html)).toBe("WARN");
+    expect(await doNotSell(html)).toBe("INCONCLUSIVE");
+    // An advertising tag shares data, so the missing link is then a finding.
+    expect(await doNotSell(`<script src="https://connect.facebook.net/en_US/fbevents.js"></script>${html}`)).toBe("WARN");
   });
 });
 

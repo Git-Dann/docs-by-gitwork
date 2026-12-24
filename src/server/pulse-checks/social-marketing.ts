@@ -167,6 +167,9 @@ export async function runSocialMarketingChecks(
   // A client-rendered page is parsed from the DOM the render agent adopted, when there is one;
   // the static shell has no <h1>, no images and no links, and saying so is not a finding.
   const html = ctx.contentHtml ?? ctx.pageResult.html;
+  // The link-preview tags are read by networks that never run JavaScript, so a tag added
+  // after load does not exist for them: judged on the HTML as served.
+  const served = ctx.pageResult.html;
   const checks: PulseScanCheckInput[] = [];
   const add = (
     checkKey: string,
@@ -176,7 +179,7 @@ export async function runSocialMarketingChecks(
   ) => checks.push({ category: CATEGORY, checkKey, label, status, detail });
 
   // ── The link preview: what a post of this URL actually looks like ──────────
-  const ogImage = meta(html, "og:image");
+  const ogImage = meta(served, "og:image");
   add(
     "social_og_image_present",
     "Share image (og:image)",
@@ -188,8 +191,8 @@ export async function runSocialMarketingChecks(
 
   // Declared dimensions, when present, are the only size evidence available without
   // fetching the image — so an absent pair is "could not establish", not "too small".
-  const w = Number(meta(html, "og:image:width") ?? 0);
-  const h = Number(meta(html, "og:image:height") ?? 0);
+  const w = Number(meta(served, "og:image:width") ?? 0);
+  const h = Number(meta(served, "og:image:height") ?? 0);
   const sized = w > 0 && h > 0;
   // Within 5% of 1200×630 is indistinguishable once a network scales it; only a
   // genuinely smaller image gets visibly upscaled.
@@ -207,7 +210,7 @@ export async function runSocialMarketingChecks(
           : `Declared ${w}×${h}, well under the 1200×630 Facebook recommends for high-resolution screens, so networks will upscale it and it can look soft. Export the image at 1200×630.`,
   );
 
-  const ogTitle = meta(html, "og:title") ?? meta(html, "twitter:title");
+  const ogTitle = meta(served, "og:title") ?? meta(served, "twitter:title");
   const titleLen = ogTitle ? visibleLength(ogTitle) : 0;
   add(
     "social_og_title",
@@ -220,7 +223,7 @@ export async function runSocialMarketingChecks(
         : `${titleLen} characters — inside the ~60–70 every network shows in full.`,
   );
 
-  const ogDesc = meta(html, "og:description") ?? meta(html, "twitter:description");
+  const ogDesc = meta(served, "og:description") ?? meta(served, "twitter:description");
   const descLen = ogDesc?.length ?? 0;
   add(
     "social_og_description",
@@ -235,7 +238,7 @@ export async function runSocialMarketingChecks(
           : `${descLen} characters — a good length for every network.`,
   );
 
-  const twitterCard = meta(html, "twitter:card");
+  const twitterCard = meta(served, "twitter:card");
   add(
     "social_twitter_card",
     "Large-image card on X",
@@ -244,7 +247,7 @@ export async function runSocialMarketingChecks(
       ? "summary_large_image — posts render with the full-width image."
       : twitterCard
         ? `twitter:card is "${twitterCard}", which renders a small thumbnail. summary_large_image gives the full-width image and is the reason some links look designed and others look like a footnote.`
-        : ogImage || meta(html, "twitter:image")
+        : ogImage || meta(served, "twitter:image")
           ? "No twitter:card, so X falls back to a small thumbnail. Set summary_large_image."
           : "No twitter:card and no share image (og:image or twitter:image), so a post of this link on X carries no image at all. Add a 1200×630 og:image and set twitter:card to summary_large_image.",
   );
@@ -311,7 +314,8 @@ export async function runSocialMarketingChecks(
 
   // Alt text is an accessibility duty first; it also decides what a screen reader and
   // an AI crawler make of an image-heavy page, which is why it sits here too.
-  const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
+  // An image hidden from assistive technology needs no alt, so one without it is not counted.
+  const imgs = (html.match(/<img\b[^>]*>/gi) ?? []).filter((t) => /\salt\s*=/i.test(t) || !/\saria-hidden\s*=\s*["']?true|\srole\s*=\s*["']?(?:presentation|none)\b/i.test(t));
   // An alt that is present but empty (alt="" or a bare `alt`) is how WCAG marks an image
   // decorative — a decision made, not a description missing. Only an image with NO alt
   // attribute is unlabelled. Quoted values are blanked first so title="alt text" cannot
@@ -332,7 +336,7 @@ export async function runSocialMarketingChecks(
 
 
   // ── The rest of the share card ────────────────────────────────────────────
-  const ogType = meta(html, "og:type");
+  const ogType = meta(served, "og:type");
   add(
     "social_og_type",
     "Content type declared (og:type)",
@@ -342,7 +346,7 @@ export async function runSocialMarketingChecks(
       : "No og:type. Facebook treats an untyped page as `website`, so a homepage or marketing page loses nothing; on a post or report, declaring `article` (with article:published_time) is what marks it as dated, authored content rather than a generic page.",
   );
 
-  const ogUrl = meta(html, "og:url");
+  const ogUrl = meta(served, "og:url");
   const ogUrlAbsolute = !!ogUrl && /^https?:\/\//i.test(ogUrl);
   add(
     "social_og_url",
@@ -355,7 +359,7 @@ export async function runSocialMarketingChecks(
         : "No og:url. Every variant of this link — with a utm tag, a trailing slash, a tracking parameter — is then treated as a separate page, so likes and shares fragment across them instead of accumulating on one card.",
   );
 
-  const ogLocale = meta(html, "og:locale");
+  const ogLocale = meta(served, "og:locale");
   add(
     "social_og_locale",
     "Language declared for the card",
@@ -407,7 +411,7 @@ export async function runSocialMarketingChecks(
         : `${w}×${h} is ${ratio.toFixed(2)}:1, and networks crop to about 1.91:1. Anything near the top or bottom edge — usually the headline or the logo — gets cut. Design at 1200×630.`,
   );
 
-  const ogImageAlt = meta(html, "og:image:alt") ?? meta(html, "twitter:image:alt");
+  const ogImageAlt = meta(served, "og:image:alt") ?? meta(served, "twitter:image:alt");
   add(
     "social_og_image_alt",
     "Share image has alt text",
@@ -419,7 +423,7 @@ export async function runSocialMarketingChecks(
         : "No og:image:alt. On a platform where the image IS the post, a screen-reader user gets nothing from it.",
   );
 
-  const twitterSite = meta(html, "twitter:site") ?? meta(html, "twitter:creator");
+  const twitterSite = meta(served, "twitter:site") ?? meta(served, "twitter:creator");
   add(
     "social_twitter_site",
     "Card credits your account",
@@ -484,9 +488,9 @@ export async function runSocialMarketingChecks(
   const hasVideo =
     /<video\b|<iframe[^>]+src\s*=\s*["'][^"']*(?:youtube(?:-nocookie)?\.com\/embed|player\.vimeo\.com|fast\.wistia\.(?:net|com)|loom\.com\/embed)/i.test(html) ||
     /<lite-youtube\b|<lite-vimeo\b|<mux-player\b|<mux-video\b|\bwistia_(?:embed|async_)|fast\.wistia\.(?:net|com)\/embed|players\.brightcove\.net|cdn\.jwplayer\.com|play\.vidyard\.com|youtube(?:-nocookie)?\.com\\?\/embed\\?\/|player\.vimeo\.com\\?\/video|cloudflarestream\.com|videodelivery\.net|dailymotion\.com\\?\/embed|geo\.dailymotion\.com\\?\/player|iframe\.mediadelivery\.net|player\.twitch\.tv|facebook\.com\\?\/plugins\\?\/video|fast\.vidalytics\.com/i.test(html) ||
-    meta(html, "og:video") !== null ||
-    meta(html, "og:video:url") !== null ||
-    meta(html, "og:video:secure_url") !== null;
+    meta(served, "og:video") !== null ||
+    meta(served, "og:video:url") !== null ||
+    meta(served, "og:video:secure_url") !== null;
   add(
     "social_video_object_schema",
     "Video structured data",
@@ -614,7 +618,7 @@ export async function runSocialMarketingChecks(
           : `${h1Len} characters.`,
   );
 
-  const metaDesc = meta(html, "description");
+  const metaDesc = meta(served, "description");
   const distinct =
     !metaDesc || !ogDesc || metaDesc.trim() !== ogDesc.trim();
   add(

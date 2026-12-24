@@ -188,6 +188,8 @@ export function codeSplittingEvidence(html: string): string | null {
 export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise<PulseScanCheckInput[]> {
   const { pageResult, htmlLower } = ctx;
   const html = pageResult.html;
+  // Images are judged on the page a visitor gets; scripts, styles and hints on the served HTML.
+  const rendered = ctx.contentHtml ?? html;
   const h = pageResult.headers;
   const checks: PulseScanCheckInput[] = [];
 
@@ -221,7 +223,7 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
   const hasAvif = htmlLower.includes(".avif") || htmlLower.includes('type="image/avif"');
   const baseUrl = pageResult.finalUrl || ctx.httpsUrl;
   // <noscript> holds tracking pixels and no-JS fallbacks, not the page's images.
-  const imageTags = html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, "").match(/<(?:img|source)\b[^>]*>/gi) ?? [];
+  const imageTags = rendered.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, "").match(/<(?:img|source)\b[^>]*>/gi) ?? [];
   // Raster candidates: explicit .jpg/.png URLs, plus extensionless image-CDN URLs whose type only the response can tell.
   const urlsPerTag = imageTags.map((t) => imageUrlsInTag(t)
     .map((u) => resolveAssetUrl(u, baseUrl))
@@ -241,7 +243,7 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
   if (hasWebP || hasAvif) {
     nextGen = { status: "PASS", detail: "WebP or AVIF images detected — next-gen formats reduce image payload by 25–50% over JPEG/PNG." };
   } else if (imageTags.length === 0) {
-    nextGen = { status: "INCONCLUSIVE", detail: "No <img> or <picture> elements in the server-rendered HTML — images may be added by client-side JavaScript, so Pulse cannot tell which formats they use." };
+    nextGen = { status: "INCONCLUSIVE", detail: rendered === html ? "No <img> or <picture> elements in the server-rendered HTML — images may be added by client-side JavaScript, so Pulse cannot tell which formats they use." : "No <img> or <picture> elements on the page, even after it was rendered, so there are no image formats to judge." };
   } else if (imageCandidates.length === 0 && tagsWithoutUrl > 0) {
     nextGen = { status: "INCONCLUSIVE", detail: "Some images on the page carry no fetchable URL in the server HTML (only a data: placeholder, typical of lazy-loading), so Pulse cannot tell which formats they use." };
   } else if (imageCandidates.length === 0) {
@@ -265,7 +267,7 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
   checks.push({ category: CATEGORIES.PERFORMANCE, checkKey: "next_gen_image_formats", label: "Next-gen image formats (WebP / AVIF)", ...nextGen });
 
   // Image dimension attributes (CLS)
-  const allImgTags = html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, "").match(/<img\b[^>]*>/gi) ?? [];
+  const allImgTags = rendered.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, "").match(/<img\b[^>]*>/gi) ?? [];
   // An image absolutely positioned to fill a sized box (next/image `fill`, Tailwind `absolute inset-0`) cannot shift layout.
   const isFillImage = (t: string) => /data-nimg=["']fill|position:\s*absolute|aspect-ratio/i.test(t) || (/\babsolute\b/.test(t) && /\binset-0\b/.test(t));
   const imgTags = allImgTags.filter((t) => !isFillImage(t));
@@ -281,7 +283,7 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
   // Critical CSS inlined
   const hasCriticalCss = [...html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style>/gi)].some((m) => m[1].trim().length >= 200);
   const externalStylesheetCount = (html.match(/<link\b[^>]*\srel\s*=\s*["']?stylesheet\b[^>]*>/gi) ?? []).length;
-  checks.push({ category: CATEGORIES.PERFORMANCE, checkKey: "critical_css_inlined", label: "Critical CSS inlined in <head>", status: hasCriticalCss || externalStylesheetCount === 0 ? "PASS" : "WARN", detail: hasCriticalCss ? "Inline <style> block detected — critical above-fold CSS appears to be inlined." : externalStylesheetCount === 0 ? "No external stylesheets are linked — there is no render-blocking stylesheet request for inlined critical CSS to remove." : "No significant inline CSS detected — inlining critical CSS eliminates a render-blocking stylesheet request and improves First Contentful Paint." });
+  checks.push({ category: CATEGORIES.PERFORMANCE, checkKey: "critical_css_inlined", label: "Critical CSS inlined in <head>", status: hasCriticalCss || externalStylesheetCount === 0 ? "PASS" : "NOT_APPLICABLE", detail: hasCriticalCss ? "Inline <style> block detected — critical above-fold CSS appears to be inlined." : externalStylesheetCount === 0 ? "No external stylesheets are linked — there is no render-blocking stylesheet request for inlined critical CSS to remove." : "Optional. The page loads its styles from a separate file, which is how most fast sites work. Putting the first screen's styles in the page only helps if the first paint is slow." });
 
   // CSS minified
   const linkTags = html.match(/<link\b[^>]*>/gi) ?? [];
@@ -350,6 +352,9 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
   const assetCacheControl = assetHeaders?.get("cache-control") ?? "";
   const immutable: Pick<PulseScanCheckInput, "status" | "detail"> = /\bimmutable\b/i.test(cacheControl) || /\bimmutable\b/i.test(assetCacheControl)
     ? { status: "PASS", detail: "Cache-Control: immutable detected — content-hashed assets are cached forever with no revalidation overhead." }
+    // A lifetime of a month or more does the same job: `immutable` only saves a check on reload.
+    : Number(/max-age=(\d+)/i.exec(assetCacheControl)?.[1] ?? 0) >= 2_592_000
+      ? { status: "PASS", detail: `Content-hashed files are cached for a long time (${assetCacheControl}).` }
     : !hashedAsset
       ? { status: "INCONCLUSIVE", detail: "No content-hashed CSS/JS files found in the page HTML — Cache-Control: immutable only applies to fingerprinted assets, so there is nothing to assess." }
       : !assetHeaders
@@ -370,12 +375,12 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
   checks.push({ category: CATEGORIES.PERFORMANCE, checkKey: "render_blocking_scripts", label: "No render-blocking scripts", status: hasBlockingScripts ? "WARN" : "PASS", detail: hasBlockingScripts ? `${blockingScripts.length} render-blocking script(s) in <head> — add async or defer attributes to prevent parser blocking.` : "No synchronous external scripts in <head> — no render-blocking scripts found." });
 
   // LCP fetchpriority
-  const hasFetchPriority = /fetchpriority\s*=\s*["']?high\b/i.test(html);
+  const hasFetchPriority = /fetchpriority\s*=\s*["']?high\b/i.test(rendered);
   const hasImagePreload = linkTags.some((t) => /\srel\s*=\s*["']?preload\b/i.test(t) && /\sas\s*=\s*["']?image\b/i.test(t));
   const lcpHint: Pick<PulseScanCheckInput, "status" | "detail"> = hasFetchPriority
     ? { status: "PASS", detail: "fetchpriority=high detected — LCP image is prioritised for early loading." }
     : allImgTags.length === 0 && !hasImagePreload
-      ? { status: "INCONCLUSIVE", detail: "No <img> elements in the server-rendered HTML — the Largest Contentful Paint element is likely text or a CSS background, so an image fetchpriority hint cannot be assessed." }
+      ? { status: "INCONCLUSIVE", detail: `No <img> elements ${rendered === html ? "in the server-rendered HTML" : "on the rendered page"} — the Largest Contentful Paint element is likely text or a CSS background, so an image fetchpriority hint cannot be assessed.` }
       : { status: "WARN", detail: "No fetchpriority=high detected — add fetchpriority=\"high\" to your Largest Contentful Paint image to improve LCP score." };
   checks.push({ category: CATEGORIES.PERFORMANCE, checkKey: "lcp_fetchpriority_hint", label: "fetchpriority=high on LCP image", ...lcpHint });
 
@@ -421,7 +426,7 @@ export async function runPerformanceExtended(ctx: ExtendedCheckContext): Promise
 
   // Page weight: the HTML plus the measured sizes of what it references (page-weight.ts).
   // It used to count only the HTML's characters and call the total "likely within budget".
-  const weight = await measurePageWeight(html, ctx.pageResult.finalUrl || ctx.httpsUrl, ctx.pageResult.headers["content-length"]);
+  const weight = await measurePageWeight(rendered, ctx.pageResult.finalUrl || ctx.httpsUrl, ctx.pageResult.headers["content-length"] ?? String(Buffer.byteLength(html)));
   checks.push({ category: CATEGORIES.PERFORMANCE, checkKey: "total_page_weight", label: "Total page weight < 3MB", ...pageWeightVerdict(weight) });
 
   // Third-party render-blocking scripts

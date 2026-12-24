@@ -915,7 +915,7 @@ describe("every declared check is still emitted exactly once", () => {
     const keys = checks.map((check) => check.checkKey);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys).toContain("no_api_keys_in_html");
-    expect(keys).toHaveLength(30);
+    expect(keys).toHaveLength(32);
   });
 
   // The count guard above cannot catch the specific way this family would be
@@ -930,7 +930,7 @@ describe("every declared check is still emitted exactly once", () => {
         "content-type": "application/json",
         "set-cookie": "sessionid=abc123; Path=/",
       },
-      '<html><head><link rel="stylesheet" href="/a.css?v=1"></head><body><script src="/app.js.map"></script></body></html>',
+      '<html><head><link rel="stylesheet" href="/a.css?v=1"></head><body><script src="/app.js.map"></script><form method="post" action="/profile"><input name="email"></form></body></html>',
     );
     const expected: Array<[string, string]> = [
       ["content_security_policy_nonce", "WARN"], // unsafe-inline, no nonce or hash
@@ -941,17 +941,25 @@ describe("every declared check is still emitted exactly once", () => {
       ["session_cookie_samesite", "WARN"],       // no SameSite either
       ["cross_origin_opener_policy", "WARN"],
       ["cross_origin_resource_policy", "WARN"],
-      ["cross_origin_embedder_policy", "WARN"],
+      ["cross_origin_embedder_policy", "NOT_APPLICABLE"], // only SharedArrayBuffer pages need it
       ["caa_dns_record", "WARN"],                // empty DNS answer, not a failed lookup
       // DNSSEC and bot protection are good practice, not defects: absent reads NOT_APPLICABLE.
       ["dnssec_enabled", "NOT_APPLICABLE"],
-      ["no_exposed_source_maps", "WARN"],
+      ["no_exposed_source_maps", "PASS"], // named but not downloadable; audit-2026-12-live-page serves one
       ["csrf_protection_signals", "WARN"],
       ["bot_protection_present", "NOT_APPLICABLE"],
-      ["brute_force_protection", "WARN"],
+      ["brute_force_protection", "INCONCLUSIVE"], // only repeated failed sign-ins would show it
     ];
     for (const [key, status] of expected) expect(statusOf(checks, key), key).toBe(status);
     expect(checks.filter((check) => check.status === "SKIPPED")).toHaveLength(0);
+  });
+
+  it("reads Django's and Laravel's form tokens, and asks nothing of a page with no form", async () => {
+    const at = async (html: string) => statusOf(await run({}, `<html><body>${html}</body></html>`), "csrf_protection_signals");
+    expect(await at('<form method="post"><input type="hidden" name="csrfmiddlewaretoken" value="x"></form>')).toBe("PASS");
+    expect(await at('<form method="POST"><input type="hidden" name="_token" value="x"></form>')).toBe("PASS");
+    expect(await at('<form method="post"><input name="email"></form>')).toBe("WARN");
+    expect(await at('<form action="/search"><input name="q"></form>')).toBe("NOT_APPLICABLE");
   });
 
   it("still FAILs, per check, on a response that is genuinely exposing things", async () => {
@@ -960,8 +968,10 @@ describe("every declared check is still emitted exactly once", () => {
     const html = `<script>const k="sk-proj-Xk92mQ_af41BbZzTt7LpQvR83NdWsYeK2gHjUc06"; const live = "${stripeLive}";</script>`
       + "<p>You have an error in your SQL syntax near LIMIT 1</p>";
     const checks = await run({ "access-control-allow-origin": "*", "access-control-allow-credentials": "true" }, html);
-    for (const key of ["no_api_keys_in_html", "secret_scanning_github", "sql_error_exposure", "cors_credentials_restricted"]) {
+    for (const key of ["no_api_keys_in_html", "secret_scanning_github", "sql_error_exposure"]) {
       expect(statusOf(checks, key), key).toBe("FAIL");
     }
+    // Browsers refuse `*` with credentials, so it is broken rather than open.
+    expect(statusOf(checks, "cors_credentials_restricted")).toBe("WARN");
   });
 });

@@ -25,6 +25,7 @@
 // §34.3 and §34.6.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { escapeRegex } from "@/lib/escape-regex";
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
@@ -37,8 +38,26 @@ const SOUND_ABSENCE_COVERAGE = 0.3;
  * Google Play's minimum target API level. Play rejects new apps and updates below
  * the floor, so this is a store-blocking finding rather than a style preference.
  * Bump this line each August when Play's requirement moves.
+ *
+ * 36 for phones and tablets since 31 August 2026; 35 for Wear OS and Android Automotive;
+ * 34 for Android TV and Android XR.
+ * https://developer.android.com/google/play/requirements/target-sdk (read 23 Dec 2026)
  */
-const PLAY_TARGET_SDK_FLOOR = 35;
+export const PLAY_TARGET_SDK_FLOOR = 36;
+
+/** The floor for the kind of device the manifest says the app REQUIRES. A phone app that also runs
+ *  on a TV declares the feature with `required="false"` and is held to the phone floor. */
+export function playTargetFloor(manifest: string): { floor: number; device: string; mixed: boolean } {
+  const requires = (feature: string) =>
+    [...manifest.matchAll(/<uses-feature\b[^>]*>/g)].some(([tag]) => tag.includes(`"${feature}"`) && !/android:required\s*=\s*"false"/.test(tag));
+  // More than one launcher entry means more than one app module (a phone app with a watch app).
+  const mixed = (manifest.match(/android\.intent\.category\.(?:LEANBACK_)?LAUNCHER"/g) ?? []).length > 1;
+  if (requires("android.hardware.type.watch")) return { floor: 35, device: "Wear OS", mixed };
+  if (requires("android.hardware.type.automotive")) return { floor: 35, device: "Android Automotive", mixed };
+  if (requires("android.software.leanback")) return { floor: 34, device: "Android TV", mixed };
+  if (requires("android.software.xr.api.spatial") || requires("android.software.xr.api.openxr")) return { floor: 34, device: "Android XR", mixed };
+  return { floor: PLAY_TARGET_SDK_FLOOR, device: "", mixed: false };
+}
 
 /** Density findings need a denominator — below this, they SKIP instead of guessing. */
 const MIN_LINES_FOR_DENSITY = 200;
@@ -603,7 +622,13 @@ function componentSecurityChecks(ctx: AndroidContext): PulseScanCheckInput[] {
   // its activity into your task and present a convincing fake login screen.
   const hasLauncher = /android\.intent\.category\.LAUNCHER/.test(ctx.manifest);
   if (hasLauncher) {
-    const defended = /android:taskAffinity\s*=\s*""|android:launchMode\s*=\s*"singleTask"|android:launchMode\s*=\s*"singleInstance"/i.test(ctx.manifest);
+    // `singleTask` is not a defence: the activity still joins a task by its affinity, which is
+    // how the attack works. https://developer.android.com/privacy-and-security/risks/strandhogg
+    // Android 11 fixed it in the system, and Google's advice is a minSdk of 30 or higher.
+    const minSdk = resolveSdkLevels(ctx.buildFiles, "minSdk", ctx.catalog);
+    const minLevels = minSdk.app.length > 0 ? minSdk.app : minSdk.other;
+    const fixedBySystem = minLevels.length > 0 && Math.min(...minLevels) >= 30;
+    const defended = fixedBySystem || /android:taskAffinity\s*=\s*""|android:launchMode\s*=\s*"singleInstance"/i.test(ctx.manifest);
     // "No defence declared" is a claim about every manifest.
     const push = (c: PulseScanCheckInput) => checks.push(defended ? c : manifestAbsence(ctx, c));
     push({
@@ -613,12 +638,15 @@ function componentSecurityChecks(ctx: AndroidContext): PulseScanCheckInput[] {
       status: defended ? "PASS" : "WARN",
       confidence: "MEDIUM",
       detail: defended
-        ? `Task affinity or launch mode is set to limit task reuse.`
-        : `No \`android:taskAffinity=""\` and no \`singleTask\`/\`singleInstance\` launch mode. By default every ` +
+        ? fixedBySystem
+          ? `The app only runs on Android 11 (API 30) or later, where the system blocks this attack.`
+          : `Task affinity or launch mode is set to limit task reuse.`
+        : `No \`android:taskAffinity=""\` and no \`singleInstance\` launch mode. By default every ` +
           `activity shares a task affinity derived from the package name, which lets another installed app declare ` +
           `the same affinity and have ITS activity appear inside your task — the user taps your icon and is shown ` +
           `the attacker's screen, styled like yours. This is the StrandHogg class of attack, and it needs no ` +
-          `permissions. Set \`android:taskAffinity=""\` on activities that handle credentials or payment.`,
+          `permissions. Android 11 closed it in the system, so raising \`minSdk\` to 30 removes the risk. Until then, ` +
+          `set \`android:taskAffinity=""\` on activities that handle credentials or payment, which stops the simpler form.`,
     });
   }
 
@@ -776,9 +804,9 @@ function componentSecurityChecks(ctx: AndroidContext): PulseScanCheckInput[] {
       status: "WARN",
       confidence: "MEDIUM",
       detail:
-        `The app writes to shared external storage (\`Environment.getExternalStorageDirectory\`). Files there are ` +
-        `outside the app sandbox: readable by other apps on older API levels, retained after your app is uninstalled, ` +
-        `and backed up to the user's cloud account. Use \`context.getFilesDir()\` for anything private, or ` +
+        `The app uses the shared external storage folder (\`Environment.getExternalStorageDirectory\`). Files there are ` +
+        `outside the app sandbox: other apps that hold storage access can read them, and they stay after your app is ` +
+        `uninstalled. Check what is saved there. Use \`context.getFilesDir()\` for anything private, or ` +
         `\`getExternalFilesDir()\` for large non-sensitive caches — the latter is at least removed on uninstall.`,
     });
   }
@@ -1016,7 +1044,7 @@ function securityChecks(ctx: AndroidContext): PulseScanCheckInput[] {
   // finding as the manifest flag. It was never read: no flag + a permissive
   // base-config passed. A debug-only resource of the same name is not the release one.
   const nscFiles = [...releaseManifests.matchAll(/android:networkSecurityConfig\s*=\s*"@xml\/([\w.]+)"/gi)].map((m) => {
-    const re = new RegExp(`(^|/)res/xml/${m[1].replace(/\./g, "\\.")}\\.xml$`);
+    const re = new RegExp(`(^|/)res/xml/${escapeRegex(m[1])}\\.xml$`);
     const shipped = (path: string) => re.test(path) && isReleaseManifest(path);
     const hit = [...ctx.files].find(([path]) => shipped(path));
     return { name: m[1], text: hit?.[1] ?? null, exists: ctx.paths.some(shipped) };
@@ -1244,9 +1272,8 @@ function enclosingBlock(text: string, at: number): string {
 function secretsChecks(ctx: AndroidContext): PulseScanCheckInput[] {
   const checks: PulseScanCheckInput[] = [];
 
-  // Tokens in SharedPreferences. The exact inversion found across this client's
-  // iOS and Flutter apps: a secure store exists in the project and the tokens are
-  // not in it.
+  // Tokens in SharedPreferences: a secure store can exist in the project while the
+  // tokens are not in it.
   // ⚠️ Same co-occurrence defect as android_password_retention below, same fix.
   // The old rule was "a token-shaped identifier anywhere" AND "SharedPreferences
   // anywhere" — so any app with an `accessToken` variable and a settings screen
@@ -1270,8 +1297,9 @@ function secretsChecks(ctx: AndroidContext): PulseScanCheckInput[] {
           `the secure store exists but the tokens were never moved into it, is the common case.`
         : `Auth token keys are read from or written to SharedPreferences with no sign of EncryptedSharedPreferences ` +
           `anywhere. SharedPreferences is a plaintext XML file in app-private storage: readable on a rooted device, ` +
-          `and extractable via ADB backup wherever backup is allowed. Move tokens to EncryptedSharedPreferences ` +
-          `(androidx.security-crypto) or the Android Keystore.`,
+          `and extractable via ADB backup wherever backup is allowed. Encrypt tokens with a key held in the Android ` +
+          `Keystore before saving them, for example with Google Tink and DataStore. EncryptedSharedPreferences does ` +
+          `the same job but Google has deprecated it, so do not start with it.`,
     });
   }
 
@@ -1376,15 +1404,22 @@ function storeReadinessChecks(ctx: AndroidContext): PulseScanCheckInput[] {
   const targetValues = target.app.length > 0 ? target.app : target.other;
   if (targetValues.length > 0) {
     const level = Math.min(...targetValues);
+    const { floor, device, mixed } = playTargetFloor(ctx.manifest);
+    // A phone app and a watch app in one repository have two floors, and which module set this
+    // level is not known.
+    const unclear = mixed && level >= floor && level < PLAY_TARGET_SDK_FLOOR;
     checks.push({
       category: CATEGORIES.APP_STORE,
       checkKey: "android_target_sdk_current",
       label: "targetSdk meets the Play Store floor",
-      status: level >= PLAY_TARGET_SDK_FLOOR ? "PASS" : "FAIL",
-      confidence: "HIGH",
-      detail: level >= PLAY_TARGET_SDK_FLOOR
-        ? `targetSdk ${level} meets Google Play's current minimum (${PLAY_TARGET_SDK_FLOOR}).`
-        : `targetSdk ${level} is below Google Play's minimum of ${PLAY_TARGET_SDK_FLOOR}. Play will REJECT new ` +
+      status: unclear ? "INCONCLUSIVE" : level >= floor ? "PASS" : "FAIL",
+      confidence: unclear ? "LOW" : "HIGH",
+      detail: unclear
+        ? `The lowest targetSdk found is ${level}. That is enough for ${device} (${floor}) but not for phones ` +
+          `(${PLAY_TARGET_SDK_FLOOR}), and this repository holds more than one app. Check the value each one builds with.`
+        : level >= floor
+        ? `targetSdk ${level} meets Google Play's current minimum${device ? ` for ${device}` : ""} (${floor}).`
+        : `targetSdk ${level} is below Google Play's minimum of ${floor}${device ? ` for ${device}` : ""}. Play will REJECT new ` +
           `releases until it is raised — this blocks shipping, it is not a warning. Raising it also opts the app into ` +
           `newer platform behaviour (permissions, background limits), so budget testing rather than only bumping the number.`,
       evidence: `targetSdk ${level}`,
@@ -1413,20 +1448,36 @@ function storeReadinessChecks(ctx: AndroidContext): PulseScanCheckInput[] {
     ["QUERY_ALL_PACKAGES", "the full installed-app list"],
     ["READ_EXTERNAL_STORAGE", "external storage"],
   ] as const;
-  const requested = DANGEROUS.filter(([p]) => new RegExp(`android\\.permission\\.${p}\\b`).test(ctx.manifest));
+  // The tag, not the name: `tools:node="remove"` strips a permission a library asked for, and
+  // READ_EXTERNAL_STORAGE capped with maxSdkVersion is only requested on old phones.
+  const tags = [...ctx.manifest.matchAll(/<uses-permission(?:-sdk-\d+)?\b[^>]*>/g)]
+    .map(([tag]) => tag)
+    .filter((tag) => !/tools:node\s*=\s*"remove"/.test(tag) && !(/EXTERNAL_STORAGE/.test(tag) && /android:maxSdkVersion/.test(tag)));
+  const requested = DANGEROUS.filter(([p]) => tags.some((tag) => new RegExp(`android\\.permission\\.${p}\\b`).test(tag)));
   if (requested.length > 0) {
+    // These need their own declaration in Play Console however the app uses them.
+    const declared = requested.filter(([p]) => /^(?:ACCESS_BACKGROUND_LOCATION|READ_SMS|QUERY_ALL_PACKAGES)$/.test(p));
+    // An ordinary runtime permission is normal when the app asks for it in code.
+    const unused = requested.filter(([p]) => !declared.some(([d]) => d === p) && !new RegExp(`\\b${p}\\b`).test(ctx.source));
+    const names = (list: readonly (readonly [string, string])[]) => list.map(([, label]) => label).join(", ");
+    const thin = declared.length === 0 && unused.length > 0 && ctx.coverage < SOUND_ABSENCE_COVERAGE;
     checks.push({
       category: CATEGORIES.APP_STORE,
       checkKey: "android_sensitive_permissions",
       label: "Sensitive permissions are justified",
-      status: "WARN",
-      confidence: "HIGH",
-      detail:
-        `The manifest requests ${requested.map(([, label]) => label).join(", ")}. Each of these needs a declared ` +
-        `purpose in the Play listing, and several (background location, SMS, QUERY_ALL_PACKAGES) require a separate ` +
-        `Play declaration and are refused without a strong justification. Remove any the app does not actually use — ` +
-        `an unused sensitive permission is a rejection risk for no benefit.`,
-      evidence: requested.map(([p]) => p).join(", "),
+      status: declared.length > 0 ? "WARN" : unused.length === 0 ? "PASS" : thin ? "INCONCLUSIVE" : "WARN",
+      confidence: declared.length > 0 ? "HIGH" : thin ? "LOW" : "MEDIUM",
+      detail: declared.length > 0
+        ? `The manifest requests ${names(declared)}. Google Play asks for a separate declaration explaining why the app ` +
+          `needs this, and refuses the release if the reason is not accepted. Complete the declaration in Play Console, ` +
+          `or remove the permission if a feature does not depend on it.`
+        : unused.length === 0
+          ? `The manifest requests ${names(requested)}, and the app's code asks for each one. Keep the reason for each in ` +
+            `the Play listing's data safety form.`
+          : `The manifest requests ${names(unused)}, but ${thin ? "in the part of the source that was read, " : ""}the ` +
+            `app's own code never asks for it. A library may be using it. If nothing does, remove it: Play reviews every ` +
+            `sensitive permission, and customers see it before they install.`,
+      evidence: (declared.length > 0 ? declared : unused.length > 0 ? unused : requested).map(([p]) => p).join(", "),
     });
   }
 

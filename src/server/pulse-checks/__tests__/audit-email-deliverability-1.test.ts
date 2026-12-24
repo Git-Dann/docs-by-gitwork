@@ -71,7 +71,7 @@ describe("DMARC discovery across non-PSL platform namespaces", () => {
   it("a vercel.app deployment with no record of its own still WARNs (vercel.app is a real public suffix)", async () => {
     vi.stubGlobal("fetch", dnsResponder({ "_dmarc.vercel.app:TXT": [quoted(REAL.vercelAppDmarc)] }));
     const checks = await runEmailDeliverabilityChecks(context("nextjs-boilerplate-five-plum-29.vercel.app"));
-    expect(find(checks, "dmarc_aggregate_reporting")?.status).toBe("WARN");
+    expect(find(checks, "dmarc_aggregate_reporting")?.status).toBe("NOT_APPLICABLE");
     expect(find(checks, "dmarc_quarantine_reject")?.status).toBe("WARN");
   });
 });
@@ -101,9 +101,9 @@ describe("spf_hardfail tells the truth about what was published", () => {
   it("names the exact host when nothing is published there (www.target.com)", async () => {
     vi.stubGlobal("fetch", dnsResponder({ "target.com:TXT": [quoted("v=spf1 include:aspmx.pardot.com ~all")] }));
     const checks = await runEmailDeliverabilityChecks(context("www.target.com"));
-    expect(find(checks, "spf_hardfail")?.status).toBe("WARN");
+    expect(find(checks, "spf_hardfail")?.status).toBe("NOT_APPLICABLE");
     expect(find(checks, "spf_hardfail")?.detail).toContain("www.target.com");
-    expect(find(checks, "spf_single_record")?.status).toBe("WARN");
+    expect(find(checks, "spf_single_record")?.status).toBe("NOT_APPLICABLE");
     expect(find(checks, "spf_single_record")?.detail).toContain("www.target.com");
   });
 
@@ -128,11 +128,11 @@ describe("mta_sts_policy", () => {
     expect(find(await runEmailDeliverabilityChecks(context("example.com")), "mta_sts_policy")?.status).toBe("NOT_APPLICABLE");
   });
 
-  it("still WARNs a mail-receiving domain without MTA-STS (linear.app) and a domain with no MX at all", async () => {
+  it("is optional: a domain without it is told so, not warned", async () => {
     vi.stubGlobal("fetch", dnsResponder({ "linear.app:MX": ["1 aspmx.l.google.com.", "5 alt1.aspmx.l.google.com."] }));
-    expect(find(await runEmailDeliverabilityChecks(context("linear.app")), "mta_sts_policy")?.status).toBe("WARN");
+    expect(find(await runEmailDeliverabilityChecks(context("linear.app")), "mta_sts_policy")?.status).toBe("NOT_APPLICABLE");
     vi.stubGlobal("fetch", dnsResponder({}));
-    expect(find(await runEmailDeliverabilityChecks(context("xn--mnchen-3ya.de")), "mta_sts_policy")?.status).toBe("WARN");
+    expect(find(await runEmailDeliverabilityChecks(context("xn--mnchen-3ya.de")), "mta_sts_policy")?.status).toBe("NOT_APPLICABLE");
   });
 
   it("still PASSes posthog.com's v=STSv1 record without claiming the mode it did not read", async () => {

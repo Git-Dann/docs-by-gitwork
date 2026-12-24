@@ -25,6 +25,8 @@ import type { Browser } from "puppeteer-core";
 export interface LaunchOptions {
   /** Viewport for pages created from this browser. */
   defaultViewport?: { width: number; height: number } | null;
+  /** Extra Chromium switches for a caller that drives the page rather than reading it (journeys). */
+  extraArgs?: readonly string[];
 }
 
 /**
@@ -51,7 +53,7 @@ export async function launchHeadlessBrowser(options: LaunchOptions = {}): Promis
 
   if (nativePath) {
     return puppeteer.launch({
-      args: NATIVE_CONTAINER_ARGS,
+      args: [...NATIVE_CONTAINER_ARGS, ...(options.extraArgs ?? [])],
       executablePath: nativePath,
       headless: true,
       ...(options.defaultViewport !== undefined
@@ -62,7 +64,7 @@ export async function launchHeadlessBrowser(options: LaunchOptions = {}): Promis
 
   const chromium = (await import("@sparticuz/chromium")).default;
   return puppeteer.launch({
-    args: chromium.args,
+    args: [...chromium.args, ...(options.extraArgs ?? [])],
     executablePath: await chromium.executablePath(),
     headless: true,
     ...(options.defaultViewport !== undefined ? { defaultViewport: options.defaultViewport } : {}),

@@ -93,9 +93,25 @@ export interface LicenceAudit {
   known: number;
   findings: LicenceFinding[];
   project: CopyleftKind | null;
+  /** Direct dependencies deps.dev knew, and those their own publisher has retired. */
+  answered?: number;
+  deprecated?: { ecosystem: string; name: string; version: string; reason: string | null }[];
 }
 
-async function lookup(pkg: LockedPackage, fetchImpl: typeof fetch): Promise<string[] | null> {
+interface VersionFacts {
+  /** Null where deps.dev does not know the licence. */
+  licences: string[] | null;
+  deprecated: boolean;
+  reason: string | null;
+}
+
+function short(text: string): string | null {
+  const t = text.slice(0, 2_000).replace(/\s+/g, " ").trim();
+  return t.length > 140 ? `${t.slice(0, 140).replace(/\s\S*$/, "")}…` : t || null;
+}
+
+/** What deps.dev says about one version. Null when it could not be asked, or has not heard of it. */
+async function lookup(pkg: LockedPackage, fetchImpl: typeof fetch): Promise<VersionFacts | null> {
   const system = SYSTEM[pkg.ecosystem];
   if (!system) return null;
   const url = `${DEPS_DEV}/${system}/packages/${encodeURIComponent(pkg.name)}/versions/${encodeURIComponent(pkg.version)}`;
@@ -104,16 +120,31 @@ async function lookup(pkg: LockedPackage, fetchImpl: typeof fetch): Promise<stri
   try {
     const res = await fetchImpl(url, { signal: controller.signal, headers: { "User-Agent": "Gitwork-Pulse/1.0" } });
     if (!res.ok) return null;
-    const data = (await res.json()) as { licenses?: unknown };
+    const data = (await res.json()) as { licenses?: unknown; isDeprecated?: unknown; deprecatedReason?: unknown };
     const list = Array.isArray(data.licenses) ? data.licenses.filter((l): l is string => typeof l === "string") : [];
     // "non-standard" is deps.dev saying it could not map the licence to SPDX: unknown, not clean.
     const usable = list.filter((l) => l && !/^non-standard$/i.test(l));
-    return usable.length > 0 ? usable : null;
+    return {
+      licences: usable.length > 0 ? usable : null,
+      deprecated: data.isDeprecated === true,
+      // The publisher wrote this, so it is shown as text, short and on one line.
+      reason: typeof data.deprecatedReason === "string" ? short(data.deprecatedReason) : null,
+    };
   } catch {
     return null;
   } finally {
     clearTimeout(timer);
   }
+}
+
+/** The licences of each package, in the order given. Null where deps.dev does not know. */
+export async function lookupLicences(packages: LockedPackage[], fetchImpl: typeof fetch = fetch): Promise<(string[] | null)[]> {
+  const out: (string[] | null)[] = new Array(packages.length).fill(null);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, packages.length) }, async () => {
+    while (next < packages.length) { const i = next++; out[i] = (await lookup(packages[i]!, fetchImpl))?.licences ?? null; }
+  }));
+  return out;
 }
 
 export async function auditLicences(
@@ -126,7 +157,7 @@ export async function auditLicences(
   if (direct.length === 0) {
     return { status: "unavailable", reason: "The lockfiles do not say which libraries the project declares itself.", direct: 0, known: 0, findings: [], project: projectKind };
   }
-  const results: (string[] | null)[] = new Array(direct.length).fill(null);
+  const results: (VersionFacts | null)[] = new Array(direct.length).fill(null);
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(CONCURRENCY, direct.length) }, async () => {
     while (next < direct.length) {
@@ -137,7 +168,7 @@ export async function auditLicences(
   const findings: LicenceFinding[] = [];
   let known = 0;
   direct.forEach((p, i) => {
-    const licences = results[i];
+    const licences = results[i]?.licences;
     if (!licences) return;
     known++;
     // Several entries mean several licences apply (deps.dev lists each file's licence).
@@ -148,7 +179,11 @@ export async function auditLicences(
     if (projectKind === "network" || (projectKind === "strong" && kind === "strong")) return;
     findings.push({ ecosystem: p.ecosystem, name: p.name, version: p.version, licence: expression, kind });
   });
-  return { status: "checked", reason: null, direct: direct.length, known, findings, project: projectKind };
+  return {
+    status: "checked", reason: null, direct: direct.length, known, findings, project: projectKind,
+    answered: results.filter(Boolean).length,
+    deprecated: direct.flatMap((p, i) => (results[i]?.deprecated ? [{ ecosystem: p.ecosystem, name: p.name, version: p.version, reason: results[i]!.reason }] : [])),
+  };
 }
 
 const KEY = "dependency_copyleft_licences";

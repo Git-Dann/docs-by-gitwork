@@ -41,8 +41,8 @@ describe("public_status_page: a customer's own record status is not a service st
     (await runObservabilityExtended(context(html))).find((c) => c.checkKey === "public_status_page")?.status;
 
   it("does not PASS on order or application status links", async () => {
-    expect(await status(`<a href="/account/orders/status">Track</a>`)).toBe("WARN");
-    expect(await status(`<a href="/application/status">Check</a>`)).toBe("WARN");
+    expect(await status(`<a href="/account/orders/status">Track</a>`)).toBe("NOT_APPLICABLE");
+    expect(await status(`<a href="/application/status">Check</a>`)).toBe("NOT_APPLICABLE");
   });
 
   it("still PASSes on a status page under a support path", async () => {

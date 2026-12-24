@@ -145,12 +145,12 @@ describe("vibe_broken_links", () => {
     const get = await run("https://www.acme.test", page('<a href="/fr">fr</a><a href="/de">de</a><a href="/feature/design">d</a><a href="/pricing">p</a>'));
     expect(get("vibe_broken_links")?.status).toBe("INCONCLUSIVE");
   });
-  it("a real 404 (gov.uk opensearch.xml) still WARNs with evidence", async () => {
-    headMock.mockImplementation(async (url: string) => (url.endsWith("/search/opensearch.xml") || url.includes("pulse-check-nonexistent") ? 404 : 200));
-    const html = page('<link title="Search" rel="search" type="application/opensearchdescription+xml" href="/search/opensearch.xml"><a href="/browse/benefits">Benefits</a><a href="/browse/tax">Tax</a>');
+  it("a real 404 still WARNs with evidence", async () => {
+    headMock.mockImplementation(async (url: string) => (url.endsWith("/browse/gone") || url.includes("pulse-check-nonexistent") ? 404 : 200));
+    const html = page('<a href="/browse/gone">Gone</a><a href="/browse/benefits">Benefits</a><a href="/browse/tax">Tax</a>');
     const get = await run("https://www.gov.uk", html);
     expect(get("vibe_broken_links")?.status).toBe("WARN");
-    expect(get("vibe_broken_links")?.evidence).toBe("https://www.gov.uk/search/opensearch.xml");
+    expect(get("vibe_broken_links")?.evidence).toBe("https://www.gov.uk/browse/gone");
   });
   it("more than two real 404s still FAIL, and all-200 still PASSes", async () => {
     headMock.mockImplementation(async (url: string) => (url.includes("/gone") || url.includes("pulse-check-nonexistent") ? 404 : 200));

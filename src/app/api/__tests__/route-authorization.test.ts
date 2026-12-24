@@ -107,6 +107,10 @@ function unscopedCalls(body: string): string[] {
  * ⚠️ Each `why` names the check and what it refuses — never what the function does.
  */
 const GATED_CALLEES: Record<string, { file: string; why: string }> = {
+  journeyScope: {
+    file: "src/server/pulse-journeys/store.ts",
+    why: "the scan rule: everyone's journeys if you see every client, else your clients' or your own. Every store read takes the scope and answers not found outside it",
+  },
   "deleteAbsence": { file: "src/server/absences.ts", why: "Starts with assertCanApproveBackstage(): only a Backstage approver of the caller's own workspace marks, ends or deletes someone's absence." },
   "endAbsenceCover": { file: "src/server/absences.ts", why: "Starts with assertCanApproveBackstage(): only a Backstage approver of the caller's own workspace marks, ends or deletes someone's absence." },
   "markAbsence": { file: "src/server/absences.ts", why: "Starts with assertCanApproveBackstage(): only a Backstage approver of the caller's own workspace marks, ends or deletes someone's absence." },

@@ -14,9 +14,6 @@
  * marked anything (the §47.2 rule: store facts, derive the judgement).
  */
 
-import { computePriority } from "@/server/pulse-checks/priority";
-import { isDerivedRestatement } from "@/server/pulse-checks/standards-derived";
-
 export type FindingDecision = "ACCEPTED_RISK" | "FALSE_POSITIVE";
 
 /** What a person decided about one finding of one project. */
@@ -31,6 +28,8 @@ export interface FindingState {
   fingerprint?: string | null;
   /** The check's status (FAIL / WARN) when the decision was made. */
   decisionStatus?: string | null;
+  /** When to look at an accepted risk again (ISO). Null: only if the finding changes. */
+  reviewAt?: string | null;
   /** A scan of this project after the decision passed the check (derived by the server). */
   passedSinceDecision?: boolean;
 }
@@ -93,8 +92,9 @@ export interface Finding<C extends FindingCheck = FindingCheck> {
  *   to "not a real issue" only: that judgement was about what Pulse reported, so a different
  *   report needs a fresh look. An accepted risk is about the issue itself, so new wording of
  *   the same failure does not reopen it.
+ * - `due`: whoever accepted the risk asked to look again on a date, and it has come.
  */
-export type ReopenReason = "returned" | "worse" | "changed";
+export type ReopenReason = "returned" | "worse" | "changed" | "due";
 
 /**
  * A short, stable fingerprint of what a check found, used to tell whether a dismissed
@@ -113,10 +113,11 @@ export function findingFingerprint(check: { detail?: string | null; evidence?: s
 }
 
 /** Whether a decision still covers a failing check (null), or why it does not. */
-export function staleDecision(check: FindingCheck, state: FindingState | null): ReopenReason | null {
+export function staleDecision(check: FindingCheck, state: FindingState | null, now: number = Date.now()): ReopenReason | null {
   if (!state?.decision || !ADVERSE.has(check.status)) return null;
   if (state.passedSinceDecision) return "returned";
   if (state.decisionStatus === "WARN" && check.status === "FAIL") return "worse";
+  if (state.reviewAt && Date.parse(state.reviewAt) <= now) return "due";
   if (state.decision === "FALSE_POSITIVE" && state.fingerprint && state.fingerprint !== findingFingerprint(check)) return "changed";
   return null;
 }
@@ -191,61 +192,16 @@ export function countByView(findings: Finding[]): Record<FindingView, number> {
   return counts;
 }
 
-/** A check as far as the open/urgent counts need it. Priority reads category and certainty. */
-export interface CountableCheck {
-  checkKey: string;
-  status: string;
-  category?: string | null;
-  confidence?: string | null;
-  trustBucket?: string | null;
-  detail?: string | null;
-  evidence?: string | null;
-}
-
-/**
- * How many findings a scan has open, and how many of those are urgent (P1), by the same
- * rules the Findings tab counts and ranks with. Used where only the numbers are wanted
- * (the Projects list), so a project can never read "on track" beside urgent findings the
- * scan page lists first.
- */
-export function openFindingCounts(checks: CountableCheck[], states: FindingState[], tasks: FindingTask[]): { open: number; urgent: number } {
-  const full = checks.map((c) => ({ checkKey: c.checkKey, status: c.status, label: c.checkKey, category: c.category ?? "", detail: c.detail ?? null, evidence: c.evidence ?? null }));
-  const byKey = new Map(checks.map((c) => [c.checkKey, c]));
-  const openStages = FINDING_VIEWS.find((v) => v.id === "open")!.stages;
-  const open = buildFindings(full, states, tasks).filter((f) => openStages.includes(f.stage));
-  const urgent = open.filter((f) => {
-    const c = byKey.get(f.check.checkKey)!;
-    if (isDerivedRestatement(c.checkKey)) return false;
-    return computePriority({ checkKey: c.checkKey, status: c.status, category: c.category ?? "", confidence: c.confidence ?? null, trustBucket: c.trustBucket ?? null } as Parameters<typeof computePriority>[0]).tier === "P1";
-  }).length;
-  return { open: open.length, urgent };
-}
-
-/** How many findings a scan has open. See `openFindingCounts`. */
-export function countOpenFindings(checks: CountableCheck[], states: FindingState[], tasks: FindingTask[]): number {
-  return openFindingCounts(checks, states, tasks).open;
-}
-
 /** What a stage says in a row, in plain words. */
 export function stageLabel(f: Finding): string {
   switch (f.stage) {
     case "open": return f.check.status === "FAIL" ? "Failing" : "Warning";
     case "in_progress": return f.task && ["DOING", "IN_REVIEW"].includes(f.task.status) ? "In progress" : "On the board";
-    case "reopened": return f.reopened === "returned" ? "Failing again after passing" : f.reopened === "worse" ? "Worse since dismissed" : "Changed since dismissed";
+    case "reopened": return f.reopened === "returned" ? "Failing again after passing" : f.reopened === "worse" ? "Worse since dismissed" : f.reopened === "due" ? "Time to look again" : "Changed since dismissed";
     case "task_done": return "Task done, still failing";
     case "fixed": return "Fixed";
     case "accepted": return "Risk accepted";
     case "false_positive": return "Not a real issue";
     case "unchecked": return "Couldn't check";
   }
-}
-
-/** The task a finding becomes when sent to the client's board. */
-export function findingTask(check: FindingCheck, scanId: string): { title: string; description: string; priority: "HIGH" | "MEDIUM"; metadata: Record<string, unknown> } {
-  return {
-    title: `[Pulse] ${check.label}`,
-    description: [check.detail, check.evidence].filter(Boolean).join("\n\n"),
-    priority: check.status === "FAIL" ? "HIGH" : "MEDIUM",
-    metadata: { source: "pulse_scan", pulseScanId: scanId, pulseCheckKey: check.checkKey, pulseCategory: check.category },
-  };
 }

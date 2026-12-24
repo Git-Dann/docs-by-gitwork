@@ -13,7 +13,9 @@
  *    so a page whose content IS the homepage, or IS the random-path baseline, is a
  *    soft 404 and is never counted as a page or judged as one.
  *  - A bot wall, a 401/403/429/5xx or a timeout is "could not read", never a finding.
- *  - An unrendered app shell cannot be judged on its content (titles, descriptions,
+ *  - A site that draws its pages with JavaScript is opened in a headless browser, and then
+ *    every page here, the homepage and the random-path answer included, is the drawn page.
+ *    Without a browser, an unrendered app shell cannot be judged on its content (titles, descriptions,
  *    images, canonical). Its static markup (lang, viewport, scripts, headers) is real.
  *  - A PASS needs at least MIN_PAGES_BEYOND_HOME readable pages beyond the homepage.
  *    A defect actually observed stands on whatever was read, and says how much that was.
@@ -21,7 +23,7 @@
  */
 import { CATEGORIES } from "./categories";
 import { detectUrlSurfaceKind } from "./platform-applicability";
-import { isEmptyShell } from "@/server/pulse-lite/spa-detect";
+import { isEmptyShell, staticTextWordCount } from "@/server/pulse-lite/spa-detect";
 import type { PulseScanCheckInput } from "@/types/pulse";
 
 // ── Bounds ──────────────────────────────────────────────────────────────────
@@ -40,6 +42,17 @@ export const CRAWL_LIMITS = {
   /** Legal and trust pages linked from the pages read, then one hop further from those. */
   maxTrustPages: 6,
   maxTrustSecondHop: 4,
+  /**
+   * On a client-rendered site the pages are opened in a headless browser instead: fewer at
+   * once, and a shorter total, because the scan waits for it. The link and sitemap status
+   * checks keep a few seconds of their own after the pages.
+   */
+  renderedConcurrency: 3,
+  renderedPageTimeoutMs: 9_000,
+  /** The homepage decides whether the site can be read at all, and nothing is cached yet. */
+  renderedHomeTimeoutMs: 15_000,
+  renderedBudgetMs: 22_000,
+  renderedStatusChecksMs: 5_000,
 } as const;
 
 /** Readable pages beyond the homepage needed before a crawl check may PASS. */
@@ -390,26 +403,29 @@ export interface FetchedPage {
   /** Lower-cased header names. */
   headers: Record<string, string>;
   body: string;
+  /** From asking to having the whole body, in ms. Absent when there was no answer. */
+  ms?: number;
 }
 
 function decodeEntities(s: string): string {
   return s
-    .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#0*39;|&apos;/gi, "'")
     .replace(/&nbsp;/gi, " ")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    // Last, so "&amp;lt;" is the text "&lt;" and not a tag.
+    .replace(/&amp;/gi, "&");
 }
 
 /** Markup with comments, script bodies and style bodies removed (tags kept). */
 function stripNonMarkup(html: string): string {
   return html
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script>/gi, "$1</script>")
-    .replace(/(<style\b[^>]*>)[\s\S]*?<\/style>/gi, "$1</style>")
-    .replace(/(<template\b[^>]*>)[\s\S]*?<\/template>/gi, "$1</template>");
+    .replace(/(<script\b[^>]*>)[\s\S]*?<\/script\b[^>]*>/gi, "$1</script>")
+    .replace(/(<style\b[^>]*>)[\s\S]*?<\/style\b[^>]*>/gi, "$1</style>")
+    .replace(/(<template\b[^>]*>)[\s\S]*?<\/template\b[^>]*>/gi, "$1</template>");
 }
 
 function attr(tag: string, name: string): string | null {
@@ -431,6 +447,8 @@ export interface PageAnalysis {
   lang: string | null;
   hasViewport: boolean;
   canonical: string | null;
+  /** Every canonical on the page. JavaScript often adds a page's own beside a template's. */
+  canonicals: string[];
   noindex: boolean;
   /** http:// subresources that browsers block on an https page. */
   activeMixed: string[];
@@ -463,7 +481,13 @@ export function analysePage(html: string, headers: Record<string, string> = {}):
     const name = (attr(tag, "name") ?? "").toLowerCase();
     const httpEquiv = (attr(tag, "http-equiv") ?? "").toLowerCase();
     const content = attr(tag, "content") ?? "";
-    if (name === "description" && metaDescription === null) metaDescription = norm(content);
+    // A template's description and the page's own can both be there; keep both, so a page with
+    // its own is not reported as sharing the template's.
+    if (name === "description") {
+      const text = norm(content);
+      if (metaDescription === null) metaDescription = text;
+      else if (text && !metaDescription.split(" | ").includes(text)) metaDescription = metaDescription ? `${metaDescription} | ${text}` : text;
+    }
     if (name === "viewport" && content.trim()) hasViewport = true;
     if ((name === "robots" || name === "googlebot") && /\bnoindex\b|\bnone\b/i.test(content)) noindex = true;
     if (httpEquiv === "content-security-policy") cspMeta += ` ${content}`;
@@ -478,10 +502,11 @@ export function analysePage(html: string, headers: Record<string, string> = {}):
   const langValue = htmlTag ? attr(htmlTag, "lang") ?? attr(htmlTag, "xml:lang") : null;
   const lang = langValue && langValue.trim() ? langValue.trim() : null;
 
-  let canonical: string | null = null;
+  const canonicals: string[] = [];
   for (const tag of tags(markup, "link")) {
     const rel = (attr(tag, "rel") ?? "").toLowerCase().split(/\s+/);
-    if (rel.includes("canonical") && canonical === null) canonical = attr(tag, "href");
+    const href = rel.includes("canonical") ? attr(tag, "href") : null;
+    if (href) canonicals.push(href);
   }
 
   // <noscript> content is only loaded when scripts are off, so a normal visit never
@@ -553,7 +578,8 @@ export function analysePage(html: string, headers: Record<string, string> = {}):
     metaDescription,
     lang,
     hasViewport,
-    canonical,
+    canonical: canonicals[0] ?? null,
+    canonicals,
     noindex,
     activeMixed,
     passiveMixed,
@@ -596,8 +622,8 @@ export function isChallengePage(page: Pick<FetchedPage, "status" | "body" | "hea
 function visibleWords(html: string): string[] {
   return norm(
     html
-      .replace(/<script\b[\s\S]*?<\/script>/gi, " ")
-      .replace(/<style\b[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, " ")
+      .replace(/<style\b[\s\S]*?<\/style\b[^>]*>/gi, " ")
       .replace(/<!--[\s\S]*?-->/g, " "),
   )
     .toLowerCase()
@@ -639,6 +665,20 @@ export interface ClassifyContext {
   home: FetchedPage;
   /** The answer to a random path that cannot exist, when it answered 200. */
   catchAllBody: string | null;
+  /** The pages are what a browser drew (CrawlObservation.rendered). */
+  rendered?: boolean;
+}
+
+/**
+ * Is this document an app shell with nothing drawn in it? A fetched page is judged on its
+ * word count. A page the browser drew can be genuinely short (a sign-in form, a "not found"
+ * page), so there it only counts as undrawn when it has neither words nor controls.
+ */
+export function isUndrawn(html: string, rendered: boolean | undefined): boolean {
+  if (!isEmptyShell(html)) return false;
+  if (!rendered) return true;
+  const visible = html.replace(/<noscript\b[\s\S]*?<\/noscript>/gi, " ");
+  return staticTextWordCount(visible) < 15 && !/<(?:h1|h2|input|button|form)\b/i.test(visible);
 }
 
 export function classifyPage(page: FetchedPage, ctx: ClassifyContext): PageVerdict {
@@ -655,9 +695,23 @@ export function classifyPage(page: FetchedPage, ctx: ClassifyContext): PageVerdi
   // The same document as the homepage, or as the answer to an address that cannot exist.
   // When that document is an unrendered app shell the page may well be real, but its
   // content is drawn by script, so it can be neither counted nor read.
-  if (!requestedHome && sameDocument(page.body, ctx.home.body)) return isEmptyShell(page.body) ? "shell_echo" : "soft_404";
-  if (ctx.catchAllBody !== null && sameDocument(page.body, ctx.catchAllBody)) return isEmptyShell(page.body) ? "shell_echo" : "soft_404";
+  if (!requestedHome && sameDocument(page.body, ctx.home.body)) return isUndrawn(page.body, ctx.rendered) ? "shell_echo" : "soft_404";
+  if (ctx.catchAllBody !== null && sameDocument(page.body, ctx.catchAllBody)) return isUndrawn(page.body, ctx.rendered) ? "shell_echo" : "soft_404";
+  if (ctx.rendered && ctx.catchAllBody !== null && sameNotFoundPage(page.body, ctx.catchAllBody)) return "soft_404";
+  // The address that cannot exist was not drawn in time, so there is nothing to compare with: a
+  // page that says it was not found is still no page to judge titles or descriptions on. No link
+  // is called broken on this alone (see namedNotFound).
+  if (ctx.rendered && ctx.catchAllBody !== null && isUndrawn(ctx.catchAllBody, true) && saysNotFound(page.body)) return "soft_404";
   return "page";
+}
+
+/**
+ * The site's own "not found" page, which may repeat the address asked for and so never match
+ * word for word: same title, same headings, and both say so.
+ */
+function sameNotFoundPage(a: string, b: string): boolean {
+  const named = (html: string) => [...stripNonMarkup(html).replace(/<svg\b[\s\S]*?<\/svg>/gi, " ").matchAll(/<(title|h1|h2)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => norm(m[2]).toLowerCase()).join("|");
+  return saysNotFound(a) && saysNotFound(b) && named(a) === named(b);
 }
 
 // ── The observation the agent hands over ────────────────────────────────────
@@ -682,6 +736,12 @@ export interface SitemapCheck {
   status: number;
 }
 
+/** A link to another site. `status` 0 = no answer that says anything about the page. */
+export interface ExternalLinkCheck { url: string; from: string[]; status: number; noDomain?: true }
+export interface ExternalLinks { found: number; checks: ExternalLinkCheck[] }
+/** Gone for certain: asked twice (external-links.ts). */
+export const externalLinkIsDead = (l: ExternalLinkCheck) => l.noDomain === true || l.status === 404 || l.status === 410;
+
 export interface CrawlObservation {
   home: FetchedPage;
   pages: CrawledPage[];
@@ -691,8 +751,15 @@ export interface CrawlObservation {
   /** Distinct same-site link targets found, before the cap. */
   linksFound: number;
   sitemap: { read: boolean; urlCount: number; checks: SitemapCheck[] };
+  /** Absent when they were not asked. */
+  externalLinks?: ExternalLinks;
   robotsBlocked: number;
   budgetExhausted: boolean;
+  /**
+   * True when the site draws its pages with JavaScript and the home, pages, trust pages and
+   * catch-all above are what a headless browser showed, not the HTML as served.
+   */
+  rendered?: boolean;
   /**
    * Legal and trust pages read for the content checks (crawl-evidence.ts). Not judged by
    * the crawl_* checks, which keep to the pages a visitor reaches first.
@@ -705,6 +772,7 @@ export interface CrawlObservation {
 export const SITE_CRAWL_KEYS = [
   "crawl_pages_read",
   "crawl_broken_internal_links",
+  "crawl_broken_external_links",
   "crawl_page_titles",
   "crawl_meta_descriptions",
   "crawl_mixed_content",
@@ -748,6 +816,7 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
   const ctx: ClassifyContext = {
     home: obs.home,
     catchAllBody: obs.catchAll && obs.catchAll.status === 200 ? obs.catchAll.body : null,
+    rendered: obs.rendered,
   };
   const homeVerdict = classifyPage(obs.home, { home: obs.home, catchAllBody: null });
   const homeReadable = homeVerdict === "page";
@@ -756,7 +825,7 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
   const readable = verdicts.filter((v) => v.verdict === "page").map((v) => v.p);
   // Pages judged on their content: real pages that are not unrendered shells.
   const all = homeReadable ? [{ fetch: obs.home, kind: null, source: "link" as const }, ...readable] : readable;
-  const analysedAll = all.map((p) => ({ p, url: p.fetch.finalUrl || p.fetch.url, a: analysePage(p.fetch.body, p.fetch.headers), shell: isEmptyShell(p.fetch.body) }));
+  const analysedAll = all.map((p) => ({ p, url: p.fetch.finalUrl || p.fetch.url, a: analysePage(p.fetch.body, p.fetch.headers), shell: isUndrawn(p.fetch.body, obs.rendered) }));
   const shells = analysedAll.filter((x) => x.shell).length;
 
   const beyond = readable.length;
@@ -767,17 +836,26 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
   const contentPages = analysed.filter((x) => !x.shell);
   const count = (verdict: PageVerdict) => verdicts.filter((v) => v.verdict === verdict).length;
   const notRead: string[] = [];
-  if (count("shell_echo")) notRead.push(`${count("shell_echo")} served the same app shell as the homepage, with the content drawn by script, so they could not be read without a browser`);
+  if (count("shell_echo")) notRead.push(`${count("shell_echo")} served the same app shell as the homepage, with the content drawn by script, ${obs.rendered ? "and a browser did not get past it" : "and no browser finished drawing them in time"}`);
   if (count("soft_404")) notRead.push(`${count("soft_404")} answered with the homepage or the site's catch-all page`);
   if (count("redirect_home")) notRead.push(`${count("redirect_home")} redirected to the homepage`);
   if (count("challenge")) notRead.push(`${count("challenge")} returned a bot check`);
   if (count("unreadable") + count("failed")) notRead.push(`${count("unreadable") + count("failed")} could not be read`);
   if (count("not_found")) notRead.push(`${count("not_found")} answered 404 or 410`);
   if (count("offsite") + count("not_html")) notRead.push(`${count("offsite") + count("not_html")} were not pages on this site`);
-  const scope = `Read ${plural(all.length, "page")} (${homeReadable ? `the homepage and ${plural(beyond, "other page")}` : "the homepage could not be read"})${shells ? `, ${plural(shells, "of them", "of them")} an unrendered app shell` : ""}.`;
+  const scope = `Read ${plural(all.length, "page")} (${homeReadable ? `the homepage and ${plural(beyond, "other page")}` : "the homepage could not be read"})${shells ? `, ${plural(shells, "of them", "of them")} an unrendered app shell` : ""}${obs.rendered ? ", opened in a browser because the site draws its pages with JavaScript" : ""}.`;
   const thin = `Only ${plural(beyond, "page")} beyond the homepage could be read${notRead.length ? ` (${notRead.join("; ")})` : ""}, so the site as a whole could not be judged. This is a gap in the scan, not a finding about the site.`;
-  const thinContent = `Only ${plural(Math.max(0, contentPages.length - (homeReadable && !isEmptyShell(obs.home.body) ? 1 : 0)), "page")} beyond the homepage had readable content (unrendered app shells cannot be judged on their content), so this could not be judged across the site.`;
-  const enoughContent = enough && contentPages.length - (homeReadable && !isEmptyShell(obs.home.body) ? 1 : 0) >= MIN_PAGES_BEYOND_HOME;
+  const thinContent = `Only ${plural(Math.max(0, contentPages.length - (homeReadable && !isUndrawn(obs.home.body, obs.rendered) ? 1 : 0)), "page")} beyond the homepage had readable content (unrendered app shells cannot be judged on their content), so this could not be judged across the site.`;
+  const enoughContent = enough && contentPages.length - (homeReadable && !isUndrawn(obs.home.body, obs.rendered) ? 1 : 0) >= MIN_PAGES_BEYOND_HOME;
+
+  // A client-rendered site answers 200 for any address, so a broken link only shows in the
+  // browser: the page it opens is the one a random address opens, and that page says so.
+  const namedNotFound = Boolean(obs.rendered && ctx.catchAllBody !== null && saysNotFound(ctx.catchAllBody));
+  const opened = new Map(namedNotFound ? verdicts.map(({ p, verdict }) => [pageIdentity(p.fetch.url), verdict]) : []);
+  const opensNotFound = (url: string) => {
+    const page = verdicts.find((v) => pageIdentity(v.p.fetch.url) === pageIdentity(url));
+    return namedNotFound && page?.verdict === "soft_404" && saysNotFound(page.p.fetch.body);
+  };
 
   const rows: Array<[SiteCrawlKey, Row]> = [];
 
@@ -792,6 +870,9 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
     const broken = checked.filter((l) => l.status === 404 || l.status === 410);
     const uncheckable = obs.linkChecks.length - checked.length;
     const sources = (l: LinkCheck) => (l.from.length ? ` (linked from ${l.from.slice(0, 2).join(", ")})` : "");
+    const isHomeLink = (l: LinkCheck) => pageIdentity(l.url) === pageIdentity(obs.home.finalUrl || obs.home.url);
+    const missingPages = obs.linkChecks.filter((l) => !isHomeLink(l) && opensNotFound(l.url));
+    const openedLinks = obs.linkChecks.filter((l) => opened.get(pageIdentity(l.url)) === "page");
     const capNote = obs.linksFound > obs.linkChecks.length ? ` ${obs.linksFound} distinct internal links were found; the first ${obs.linkChecks.length} were checked.` : "";
     const uncheckNote = uncheckable ? ` ${plural(uncheckable, "link")} could not be checked (no answer, a bot check, or 401/403/429/5xx), which is not counted as broken.` : "";
     if (broken.length > 0) {
@@ -800,13 +881,42 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
         `${plural(broken.length, "internal link")} answered 404 or 410: ${broken.slice(0, MAX_QUOTED).map((l) => `${l.url}${sources(l)}`).join("; ")}${broken.length > MAX_QUOTED ? ` and ${broken.length - MAX_QUOTED} more` : ""}. ${scope}${capNote}${uncheckNote} Fix or remove the links.`,
         { broken: broken.map((l) => ({ url: l.url, status: l.status, from: l.from.slice(0, 3) })) },
       )]);
+    } else if (missingPages.length) {
+      rows.push(["crawl_broken_internal_links", observed(
+        missingPages.length >= 3 ? "FAIL" : "WARN",
+        `${plural(missingPages.length, "internal link")} ${verb(missingPages.length, "opens", "open")} the site's own "not found" page: ${missingPages.slice(0, MAX_QUOTED).map((l) => `${l.url}${sources(l)}`).join("; ")}${missingPages.length > MAX_QUOTED ? ` and ${missingPages.length - MAX_QUOTED} more` : ""}. The server still answers 200 for them, so search engines and uptime checks cannot tell. ${scope} Fix or remove the links.`,
+        { notFoundPage: missingPages.map((l) => ({ url: l.url, from: l.from.slice(0, 3) })) },
+      )]);
     } else if (!enough || checked.length === 0) {
       rows.push(["crawl_broken_internal_links", inconclusive(checked.length === 0 ? `No internal links could be checked. ${scope}` : thin)]);
+    } else if (namedNotFound && openedLinks.length >= MIN_PAGES_BEYOND_HOME) {
+      const unopened = obs.linkChecks.length - openedLinks.length;
+      rows.push(["crawl_broken_internal_links", observed("PASS", `${plural(openedLinks.length, "internal link")} opened in a browser; each shows a real page, not the site's "not found" page. ${scope}${unopened > 0 ? ` ${plural(unopened, "more link was", "more links were")} not opened, and this site answers 200 for any address, so ${verb(unopened, "its", "their")} status says nothing.` : ""}`)]);
     } else if (ctx.catchAllBody !== null) {
       rows.push(["crawl_broken_internal_links", inconclusive(`${plural(checked.length, "internal link")} checked and none answered 404 or 410, but this site answers any address, even one that cannot exist, with a 200 page (after any redirect), so a missing page cannot be told apart from a real one by its status. ${scope}`)]);
     } else {
       rows.push(["crawl_broken_internal_links", observed("PASS", `${plural(checked.length, "internal link")} checked; none answered 404 or 410. ${scope}${capNote}${uncheckNote}`)]);
     }
+  }
+
+  // ── Links to other sites ──
+  {
+    const ext = obs.externalLinks;
+    const dead = ext?.checks.filter(externalLinkIsDead) ?? [];
+    // Something that was there, or a clear "gone". The rest could not be told.
+    const told = ext?.checks.filter((l) => externalLinkIsDead(l) || (l.status >= 200 && l.status < 400)) ?? [];
+    const untold = (ext?.checks.length ?? 0) - told.length;
+    const untoldNote = untold > 0 ? ` ${untold} more gave no clear answer to a program, which is not counted against you.` : "";
+    const onPages = (l: ExternalLinkCheck) => ` (on ${l.from.slice(0, 2).map((f) => new URL(f).pathname).join(" and ")}${l.from.length > 2 ? ` and ${l.from.length - 2} more ${l.from.length === 3 ? "page" : "pages"}` : ""})`;
+    if (!ext) rows.push(["crawl_broken_external_links", inconclusive("Links to other sites were not looked at.")]);
+    else if (dead.length > 0) {
+      rows.push(["crawl_broken_external_links", observed("WARN",
+        `${plural(dead.length, "link")} to other sites ${dead.length === 1 ? "leads" : "lead"} nowhere: ${dead.slice(0, MAX_QUOTED).map((l) => `${l.url.slice(0, 160)}${onPages(l)}${l.noDomain ? ", whose domain no longer exists" : ""}`).join("; ")}${dead.length > MAX_QUOTED ? ` and ${dead.length - MAX_QUOTED} more` : ""}. ${ext.checks.length} of ${ext.found} links to other sites were tried, and each of these twice.${dead.some((l) => l.noDomain) ? " Anyone can register a domain nobody holds, and your link would then go to whatever they put there." : ""}`,
+        { broken: dead.map((l) => ({ url: l.url, status: l.noDomain ? "no such domain" : l.status, from: l.from.slice(0, 3) })) })]);
+    } else if (ext.found === 0 && !enough) rows.push(["crawl_broken_external_links", inconclusive(thin)]);
+    else if (ext.found === 0) rows.push(["crawl_broken_external_links", { status: "NOT_APPLICABLE", detail: `No links to other sites were found that Pulse can check. ${scope}` }]);
+    else if (told.length * 2 < ext.checks.length || told.length === 0) rows.push(["crawl_broken_external_links", inconclusive(`Most of the ${ext.checks.length} links to other sites that were tried gave no clear answer to a program, so Pulse cannot say whether they still work.`)]);
+    else rows.push(["crawl_broken_external_links", observed("PASS", `${plural(told.length, "link")} to other sites opened. ${ext.found > ext.checks.length ? `${ext.checks.length} of ${ext.found} were tried. ` : ""}${scope}${untoldNote}`)]);
   }
 
   // ── Titles ──
@@ -884,9 +994,11 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
     const nonHome = contentPages.filter((x) => pageIdentity(x.url) !== homeId);
     const withCanonical = nonHome.filter((x) => x.a.canonical);
     const resolved = withCanonical.map((x) => {
-      let target = "";
-      try { target = new URL(x.a.canonical!, x.url).toString(); } catch { /* unparseable */ }
-      return { url: x.url, target };
+      const targets = x.a.canonicals.flatMap((c) => {
+        try { return [new URL(c, x.url).toString()]; } catch { return []; }
+      });
+      // A page with its own canonical beside a template's is not claiming to be another page.
+      return { url: x.url, target: targets.find((t) => pageIdentity(t) === pageIdentity(x.url)) ?? targets[0] ?? "" };
     });
     const toHome = resolved.filter((r) => r.target && pageIdentity(r.target) === homeId);
     const offSite = resolved.filter((r) => r.target && !isSameSite(r.target, obs.home.finalUrl || obs.home.url));
@@ -964,17 +1076,28 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
     // for a UK visitor), which says nothing about the sitemap, so it is not counted.
     const moved = checked.filter((c) => c.status === 301 || c.status === 308);
     const temporary = checked.filter((c) => c.status === 302 || c.status === 303 || c.status === 307);
+    // On a site that answers 200 for any address, only the pages a browser opened say whether
+    // the sitemap's addresses are real.
+    const listed = new Set([...obs.sitemap.checks.map((c) => pageIdentity(c.url)), ...obs.pages.filter((p) => p.source === "sitemap").map((p) => pageIdentity(p.fetch.url))]);
+    const listedPages = verdicts.filter((v) => listed.has(pageIdentity(v.p.fetch.url)));
+    const drawnMissing = listedPages.filter((v) => opensNotFound(v.p.fetch.url)).map((v) => ({ url: v.p.fetch.url, status: v.p.fetch.status }));
+    const drawnReal = listedPages.filter((v) => v.verdict === "page").length;
     if (!obs.sitemap.read) {
       rows.push(["crawl_sitemap_urls", inconclusive("No sitemap could be read, so the URLs it lists could not be checked.")]);
-    } else if (gone.length || moved.length) {
+    } else if (gone.length || moved.length || drawnMissing.length) {
       const parts: string[] = [];
+      if (drawnMissing.length) parts.push(`${plural(drawnMissing.length, "URL")} ${verb(drawnMissing.length, "opens", "open")} the site's own "not found" page: ${quote(drawnMissing.map((c) => c.url))}`);
       if (gone.length) parts.push(`${plural(gone.length, "URL")} ${verb(gone.length, "answers", "answer")} 404 or 410: ${quote(gone.map((c) => c.url))}`);
       if (moved.length) parts.push(`${plural(moved.length, "URL")} ${verb(moved.length, "redirects", "redirect")} permanently elsewhere: ${quote(moved.map((c) => c.url))}`);
-      rows.push(["crawl_sitemap_urls", observed("WARN", `Of ${plural(checked.length, "sitemap URL")} checked (the sitemap lists ${obs.sitemap.urlCount}), ${parts.join(", and ")}. A sitemap should list only live pages at their final address.`, { gone, moved })]);
+      rows.push(["crawl_sitemap_urls", observed("WARN", `Of ${plural(new Set([...checked.map((c) => c.url), ...drawnMissing.map((c) => c.url)]).size, "sitemap URL")} checked (the sitemap lists ${obs.sitemap.urlCount}), ${parts.join(", and ")}. A sitemap should list only live pages at their final address.`, { gone, moved, ...(drawnMissing.length ? { notFoundPage: drawnMissing } : {}) })]);
     } else if (obs.sitemap.checks.length === 0) {
       rows.push(["crawl_sitemap_urls", inconclusive(`A sitemap was read but it lists no pages on this site that could be checked (it lists ${plural(obs.sitemap.urlCount, "URL")} in all).`)]);
     } else if (checked.length - temporary.length < 2) {
       rows.push(["crawl_sitemap_urls", inconclusive(`The sitemap was read but only ${checked.length - temporary.length} of its URLs on this site gave a definite answer${temporary.length ? ` (${temporary.length} redirected temporarily, which can depend on the visitor's location)` : ""}; the rest gave no answer, a bot check, or 401/403/429/5xx. That is too few to judge it.`)]);
+    } else if (ctx.catchAllBody !== null && !(namedNotFound && drawnReal >= MIN_PAGES_BEYOND_HOME)) {
+      rows.push(["crawl_sitemap_urls", inconclusive(`${plural(checked.length, "sitemap URL")} checked and none redirected, but this site answers any address, even one that cannot exist, with a 200 page, so an address with no page behind it cannot be told apart by its status.`)]);
+    } else if (ctx.catchAllBody !== null) {
+      rows.push(["crawl_sitemap_urls", observed("PASS", `${plural(drawnReal, "page")} the sitemap lists ${verb(drawnReal, "was", "were")} opened in a browser and each shows a real page, not the site's "not found" page (the sitemap lists ${obs.sitemap.urlCount}). None of the ${plural(checked.length, "sitemap URL")} checked redirected permanently.`)]);
     } else {
       rows.push(["crawl_sitemap_urls", observed("PASS", `${plural(checked.length - temporary.length, "sitemap URL")} checked (the sitemap lists ${obs.sitemap.urlCount}); none answered 404 or 410 or redirected permanently${temporary.length ? `. ${temporary.length} more redirected temporarily, which can depend on the visitor's location, and were not counted` : ""}.`)]);
     }
@@ -995,13 +1118,25 @@ export function evaluateSiteCrawl(obs: CrawlObservation): PulseScanCheckInput[] 
     } else if (!enoughContent) {
       rows.push(["crawl_image_alt_text", inconclusive(enough ? thinContent : thin)]);
     } else if (totalImages === 0) {
-      rows.push(["crawl_image_alt_text", inconclusive(`No images were found in the static markup of the pages read, so alt text could not be judged (images added by script are not in it). ${scope}`)]);
+      rows.push(["crawl_image_alt_text", inconclusive(`No images were found ${obs.rendered ? "on the pages read, so there was no alt text to judge" : "in the static markup of the pages read, so alt text could not be judged (images added by script are not in it)"}. ${scope}`)]);
     } else {
       rows.push(["crawl_image_alt_text", observed("PASS", `${totalImages - totalMissing} of ${totalImages} distinct images on the pages read have an alt attribute${totalMissing ? ` (${totalMissing} without, below the reporting threshold of 3 images and 10%)` : ""}. ${scope}`)]);
     }
   }
 
   return rows.map(([key, row]) => ({ category: SITE_CRAWL_CATEGORY[key], checkKey: key, label: SITE_CRAWL_LABELS[key], ...row }));
+}
+
+/**
+ * Does the page a random address opens say it is a "not found" page? A sign-in wall or the
+ * homepage served for every address must not make a real link look broken.
+ */
+export function saysNotFound(html: string): boolean {
+  const markup = stripNonMarkup(html).replace(/<svg\b[\s\S]*?<\/svg>/gi, " ");
+  const named = [...markup.matchAll(/<(title|h1|h2)\b[^>]*>([\s\S]*?)<\/\1>/gi)].map((m) => norm(m[2])).join(" . ");
+  const words = visibleWords(markup);
+  const text = words.length <= 150 ? norm(markup) : "";
+  return /\b404\b|\bnot found\b|\b(?:doesn.t|does not) exist\b|\b(?:can.?t|cannot|couldn.?t|could not) (?:be found|find)\b|\bno longer (?:exists|available)\b/i.test(`${named} ${text}`);
 }
 
 /** A status that answers the question. 401/403/429/5xx and failures do not. */
@@ -1037,6 +1172,7 @@ function duplicates(entries: Array<{ value: string; url: string }>): Array<{ val
 export const SITE_CRAWL_LABELS: Record<SiteCrawlKey, string> = {
   crawl_pages_read: "Pages read beyond the homepage",
   crawl_broken_internal_links: "No broken internal links",
+  crawl_broken_external_links: "Links to other sites still work",
   crawl_page_titles: "Every page has its own title",
   crawl_meta_descriptions: "Every page has its own meta description",
   crawl_mixed_content: "No http resources on https pages",
@@ -1053,6 +1189,7 @@ export const SITE_CRAWL_LABELS: Record<SiteCrawlKey, string> = {
 export const SITE_CRAWL_CATEGORY: Record<SiteCrawlKey, PulseScanCheckInput["category"]> = {
   crawl_pages_read: CATEGORIES.SEO,
   crawl_broken_internal_links: CATEGORIES.SEO,
+  crawl_broken_external_links: CATEGORIES.SEO,
   crawl_page_titles: CATEGORIES.SEO,
   crawl_meta_descriptions: CATEGORIES.SEO,
   crawl_mixed_content: CATEGORIES.SECURITY,

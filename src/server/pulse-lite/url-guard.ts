@@ -9,6 +9,7 @@
 
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { getCACertificates } from "node:tls";
 import { Agent, fetch as undiciFetch } from "undici";
 
 /** Error carrying an HTTP status so `fromError` maps it to the right response. */
@@ -83,6 +84,16 @@ const BLOCKED_HOSTNAMES = new Set(["localhost", "ip6-localhost", "ip6-loopback",
  * @throws  {UrlNotScannableError} (status 400) on any unsafe input.
  */
 export type UrlLookup = (hostname: string) => Promise<{ address: string; family: number }[]>;
+
+/** Looks each host up once. For one short page load, where the browser keeps its own answers anyway. */
+export function rememberedLookup(resolve: UrlLookup = systemLookup): UrlLookup {
+  const known = new Map<string, ReturnType<UrlLookup>>();
+  return (hostname) => {
+    const seen = known.get(hostname) ?? resolve(hostname);
+    known.set(hostname, seen);
+    return seen;
+  };
+}
 
 const systemLookup: UrlLookup = async (hostname) => lookup(hostname, { all: true });
 
@@ -172,14 +183,34 @@ async function pinnedRequest(
   // Pin Undici's connection lookup to the exact addresses approved above. This
   // closes the DNS-rebinding gap between validation and connection while keeping
   // the original hostname for TLS SNI and Host header validation.
-  const cacheKey = approved.map((candidate) => `${candidate.family}:${candidate.address}`).sort().join(",");
-  const dispatcher = getPinnedAgent(cacheKey, approved);
+  const extra = extraIntermediates(new URL(url).hostname);
+  const cacheKey = `${extra ? `${new URL(url).hostname}|` : ""}${approved.map((candidate) => `${candidate.family}:${candidate.address}`).sort().join(",")}`;
+  const dispatcher = getPinnedAgent(cacheKey, approved, extra);
 
   return undiciFetch(url, {
     ...(init as Parameters<typeof undiciFetch>[1]),
     redirect: "manual",
     dispatcher,
   }) as unknown as Promise<Response>;
+}
+
+/**
+ * Certificates a server should have sent and did not, by host. Verification stays on: these only
+ * complete the path to an authority this machine already trusts (Node does not treat an
+ * intermediate as one), so a wrong or forged certificate is refused exactly as before.
+ * Only `repairChain` (pulse-checks/tls-health.ts) adds to it, after proving the path.
+ */
+const intermediates = new Map<string, { pems: string[]; until: number }>();
+const INTERMEDIATE_TTL_MS = 30 * 60_000;
+
+export function trustIntermediate(hostname: string, pems: string[]): void {
+  if (intermediates.size > 200) intermediates.clear();
+  intermediates.set(hostname.toLowerCase(), { pems, until: Date.now() + INTERMEDIATE_TTL_MS });
+}
+
+function extraIntermediates(hostname: string): string[] | null {
+  const held = intermediates.get(hostname.toLowerCase());
+  return held && held.until > Date.now() ? held.pems : null;
 }
 
 const PINNED_AGENT_TTL_MS = 30_000;
@@ -201,7 +232,7 @@ function pinnedLookupResult(
 /** Test seam for Node's overloaded DNS callback shape. */
 export const pinnedLookupResultForTest = pinnedLookupResult;
 
-function getPinnedAgent(cacheKey: string, approved: ReadonlyArray<ApprovedAddress>): Agent {
+function getPinnedAgent(cacheKey: string, approved: ReadonlyArray<ApprovedAddress>, extra: string[] | null): Agent {
   const now = Date.now();
   for (const [key, entry] of pinnedAgents) {
     if (entry.expiresAt > now) continue;
@@ -211,8 +242,16 @@ function getPinnedAgent(cacheKey: string, approved: ReadonlyArray<ApprovedAddres
   const cached = pinnedAgents.get(cacheKey);
   if (cached) return cached.agent;
 
-  const agent = new Agent({
+  const agent = pinnedAgent(approved, extra);
+  pinnedAgents.set(cacheKey, { agent, expiresAt: now + PINNED_AGENT_TTL_MS });
+  return agent;
+}
+
+/** An agent that connects only to the approved addresses. `extra`: see `trustIntermediate`. */
+export function pinnedAgent(approved: ReadonlyArray<ApprovedAddress>, extra: string[] | null): Agent {
+  return new Agent({
     connect: {
+      ...(extra ? { ca: [...getCACertificates("default"), ...extra] } : {}),
       lookup: (_hostname, options, callback) => {
         const result = pinnedLookupResult(approved, options);
         if (Array.isArray(result)) {
@@ -227,8 +266,6 @@ function getPinnedAgent(cacheKey: string, approved: ReadonlyArray<ApprovedAddres
       },
     },
   });
-  pinnedAgents.set(cacheKey, { agent, expiresAt: now + PINNED_AGENT_TTL_MS });
-  return agent;
 }
 
 /**
@@ -387,8 +424,11 @@ interface InterceptablePage {
   }) => void | Promise<void>): void;
 }
 
-/** Apply the same public-target rule to Chromium navigation and subresources. */
-export async function guardBrowserRequests(page: InterceptablePage): Promise<void> {
+/**
+ * Apply the same public-target rule to Chromium navigation and subresources.
+ * `resolve` lets one page's hundreds of requests share the lookups of its few hosts.
+ */
+export async function guardBrowserRequests(page: InterceptablePage, resolve: UrlLookup = systemLookup): Promise<void> {
   await page.setRequestInterception(true);
   page.on("request", async (request) => {
     const requestUrl = request.url();
@@ -397,7 +437,7 @@ export async function guardBrowserRequests(page: InterceptablePage): Promise<voi
       return;
     }
     try {
-      await assertScannableUrl(requestUrl);
+      await assertScannableUrl(requestUrl, resolve);
       await request.continue();
     } catch {
       await request.abort().catch(() => undefined);

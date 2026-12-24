@@ -100,6 +100,7 @@ export const CHECK_JURISDICTIONS: Record<string, JurisdictionCode[]> = {
   consent_no_tracking_before_choice: ["EU", "UK"],
   consent_no_tracking_cookies_before_choice: ["EU", "UK"],
   consent_reject_honoured: ["EU", "UK"],
+  cookie_lifetime_over_13_months: ["EU", "UK"],
   transfer_impact_assessment: ["EU", "UK"],
   vat_number_displayed: ["EU", "UK"],
 
@@ -255,9 +256,9 @@ export function stripNonMarketContext(html: string): string {
   return html
     // Machine payloads and non-prose blocks. `<script type="application/json">` is
     // where framework page data (and therefore every locale endonym) lives.
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<template\b[^>]*>[\s\S]*?<\/template\s*>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template\b[^>]*>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     // A whole page payload smuggled through a data-* attribute (Inertia, Livewire,
     // Alpine) is HTML-escaped, so the script strip above never reaches it.

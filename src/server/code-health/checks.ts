@@ -1,7 +1,9 @@
 import { CATEGORIES } from "@/server/pulse-checks/categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import { THRESHOLDS } from "./rules";
-import type { CodeHealthReport, DebtItem, DebtKind } from "@/types/code-health";
+import type { CodeHealthReport, DebtItem, DebtKind, DependencyAudit } from "@/types/code-health";
+import { attackChance, isDevOnly, libraryActions, libraryPlace, percent } from "@/lib/library-fixes";
+import { DANGEROUS_CODE_KEYS } from "@/server/pulse-checks/web-repo-source";
 
 /**
  * The code-health measure as Pulse checks. Every one is a measurement of the whole
@@ -17,16 +19,17 @@ import type { CodeHealthReport, DebtItem, DebtKind } from "@/types/code-health";
  * dropped only for the parts it actually answered (`answeredByCodeHealth`), so a scan never
  * carries two answers to one question and never loses the sampled one when the full one failed.
  */
-export const SUPERSEDED_BY_CODE_HEALTH = ["clean_file_size", "clean_nesting_depth", "dependency_vulnerabilities"] as const;
+export const SUPERSEDED_BY_CODE_HEALTH = ["clean_file_size", "clean_nesting_depth", "dependency_vulnerabilities", "repo_secret_keys", ...DANGEROUS_CODE_KEYS] as const;
 
 /**
  * Which superseded checks this report really answers. Dependabot's answer (read through the
  * GitHub API, often unreadable with our token) is replaced only when the lockfile audit ran
- * against OSV; if it could not, Dependabot's answer stays.
+ * against OSV; if it could not, Dependabot's answer stays. The secret and dangerous-code answers
+ * are replaced only by a read of every file (`read`, from every-file.ts).
  */
-export function answeredByCodeHealth(report: CodeHealthReport | null): Set<string> {
+export function answeredByCodeHealth(report: CodeHealthReport | null, read: { answered: readonly string[] } | null = null): Set<string> {
   if (!report) return new Set();
-  const out = new Set<string>(["clean_file_size", "clean_nesting_depth"]);
+  const out = new Set<string>(["clean_file_size", "clean_nesting_depth", ...(read?.answered ?? [])]);
   if (report.dependencies?.status === "checked") out.add("dependency_vulnerabilities");
   return out;
 }
@@ -222,27 +225,82 @@ export function dependencyChecks(report: CodeHealthReport): PulseScanCheckInput[
   const d = report.dependencies;
   if (d === undefined) return [];
   const base = { category: CATEGORIES.SECURITY, checkKey: "dependency_osv_vulnerabilities", label: "Libraries have no known vulnerabilities" } as const;
+  // Its own finding, not a line in the vulnerability count. A library with a bug is upgraded;
+  // a library that was planted has already run on every machine that installed it.
+  const planted = { category: CATEGORIES.SECURITY, checkKey: "dependency_malicious_packages", label: "No known-malicious packages are installed" } as const;
   if (d === null || d.status !== "checked") {
     return [{
       ...base,
       status: "INCONCLUSIVE",
       confidence: "LOW",
       detail: `The libraries were not checked: ${d?.reason ?? "the audit did not run."} Nothing is claimed about them either way.`,
+    }, {
+      ...planted,
+      status: "INCONCLUSIVE",
+      confidence: "LOW",
+      detail: `The installed packages were not compared with the public list of malicious packages: ${d?.reason ?? "the audit did not run."}`,
     }];
   }
   const bad = d.counts.critical + d.counts.high;
+  const malicious = d.vulnerable.filter((p) => p.advisories.some((a) => a.malicious));
+  const names = malicious.slice(0, QUOTE).map((p) => `${p.name} ${p.version}`).join(", ");
+  const maliciousCheck: PulseScanCheckInput = malicious.length > 0
+    ? {
+        ...planted,
+        status: "FAIL",
+        severity: "CRITICAL",
+        confidence: "HIGH",
+        confidenceReason: "Exact name and version read from the lockfile and listed as malicious in the OSV database.",
+        detail: `${names}${malicious.length > QUOTE ? ` and ${malicious.length - QUOTE} more` : ""} ${malicious.length === 1 ? "is" : "are"} listed as malicious: the release was published to do harm, usually to steal keys from the machine that installs it. Treat every computer and build server that installed ${malicious.length === 1 ? "it" : "them"} as exposed.`,
+        evidence: malicious.slice(0, QUOTE).map((p) => `${p.lockfile}: ${p.name} ${p.version}: ${p.advisories.filter((a) => a.malicious).map((a) => a.url).slice(0, 2).join(", ")}`).join("\n"),
+      }
+    : {
+        ...planted,
+        status: "PASS",
+        confidence: "HIGH",
+        confidenceReason: "Exact versions read from the lockfile, checked against the OSV database.",
+        detail: `None of the ${d.packages.toLocaleString("en-GB")} pinned libraries is on the public list of malicious packages.`,
+      };
   return [{
     ...base,
+    // Development-only libraries never reach the live product, so on their own they are a warning.
     status: bad > 0 ? "FAIL" : d.vulnerable.length > 0 ? "WARN" : "PASS",
     confidence: "HIGH",
     confidenceReason: "Exact versions read from the lockfile, checked against the OSV vulnerability database.",
     detail: d.vulnerable.length === 0
       ? `${d.packages.toLocaleString("en-GB")} libraries pinned in ${d.lockfiles.map((l) => l.path).join(", ")}: none has a published vulnerability at the version used.`
-      : `${d.vulnerable.length} of ${d.packages.toLocaleString("en-GB")} pinned libraries have published vulnerabilities at the version used ` +
-        `(${(["critical", "high", "moderate", "low", "unknown"] as const).filter((k) => d.counts[k] > 0).map((k) => `${d.counts[k]} ${k}`).join(", ")}). ` +
-        "Most are fixed by upgrading to the version each advisory names.",
-    evidence: d.vulnerable.slice(0, QUOTE).map((p) => `${p.name} ${p.version} (${p.severity}): ${p.advisories.map((a) => a.aliases.find((x) => x.startsWith("CVE-")) ?? a.id).slice(0, 3).join(", ")}`).join("\n") || undefined,
-  }];
+      : vulnerableDetail(d),
+    evidence: d.vulnerable.slice(0, QUOTE).map((p) => {
+      const chance = attackChance(p);
+      const place = libraryPlace(p);
+      return `${p.name} ${p.version} (${p.severity}${place ? `, ${place}` : ""}): ${p.advisories.map((a) => a.aliases.find((x) => x.startsWith("CVE-")) ?? a.id).slice(0, 3).join(", ")}${chance !== null && chance >= 0.01 ? `, ${percent(chance)} chance of attack within 30 days` : ""}`;
+    }).join("\n") || undefined,
+  }, maliciousCheck];
+}
+
+/** What matters, then what to do first. The table on the scan page has the rest. */
+function vulnerableDetail(d: DependencyAudit): string {
+  const live = d.vulnerable.filter((p) => !isDevOnly(p));
+  const dev = d.vulnerable.length - live.length;
+  const known = live.every((p) => p.dev === false);
+  const bySeverity = (["critical", "high", "moderate", "low", "unknown"] as const).filter((k) => d.counts[k] > 0).map((k) => `${d.counts[k]} ${k}`).join(", ");
+  const parts: string[] = [];
+  if (live.length > 0) {
+    parts.push(
+      `${live.length} of ${d.packages.toLocaleString("en-GB")} libraries ${known ? "that go into the live product " : ""}${live.length === 1 ? "has" : "have"} published security flaws at the version used (${bySeverity}).` +
+        (dev > 0 ? ` Another ${dev} ${dev === 1 ? "is" : "are"} only used by developers and ${dev === 1 ? "does" : "do"} not reach the live product.` : ""),
+    );
+  } else {
+    parts.push(`${dev} ${dev === 1 ? "library has" : "libraries have"} published security flaws, and ${dev === 1 ? "it is" : "all of them are"} only used by developers, not in the live product. Update ${dev === 1 ? "it" : "them"} with the next round of upgrades.`);
+  }
+  const likely = live.filter((p) => (attackChance(p) ?? 0) >= 0.1);
+  if (likely.length > 0) {
+    const top = likely.reduce((a, b) => ((attackChance(b) ?? 0) > (attackChance(a) ?? 0) ? b : a));
+    parts.push(`Most likely to be attacked: ${top.name}, ${percent(attackChance(top)!)} within 30 days by first.org's estimate.`);
+  }
+  const actions = libraryActions(live.length > 0 ? live : d.vulnerable).filter((a) => a.clears > 0);
+  if (actions.length > 0) parts.push(`Do first: ${actions.slice(0, 3).map((a) => a.text).join(". ")}.`);
+  return parts.join(" ");
 }
 
 /** The note shown when the full measure could not run, so its absence is never read as a pass. */

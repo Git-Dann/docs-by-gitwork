@@ -10,8 +10,8 @@ import { describe, expect, it } from "vitest";
 import { certificateExpiryCheck, type CertificateReading } from "../tls-certificate";
 
 const now = new Date("2026-10-26T12:00:00Z");
-const inDays = (d: number): CertificateReading => ({
-  ok: true, validTo: new Date(now.getTime() + d * 86_400_000 + 3_600_000), issuer: "Let's Encrypt", authorized: true, authorizationError: null,
+const inDays = (d: number, life: number | null = 365): CertificateReading => ({
+  ok: true, ...(life ? { validFrom: new Date(now.getTime() + (d - life) * 86_400_000 + 3_600_000) } : {}), validTo: new Date(now.getTime() + d * 86_400_000 + 3_600_000), issuer: "Let's Encrypt", authorized: true, authorizationError: null,
 });
 
 describe("certificate_expiry_30d reads the certificate", () => {
@@ -28,6 +28,17 @@ describe("certificate_expiry_30d reads the certificate", () => {
     expect(c.status).toBe(status);
     expect(c.detail).toMatch(detail);
     expect(c.evidence).toMatch(/valid_to \d{4}-\d{2}-\d{2}/);
+  });
+
+  // Every one of 14 good sites warned in December 2026, because 90-day certificates spend a
+  // third of their life under 30 days.
+  it.each([
+    [29, 90, "PASS"], [19, 90, "PASS"], [17, 90, "WARN"], [6, 90, "FAIL"],
+    [10, 47, "PASS"], [8, 47, "WARN"], [4, 47, "FAIL"],
+    [2, 6, "PASS"], [0, 6, "FAIL"],
+    [20, null, "PASS"], [13, null, "WARN"], [6, null, "FAIL"],
+  ] as const)("%i days left of %s → %s", (days, life, status) => {
+    expect(certificateExpiryCheck("site.test", inDays(days, life), now).status).toBe(status);
   });
 
   it("a certificate that could not be read is INCONCLUSIVE, never PASS", () => {

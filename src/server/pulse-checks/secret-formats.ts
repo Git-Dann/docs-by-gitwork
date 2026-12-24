@@ -49,6 +49,17 @@ export const SECRET_FORMATS: SecretFormat[] = [
   { kind: "Private key block", re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/ },
   { kind: "Twilio API key", re: new RegExp(`${NB}SK[0-9a-f]{32}(?![0-9a-fA-F])`) },
   { kind: "SendGrid API key", re: new RegExp(`${NB}SG\\.[A-Za-z0-9_-]{22}\\.[A-Za-z0-9_-]{43}`) },
+  // Supabase's replacement for the service_role JWT: "sb_secret_…" bypasses Row-Level Security
+  // just the same (supabase.com/docs/guides/api/api-keys, read Dec 2026). `sb_publishable_` is public.
+  { kind: "Supabase secret key", re: new RegExp(`${NB}sb_secret_[A-Za-z0-9_-]{20,}`), accept: (t) => looksRandom(t.replace(/^sb_secret_/, "")) },
+  // AI providers beyond OpenAI and Anthropic. Lengths and alphabets are TruffleHog's and
+  // gitleaks' published detectors (read Dec 2026): fixed-length formats, so prose cannot match.
+  { kind: "OpenRouter API key", re: new RegExp(`${NB}sk-or-v1-[0-9a-f]{64}(?![0-9A-Za-z])`) },
+  { kind: "Groq API key", re: new RegExp(`${NB}gsk_[A-Za-z0-9]{52}(?![A-Za-z0-9])`), accept: (t) => looksRandom(t.slice(4)) },
+  { kind: "xAI API key", re: new RegExp(`${NB}xai-[A-Za-z0-9_]{80}(?![A-Za-z0-9])`), accept: (t) => looksRandom(t.slice(4)) },
+  { kind: "Perplexity API key", re: new RegExp(`${NB}pplx-[A-Za-z0-9]{48}(?![A-Za-z0-9])`), accept: (t) => looksRandom(t.slice(5)) },
+  { kind: "Replicate API token", re: new RegExp(`${NB}r8_[A-Za-z0-9_-]{37}(?![A-Za-z0-9_-])`), accept: (t) => looksRandom(t.slice(3)) },
+  { kind: "Hugging Face token", re: new RegExp(`${NB}hf_[A-Za-z]{34}(?![A-Za-z0-9])`), accept: (t) => /[A-Z]/.test(t.slice(3)) && /[a-z]/.test(t.slice(3)) && new Set(t).size >= 15 },
 ];
 
 /** Words that mark a value (or the line around it) as an example, not a credential. */
@@ -63,6 +74,9 @@ export function isPlaceholderToken(token: string, line = ""): boolean {
   if (new Set(token.replace(/^[a-z]+[_-]/i, "")).size < 6) return true;
   return PLACEHOLDER_LINE.test(line);
 }
+
+/** Enough to find one real key of a kind among stand-ins, and never a scan held up by a file full of them. */
+const MAX_MATCHES = 5_000;
 
 export interface SecretMatch {
   kind: string;
@@ -84,9 +98,15 @@ export function findSecrets(text: string): SecretMatch[] {
   const lines = text.split(/\r?\n/);
   for (const format of SECRET_FORMATS) {
     const re = new RegExp(format.re.source, format.re.flags.includes("g") ? format.re.flags : `${format.re.flags}g`);
-    for (const line of lines) {
-      for (const m of line.matchAll(re)) {
+    let seen = 0;
+    for (const whole of lines) {
+      if (seen > MAX_MATCHES) break;
+      for (const m of whole.matchAll(re)) {
+        if (++seen > MAX_MATCHES) break;
         const token = m[0];
+        // A minified file is one line, so only what sits beside the key speaks for it: "sample"
+        // somewhere in a megabyte of bundle does not make a live key an example.
+        const line = whole.slice(Math.max(0, m.index - 300), m.index + token.length + 300);
         if (format.accept && !format.accept(token)) continue;
         if (format.kind === "Private key block" ? PLACEHOLDER_LINE.test(line) : isPlaceholderToken(token, line)) continue;
         let kind = format.kind;

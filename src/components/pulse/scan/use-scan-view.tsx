@@ -6,15 +6,14 @@ import { useToast } from "@/components/ui/toast";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useEffect, useRef, useState } from "react";
 import { useCreateMonitor, useCreatePulseScan, useEmailPulseAudit, useGeneratePulseProposal, usePulseBenchmarks, usePulseFindings, usePulseScanDiff, usePulseScanHistory, useReanalysePulseScan, useRenamePulseScan, useSendPulseFindingToBoard, useSharePulseScan, useUnsharePulseScan } from "@/hooks/use-pulse";
-import { buildFindings, countByView } from "@/lib/pulse-findings";
+import { buildFindings, type FindingView } from "@/lib/pulse-findings";
+import { countIssuesByTier, countIssuesByView, groupIssues, openIssues } from "@/lib/pulse-issues";
+import type { PromptTarget } from "@/lib/pulse-fix-prompt";
 import { computeGrades } from "@/server/pulse-checks/grades";
 import type { GateEvaluationRecord, PulseScanCheckInput, PulseScanCheckRecord, PulseScanRecord } from "@/types/pulse";
 import { evaluateReleaseGate, resolveGatePolicy } from "@/server/pulse-checks/release-decision";
 import { computeScoreBreakdown } from "@/server/pulse-checks/score-breakdown";
-import type { DocumentCoverMeta, DocumentCoverStat } from "@/components/document-cover";
 import { describeScanSubject } from "@/lib/pulse-store-url";
-import { GATE_LABEL } from "@/components/pulse/release-gate-banner";
-import { STATUS_WORDS } from "@/lib/pulse-status-words";
 import { PRIMARY_OF, type PrimaryTab, type Tab, effectiveTechStack, groupChecksByCategory } from "./scan-helpers";
 
 /**
@@ -26,8 +25,10 @@ export function useScanView(scan: PulseScanRecord) {
   const router = useRouter();
   const toast = useToast();
   const publicLink = usePublicLink();
-  const { isExternal, canManagePulse } = usePermissions();
+  const { isExternal, canManagePulse, canGenerateAi } = usePermissions();
   const [checksView, setChecksView] = useState<"findings" | "all">("findings");
+  // Which list the Findings tab is on: the counts at the top of the page open their own.
+  const [findingsView, setFindingsView] = useState<FindingView>("open");
   const { data: findingData } = usePulseFindings(scan.id, scan.status === "COMPLETED");
   // Two actions on this bar act AS Gitwork rather than on the scan, so a guest gets
   // neither: "Generate proposal" writes a Document into our Docs workspace (a module
@@ -49,7 +50,17 @@ export function useScanView(scan: PulseScanRecord) {
     findingData?.tasks ?? [],
     new Set((scanDiff?.fixed ?? []).map((d) => d.checkKey)),
   );
-  const openFindingCount = countByView(scanFindings).open;
+  const issues = groupIssues(scanFindings);
+  const openIssueList = openIssues(issues);
+  const issueCounts = countIssuesByView(issues);
+  const issueTiers = countIssuesByTier(openIssueList);
+  const openFindingCount = openIssueList.length;
+  const promptTarget: PromptTarget = {
+    projectName: scan.projectName,
+    inputUrl: scan.inputUrl,
+    inputGithubRepo: scan.inputGithubRepo,
+    techStack: scan.techStack,
+  };
   const findingByKey = new Map(scanFindings.map((f) => [f.check.checkKey, f]));
   const grades = computeGrades(scan.checks);
   const { mutateAsync: createScan, isPending: rescanning } = useCreatePulseScan();
@@ -62,16 +73,21 @@ export function useScanView(scan: PulseScanRecord) {
   const { mutate: renameScan } = useRenamePulseScan();
   const [proposalGenError, setProposalGenError] = useState<string | null>(null);
   const [pdfPending, setPdfPending] = useState(false);
+  const [exporting, setExporting] = useState<"csv" | "sarif" | "sbom" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [emailModalOpen, setEmailModalOpen] = useState(false);
   const [emailTo, setEmailTo] = useState("");
   const [emailMsg, setEmailMsg] = useState("");
   const [emailSent, setEmailSent] = useState(false);
   const [emailError, setEmailError] = useState<string | null>(null);
   const [chosenTab, setActiveTab] = useState<Tab>("overview");
-  // `?tab=findings` (from the Projects list's urgent count) opens straight on the findings.
+  // `?tab=findings` (from the Projects list's urgent count) opens straight on the findings, and
+  // `?tab=handover` is the link to send a developer picking the product up.
   // Read after mount, not in the initialiser: the page is server-rendered too.
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("tab") === "findings") setActiveTab("checks");
+    const tab = new URLSearchParams(window.location.search).get("tab");
+    if (tab === "findings") setActiveTab("checks");
+    if (tab === "handover" || tab === "pages" || tab === "technical") setActiveTab(tab);
   }, []);
   const [expandedCategories, setExpandedCategories] = useState<Set<string>>(new Set());
   const [copied, setCopied] = useState(false);
@@ -147,7 +163,9 @@ export function useScanView(scan: PulseScanRecord) {
   // Every part of Plan (opportunities, roadmap, stack, estimate) is the AI write-up. With
   // none, the tab is hidden and a link to one of its parts opens Summary instead of an
   // empty page or the provider's raw error.
-  const activeTab: Tab = !llm && PRIMARY_OF[chosenTab] === "plan" ? "overview" : chosenTab;
+  // Pages is only there for a site scan that kept them; an older scan has none.
+  const hasPages = Boolean(scan.pages || scan.evidence?.shots.length);
+  const activeTab: Tab = (!llm && PRIMARY_OF[chosenTab] === "plan") || (!hasPages && chosenTab === "pages") ? "overview" : chosenTab;
   const checksByCategory = groupChecksByCategory(scan.checks);
 
   // ── Adaptive visibility ──────────────────────────────────────────────────────
@@ -170,7 +188,6 @@ export function useScanView(scan: PulseScanRecord) {
   );
   // Paired rows go single-column when only one card shows, so a lone card never
   // leaves a half-width gap on the right.
-  const techVitalsBoth = showTechStack && showWebVitals;
   const codeDeployBoth = showCodeIntel && showDeployIntel;
 
   // Detect incomplete AI analysis — key fields empty despite no hard error
@@ -207,6 +224,26 @@ export function useScanView(scan: PulseScanRecord) {
       setIsShared(true);
     } catch (err) {
       setShareError(err instanceof Error ? err.message : "Failed to generate share link.");
+    }
+  }
+
+  /** Save a scan as a file. The bill of materials downloads the repository first, so it takes a while. */
+  async function handleExport(format: "csv" | "sarif" | "sbom") {
+    setExportError(null);
+    setExporting(format);
+    try {
+      const res = await fetch(`/api/pulse/scans/${scan.id}/export?format=${format}`);
+      if (!res.ok) throw new Error(((await res.json().catch(() => null)) as { error?: string } | null)?.error ?? "That file could not be made. Try again.");
+      const url = URL.createObjectURL(await res.blob());
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ?? `pulse.${format}`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : "That file could not be made. Try again.");
+    } finally {
+      setExporting(null);
     }
   }
 
@@ -334,7 +371,9 @@ export function useScanView(scan: PulseScanRecord) {
   const inTechnical = primary === "technical";
   const tabs: Array<{ id: PrimaryTab; to: Tab; label: string; count?: number; badgeColor?: "red" | "amber" }> = [
     { id: "summary", to: "overview", label: "Summary" },
-    { id: "checks", to: "checks", label: "Findings", count: openFindingCount || undefined, badgeColor: "red" as const },
+    { id: "checks", to: "checks", label: "Findings", count: openFindingCount || undefined, badgeColor: issueTiers.P1 > 0 ? "red" as const : undefined },
+    ...(hasPages ? [{ id: "pages" as const, to: "pages" as const, label: "Pages", count: scan.pages?.rows.filter((r) => r.problems.length > 0).length || undefined }] : []),
+    ...((scan.inputUrl || scan.inputGithubRepo) && scan.status === "COMPLETED" ? [{ id: "handover" as const, to: "handover" as const, label: "Handover" }] : []),
     ...(llm ? [{ id: "plan" as const, to: "opportunities" as const, label: "Plan" }] : []),
     { id: "technical", to: "technical", label: "Technical" },
   ];
@@ -371,62 +410,26 @@ export function useScanView(scan: PulseScanRecord) {
           inputType: scan.inputType,
           platform: scan.platform,
           apiTarget: scan.scoreBreakdown?.relevance?.target === "api",
+          withSource: scan.inputType === "URL" && Boolean(scan.inputGithubRepo),
         }),
       )
       : undefined);
 
-  // ── Hero — Gitwork navy DocumentCover, reused in its compact "screen" variant (the same
-  // component/props shape that renders the printable report's navy cover). Replaces the old
-  // header row's plain ScoreRing + the Overview tab's standalone "01 // PROJECT HEALTH" widget,
-  // so there's one canonical score-ring render and one primary stat strip instead of three. ──
   const heroDated = scan.completedAt
     ? `Scanned ${new Date(scan.completedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`
     : `Scanned ${new Date(scan.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`;
-  const heroMeta: DocumentCoverMeta[] = [];
-  // What was assessed, first: an App Store link is an iOS app and is reported as one.
+  // What was assessed: an App Store link is an iOS app and is reported as one.
   const subject = describeScanSubject(scan.inputUrl, scan.platform);
-  if (subject) heroMeta.push({ label: "Platform", value: subject });
-  if (llm?.projectClassification) {
-    heroMeta.push({
-      label: "Classification",
-      value: llm.projectClassification.subtype
-        ? `${llm.projectClassification.type} · ${llm.projectClassification.subtype}`
-        : llm.projectClassification.type,
-    });
-  }
-  // Readiness comes from the deterministic release gate when the scan has one.
-  //
-  // It used to be a fourth ad-hoc formula — `healthScore >= 80 && criticalBlockers
-  // === 0` — where `criticalBlockers` counted entries in `llm.productionBlockers`,
-  // i.e. MODEL OUTPUT. A release verdict derived from generated prose is a guess
-  // in a confident voice, and it could disagree with the deterministic checks on
-  // the same page. Scans predating the gate keep the old wording, since there is
-  // no decision to show and inventing one would be worse.
-  if (gate) {
-    heroMeta.push({ label: "Release", value: GATE_LABEL[gate.decision] });
-  } else if (scan.healthScore !== null) {
-    const criticalBlockers = (llm?.productionBlockers ?? []).filter((b) => b.urgency === "CRITICAL").length;
-    const ready = scan.healthScore >= 80 && criticalBlockers === 0;
-    const nearly = !ready && scan.healthScore >= 55 && criticalBlockers <= 2;
-    heroMeta.push({ label: "Readiness", value: ready ? "Launch-ready" : nearly ? "Nearly there" : "Not launch-ready" });
-  }
-  if (scan.previousHealthScore !== null && scan.healthScore !== null && scan.healthScore !== scan.previousHealthScore) {
-    const delta = scan.healthScore - scan.previousHealthScore;
-    heroMeta.push({ label: "Trend", value: `${delta > 0 ? "+" : ""}${delta} vs last scan` });
-  }
-  const heroStats: DocumentCoverStat[] = [
-    { count: scan.checks.filter((c) => c.status === "FAIL").length, label: STATUS_WORDS.FAIL, color: "#dc2626", bg: "#fef2f2" },
-    { count: scan.checks.filter((c) => c.status === "WARN").length, label: STATUS_WORDS.WARN, color: "#d97706", bg: "#fffbeb" },
-    { count: scan.checks.filter((c) => c.status === "PASS").length, label: STATUS_WORDS.PASS, color: "#16a34a", bg: "#f0fdf4" },
-    { count: scan.checks.filter((c) => c.status === "INCONCLUSIVE").length, label: STATUS_WORDS.INCONCLUSIVE, color: "#475569", bg: "#FAFAF9" },
-  ];
 
   return {
     scan,
     router,
     isExternal,
     canManagePulse,
+    canGenerateAi,
     checksView,
+    findingsView,
+    setFindingsView,
     setChecksView,
     findingData,
     canActAsAgency,
@@ -438,6 +441,11 @@ export function useScanView(scan: PulseScanRecord) {
     scanDiff,
     scanFindings,
     openFindingCount,
+    openIssueList,
+    issues,
+    issueCounts,
+    issueTiers,
+    promptTarget,
     findingByKey,
     grades,
     createScan,
@@ -458,6 +466,9 @@ export function useScanView(scan: PulseScanRecord) {
     proposalGenError,
     setProposalGenError,
     pdfPending,
+    exporting,
+    exportError,
+    handleExport,
     setPdfPending,
     emailModalOpen,
     setEmailModalOpen,
@@ -514,7 +525,6 @@ export function useScanView(scan: PulseScanRecord) {
     showWebVitals,
     showCodeIntel,
     showDeployIntel,
-    techVitalsBoth,
     codeDeployBoth,
     isAnalysisIncomplete,
     showReanalyseBanner,
@@ -541,9 +551,7 @@ export function useScanView(scan: PulseScanRecord) {
     sectionNo,
     gate,
     heroDated,
-    heroMeta,
     subject,
-    heroStats,
   };
 }
 

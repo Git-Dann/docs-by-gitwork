@@ -2,7 +2,7 @@
 // both ways: the input that must produce the stage, and a neighbouring one that must not.
 
 import { describe, expect, it } from "vitest";
-import { buildFindings, countByView, countOpenFindings, openFindingCounts, findingFingerprint, findingTaskHref, staleDecision, findingTask, stageLabel, type FindingState, type FindingTask } from "@/lib/pulse-findings";
+import { buildFindings, countByView, findingFingerprint, findingTaskHref, staleDecision, stageLabel, type FindingState, type FindingTask } from "@/lib/pulse-findings";
 
 const check = (checkKey: string, status: string, label = checkKey) => ({ checkKey, label, category: "Security", status, detail: `${label} detail` });
 const state = (checkKey: string, patch: Partial<FindingState> = {}): FindingState => ({
@@ -58,14 +58,6 @@ describe("the board", () => {
   it("a task id with no task behind it (deleted from the board) is open again", () => {
     expect(stageOf(buildFindings([check("a", "FAIL")], [state("a", { taskId: "gone" })], []), "a")).toBe("open");
   });
-  it("the task a finding becomes carries its check, so the board can link back", () => {
-    const t = findingTask({ ...check("csp_header", "FAIL", "Content-Security-Policy"), evidence: "none sent" }, "scan1");
-    expect(t.title).toBe("[Pulse] Content-Security-Policy");
-    expect(t.priority).toBe("HIGH");
-    expect(t.metadata).toMatchObject({ source: "pulse_scan", pulseScanId: "scan1", pulseCheckKey: "csp_header" });
-    expect(t.description).toContain("none sent");
-    expect(findingTask(check("x", "WARN"), "s").priority).toBe("MEDIUM");
-  });
 });
 
 describe("the views", () => {
@@ -79,15 +71,6 @@ describe("the views", () => {
     const counts = countByView(f);
     expect(counts).toEqual({ open: 2, in_progress: 1, fixed: 1, dismissed: 1, unchecked: 1 });
     expect(Object.values(counts).reduce((a, b) => a + b, 0)).toBe(f.length);
-  });
-
-  it("the Projects list's open count agrees with the Findings tab's Open view", () => {
-    const checks = [check("a", "FAIL"), check("b", "WARN"), check("c", "FAIL"), check("d", "PASS"), check("g", "FAIL")];
-    const states = [state("b", { taskId: "t1" }), state("c", { decision: "ACCEPTED_RISK" }), state("g", { taskId: "t2" })];
-    const tasks = [task("t1", "DOING"), task("t2", "DONE")];
-    expect(countOpenFindings(checks, states, tasks)).toBe(countByView(buildFindings(checks, states, tasks)).open);
-    expect(countOpenFindings(checks, states, tasks)).toBe(2); // a, and g (task done, still failing)
-    expect(countOpenFindings(checks, [], [])).toBe(4);
   });
 
   it("a finding on the board links to the task on that client's board, and only when the board is known", () => {
@@ -143,21 +126,5 @@ describe("a dismissal reopens when the finding changes", () => {
   it("a passing check is never stale, and nothing undecided is", () => {
     expect(staleDecision(c("PASS", "x"), dismissed("FALSE_POSITIVE", { passedSinceDecision: true }))).toBeNull();
     expect(staleDecision(c("FAIL", "x"), state("a"))).toBeNull();
-  });
-});
-
-describe("openFindingCounts: urgent means what the Findings tab ranks P1", () => {
-  const security = { category: "Security", confidence: "HIGH", trustBucket: "CONFIRMED" };
-  it("counts a confirmed security failure as urgent, and a warning as open only", () => {
-    const checks = [
-      { checkKey: "csp_header", status: "FAIL", ...security },
-      { checkKey: "hsts", status: "WARN", category: "Security", confidence: "MEDIUM", trustBucket: "LIKELY" },
-      { checkKey: "ok", status: "PASS", ...security },
-    ];
-    expect(openFindingCounts(checks, [], [])).toEqual({ open: 2, urgent: 1 });
-  });
-  it("an urgent finding someone dismissed is no longer counted", () => {
-    const states: FindingState[] = [{ checkKey: "csp_header", decision: "ACCEPTED_RISK", note: null, taskId: null, decidedByName: null, decidedAt: null }];
-    expect(openFindingCounts([{ checkKey: "csp_header", status: "FAIL", ...security }], states, [])).toEqual({ open: 0, urgent: 0 });
   });
 });

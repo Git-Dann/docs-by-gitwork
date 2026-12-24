@@ -17,6 +17,8 @@
  *    says so rather than presenting one sample as a fixed fact.
  */
 
+import { escapeRegex } from "@/lib/escape-regex";
+
 export const AI_ENGINES = [
   { id: "chatgpt", label: "ChatGPT" },
   { id: "claude", label: "Claude" },
@@ -175,10 +177,6 @@ export function serialiseAiAnswersConfig(c: AiAnswersConfig) {
 }
 
 // ─── Judging an answer ────────────────────────────────────────────────────────
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
 
 /** A brand name as a whole word, any case. "Gitwork's" counts; "Gitworks" and "notgitwork" don't. */
 export function mentionsBrand(text: string, names: readonly string[]): boolean {

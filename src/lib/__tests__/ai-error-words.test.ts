@@ -18,4 +18,8 @@ describe("describeAiError: a provider error in one plain sentence", () => {
       expect(out).not.toContain("req_");
     }
   });
+
+  it("says there is no provider when the key is simply missing", () => {
+    expect(describeAiError("No ANTHROPIC API key configured — add one in Settings → Integrations.")).toContain("No AI provider is set up");
+  });
 });

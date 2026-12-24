@@ -113,13 +113,14 @@ export function workItemsFor(report: CodeHealthReport): WorkItem[] {
       kind: "vulnerable_dependency",
       title: fixed ? `Upgrade ${p.name} ${p.version} → ${fixed}` : `Replace or patch ${p.name} ${p.version} (no fixed version published)`,
       // The consequence first, then the evidence, so a non-developer reads the part they need.
-      why: `It ${libraryImpact(p)}. ${p.advisories.length} published ${p.advisories.length === 1 ? "warning" : "warnings"}, worst ${p.severity}: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? "…" : ""}.`,
+      why: `It ${libraryImpact(p)}. ${p.advisories.length} published ${p.advisories.length === 1 ? "warning" : "warnings"}, worst ${p.severity}: ${ids.slice(0, 3).join(", ")}${ids.length > 3 ? "…" : ""}.${p.dev === true ? " Only used in development, so it is not on the live product." : ""}`,
       path: p.lockfile,
       // A direct upgrade is a version bump and a test run; a transitive one usually means
       // upgrading or overriding the package that pulls it in.
       days: p.direct === false ? 0.5 : 0.25,
-      value: VULN_WEIGHT[p.severity] * Math.max(1, Math.min(3, p.advisories.length)) ** 0.5,
-      lane: "security",
+      // A library only developers install is not on the live product, so it waits its turn.
+      value: (VULN_WEIGHT[p.severity] * Math.max(1, Math.min(3, p.advisories.length)) ** 0.5) / (p.dev === true ? 5 : 1),
+      lane: p.dev === true ? "maintainability" : "security",
     });
   }
 

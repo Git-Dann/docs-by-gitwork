@@ -12,9 +12,9 @@ export async function runPaymentsExtended(ctx: ExtendedCheckContext): Promise<Pu
   // a price. A tag's alt / aria-label / title text is kept, because a payment-method logo
   // (<img alt="SEPA Direct Debit">) is a claim the visitor sees.
   const text = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<template\b[^>]*>[\s\S]*?<\/template\s*>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<template\b[^>]*>[\s\S]*?<\/template\b[^>]*>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<[^>]+>/g, (tag) => ` ${[...tag.matchAll(/\b(?:alt|aria-label|title)\s*=\s*["']([^"']*)["']/gi)].map((m) => m[1]).join(" ")} `)
     .replace(/&nbsp;|&#160;|&#xa0;/gi, " ")
@@ -100,7 +100,7 @@ export async function runPaymentsExtended(ctx: ExtendedCheckContext): Promise<Pu
   const hasRefundPolicy = /refund(?:s| policy)?|money.back|satisfaction guarantee|cancel.*within.*day/i.test(html);
   checks.push({ category: CATEGORIES.PAYMENTS, checkKey: "payment_refund_policy", label: "Refund or cancellation policy is discoverable", status: hasRefundPolicy ? "PASS" : "WARN", detail: hasRefundPolicy ? "Refund/cancellation policy signals detected." : "No refund or cancellation policy found on the scanned payment surface. Make the terms discoverable before checkout so customers and support can resolve disputes consistently." });
 
-  const hasRecurringTerms = /renew(?:s|al|ed)?s+(?:automatically|each|monthly|annually)|recurring (?:billing|charge)|cancel (?:anytime|at any time)|subscription terms/i.test(html);
+  const hasRecurringTerms = /renew(?:s|al|ed)?\s+(?:automatically|each|every|monthly|annually|yearly)|auto(?:matically|-)?\s?renew|recurring (?:billing|charge)|cancel (?:anytime|at any time)|subscription terms/i.test(html);
   checks.push({ category: CATEGORIES.PAYMENTS, checkKey: "payment_recurring_terms", label: "Recurring billing terms are disclosed", status: hasSubs ? (hasRecurringTerms ? "PASS" : "WARN") : "SKIPPED", detail: hasSubs ? (hasRecurringTerms ? "Recurring billing disclosure signals detected." : "No recurring-billing disclosure was found. State renewal cadence, price, and cancellation route before a customer starts a subscription.") : "Not applicable — no subscription product detected." });
 
   // The provider's checkout script or hosted-checkout link (payment-page-evidence.ts), not

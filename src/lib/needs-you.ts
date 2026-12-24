@@ -717,7 +717,7 @@ export function pulseItems(projects: PulseInput[]): NeedsYouItem[] {
       severity: p.urgent > 0 ? ("warn" as const) : ("info" as const),
       title: `${p.name} needs a look`,
       detail: p.reasons.slice(0, 2).join(" · "),
-      why: p.urgent > 0 ? `Its latest scan has ${plural(p.urgent, "urgent finding")}` : "Its latest scan flagged it on the Projects list",
+      why: p.urgent > 0 ? `Its latest scan has ${plural(p.urgent, "finding")} to fix first` : "Its latest scan flagged it on the Projects list",
       clientName: null,
       href: p.href,
       action: "Open",

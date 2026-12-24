@@ -367,7 +367,7 @@ function hostingShapeChecks(builder: string, host: string): PulseScanCheckInput[
 
   // v0 previews are per-generation URLs. A *.v0.dev or per-branch preview host is
   // not a deployment — the content is pinned to one generation of the design.
-  if (builder === "v0 (Vercel)" && /\.v0\.dev$/i.test(host)) {
+  if (builder === "v0 (Vercel)" && /\.v0\.dev$|\.vusercontent\.net$/i.test(host)) {
     checks.push({
       category: CATEGORIES.INFRASTRUCTURE,
       checkKey: "v0_preview_host_production",
@@ -382,8 +382,22 @@ function hostingShapeChecks(builder: string, host: string): PulseScanCheckInput[
     });
   }
 
-  // Lovable's staging host, same reasoning.
-  if (builder === "Lovable" && /\.lovableproject\.com$|\.lovable\.app$/i.test(host)) {
+  // Lovable's staging host, same reasoning. Only the preview addresses: a PUBLISHED Lovable
+  // project is served from <name>.lovable.app and does not change with each edit, so it gets
+  // the "attach a domain" finding below instead.
+  const lovablePreview = /\.lovableproject\.com$|^(?:id-)?preview--[^.]+\.lovable\.app$/i.test(host);
+  if (builder === "Lovable" && !lovablePreview && /\.lovable\.app$/i.test(host)) {
+    checks.push({
+      category: CATEGORIES.TRUST_BRAND,
+      checkKey: "builder_default_deploy_domain",
+      label: "Custom domain in use, not the default deploy subdomain",
+      status: "WARN",
+      confidence: "HIGH",
+      detail: `This is published on Lovable's own address (${host}). It works, but a domain of your own is easier to trust and to remember. Attach one in the project's settings.`,
+      evidence: host,
+    });
+  }
+  if (builder === "Lovable" && lovablePreview) {
     checks.push({
       category: CATEGORIES.INFRASTRUCTURE,
       checkKey: "lovable_preview_host_production",

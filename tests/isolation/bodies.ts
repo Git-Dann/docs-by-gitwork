@@ -106,6 +106,12 @@ export const BODIES: Record<string, Make> = {
   "PATCH /api/wiki/[token]/text-pages/[pageId]": () => json({ title: TITLE, content: TITLE }),
   "PATCH /api/clients/[slug]/wiki/monitors/[id]": () => json({ name: TITLE, enabled: false }),
   "PATCH /api/pulse/monitors/[monitorId]": () => json({ frequency: "OFF", isActive: false }),
+  "PATCH /api/pulse/journeys/[journeyId]": () => json({ name: TITLE, frequency: "OFF" }),
+  "POST /api/pulse/journeys/[journeyId]/run": () => json({}),
+  "POST /api/pulse/scans/[scanId]/sign-offs": () => json({ question: "backup_restored", answer: "YES", note: TITLE }),
+  "POST /api/pulse/scans/[scanId]/review": () => json({}),
+  "POST /api/pulse/scans/[scanId]/recheck": () => json({ checkKeys: ["https_enabled"] }),
+  "POST /api/pulse/scans/[scanId]/speed-without": () => json({}),
 
   // ── Documents ─────────────────────────────────────────────────────────────
   "PATCH /api/documents/[id]": () => json({ title: TITLE }),

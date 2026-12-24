@@ -8,7 +8,10 @@
  * here rather than said twice.
  */
 
-import { rankFindings } from "@/server/pulse-checks/priority";
+import { buildIssues, type IssueGuidance } from "./pulse-issues";
+import { ownerFor } from "./pulse-owner";
+
+export { ownerFor };
 
 export interface PlainCheck {
   checkKey: string;
@@ -17,30 +20,19 @@ export interface PlainCheck {
   status: string;
   confidence?: string | null;
   trustBucket?: string | null;
+  guidance?: IssueGuidance | null;
 }
 
 export interface PlainFinding {
-  /** What could happen, in plain words. */
+  /** The problem, in plain words. */
   text: string;
+  /** What it means for the product. Null on an old recorded scan with no guidance. */
+  why: string | null;
   /** The check it came from, for anyone who wants the detail. */
   label: string;
   urgent: boolean;
   /** Who usually does the fix, so the list can be handed out rather than just read. */
   owner: string;
-}
-
-/**
- * Who usually fixes a finding in this category. A routing hint, not a rule: it is the
- * person a non-developer would forward the line to. Matched on the category's name.
- */
-const OWNERS: { test: RegExp; owner: string }[] = [
-  { test: /^Legal|^Business Operations|^Trust & Brand/, owner: "You or your legal adviser" },
-  { test: /^Email Deliverability|^Infrastructure|^Global Distribution/, owner: "Whoever runs your domain and hosting" },
-  { test: /^SEO|^AEO|^Social|^Missing Pages|^Store Listing/, owner: "Whoever runs your content and marketing" },
-];
-
-export function ownerFor(category: string): string {
-  return OWNERS.find((o) => o.test.test(category))?.owner ?? "Your developer";
 }
 
 export interface PlainScanSummary {
@@ -89,19 +81,31 @@ export function findingMeaning(check: Pick<PlainCheck, "checkKey" | "label">): s
 /** The release gate's decision, when the scan has one. It outranks the finding count. */
 export type GateDecision = "READY" | "CONDITIONAL" | "BLOCKED" | "INCONCLUSIVE";
 
-export function summariseScan(checks: PlainCheck[], maxFindings = 5, gate?: { decision: GateDecision; blocking: number } | null): PlainScanSummary {
-  const ranked = rankFindings(checks.filter((c) => !CODE_HEALTH.test(c.checkKey)) as Parameters<typeof rankFindings>[0]);
-  const serious = ranked.filter((r) => r.priority.tier === "P1" || r.priority.tier === "P2");
-  const urgent = ranked.filter((r) => r.priority.tier === "P1").length;
+/**
+ * `counted` is what the page around this says there is to do, after the team's decisions. Given,
+ * the sentence uses it, so it can't say one thing above a row of figures that says another.
+ */
+export function summariseScan(
+  checks: PlainCheck[],
+  maxFindings = 5,
+  gate?: { decision: GateDecision; blocking: number } | null,
+  counted?: { urgent: number; serious: number },
+): PlainScanSummary {
+  const issues = buildIssues(checks.filter((c) => !CODE_HEALTH.test(c.checkKey)).map((c) => ({ ...c, detail: null })))
+    .filter((i) => i.view === "open");
+  const serious = issues.filter((i) => i.tier !== "P3");
+  const urgent = counted?.urgent ?? issues.filter((i) => i.tier === "P1").length;
+  const seriousCount = counted?.serious ?? serious.length;
 
-  // One sentence per meaning: three TLS checks failing is one problem to a reader, not three.
+  // Hand-written guidance names the problem and says why. A check without it (an old recorded
+  // scan) falls back to the plain sentence for its kind, said once however many checks share it.
   const findings: PlainFinding[] = [];
   const seen = new Set<string>();
-  for (const r of serious) {
-    const text = findingMeaning(r.check);
+  for (const i of serious) {
+    const text = i.lead.check.guidance ? i.title : findingMeaning(i.lead.check);
     if (seen.has(text)) continue;
     seen.add(text);
-    findings.push({ text, label: r.check.label, urgent: r.priority.tier === "P1", owner: ownerFor(r.check.category) });
+    findings.push({ text, why: i.why, label: i.lead.check.label, urgent: i.tier === "P1", owner: i.owner });
     if (findings.length >= maxFindings) break;
   }
 
@@ -115,7 +119,7 @@ export function summariseScan(checks: PlainCheck[], maxFindings = 5, gate?: { de
     const byDecision: Record<GateDecision, { headline: string; tone: PlainScanSummary["tone"] }> = {
       BLOCKED: { headline: `Not ready to launch: ${n > 0 ? `${n} ${n === 1 ? "thing blocks" : "things block"} release` : "something blocks release"}. Fix those first.`, tone: "bad" as const },
       INCONCLUSIVE: { headline: "Pulse could not check enough to call it either way. The list below is what it did find; the rest needs more access to confirm.", tone: "watch" as const },
-      CONDITIONAL: { headline: `Can launch, with care: nothing blocks release, but ${serious.length || "some"} ${serious.length === 1 ? "thing is" : "things are"} worth fixing soon.`, tone: "watch" as const },
+      CONDITIONAL: { headline: `Can launch, with care: nothing blocks release, but ${seriousCount || "some"} ${seriousCount === 1 ? "thing is" : "things are"} worth fixing soon.`, tone: "watch" as const },
       READY: { headline: "Ready to launch: nothing blocks release in what Pulse could check.", tone: "good" as const },
     };
     ({ headline, tone } = byDecision[gate.decision]);
@@ -123,10 +127,10 @@ export function summariseScan(checks: PlainCheck[], maxFindings = 5, gate?: { de
     headline =
       urgent > 0
         ? `Not ready to launch yet: ${urgent} ${urgent === 1 ? "thing needs" : "things need"} fixing first.`
-        : serious.length > 0
-          ? `Close to ready: nothing blocks launch, but ${serious.length} ${serious.length === 1 ? "thing is" : "things are"} worth fixing soon.`
+        : seriousCount > 0
+          ? `Close to ready: nothing blocks launch, but ${seriousCount} ${seriousCount === 1 ? "thing is" : "things are"} worth fixing soon.`
           : "Ready: Pulse found nothing serious in what it could check.";
-    tone = urgent > 0 ? "bad" : serious.length > 0 ? "watch" : "good";
+    tone = urgent > 0 ? "bad" : seriousCount > 0 ? "watch" : "good";
   }
 
   return {

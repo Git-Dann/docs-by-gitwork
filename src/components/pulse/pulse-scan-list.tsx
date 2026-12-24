@@ -48,7 +48,7 @@ function scoreClass(score: number | null): string {
 function subjectOf(scan: PulseScanListItem): { label: string; title: string } {
   const store = scan.inputType === "URL" && scan.inputUrl && detectStoreTarget(scan.inputUrl) ? describeScanSubject(scan.inputUrl, null) : null;
   const label = store ?? (scan.inputType === "URL" ? scan.inputUrl ?? "" : scan.inputType === "GITHUB_REPO" ? githubRepoLabel(scan.inputGithubRepo) ?? "" : "Free-text description");
-  return { label, title: [store ? scan.inputUrl : label, scan.clientName].filter(Boolean).join(" · ") };
+  return { label: scan.inputType === "URL" && scan.inputGithubRepo ? `${label} + code` : label, title: [store ? scan.inputUrl : label, scan.clientName].filter(Boolean).join(" · ") };
 }
 
 function ChangeCell({ by }: { by: number | null | undefined }) {

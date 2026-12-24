@@ -59,7 +59,7 @@ describe("auth_ui_signals: another product's login is not this product's", () =>
   it("keeps same-organisation and relative login links", () => {
     expect(hasAuthEntryLink('<a href="https://dashboard.stripe.com/login">Sign in</a>', "stripe.com")).toBe(true);
     expect(hasAuthEntryLink('<a href="/account/login">Log in</a>', "uk.gymshark.com")).toBe(true);
-    expect(SOURCE).toContain("hasAuthEntryLink(pageResult.html, hostname)");
+    expect(SOURCE).toMatch(/hasAuthEntryLink\((?:contentHtml|pageResult\.html), hostname\)/);
   });
 });
 

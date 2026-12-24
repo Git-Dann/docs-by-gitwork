@@ -135,7 +135,7 @@ describe("Play Store readiness", () => {
     expect(find(old, "android_target_sdk_current")?.status).toBe("FAIL");
     expect(find(old, "android_target_sdk_current")?.detail).toMatch(/REJECT/);
 
-    const current = evaluateAndroidChecks(snapshot({ "app/build.gradle": `android { targetSdk = 35 }` }));
+    const current = evaluateAndroidChecks(snapshot({ "app/build.gradle": `android { targetSdk = 36 }` }));
     expect(find(current, "android_target_sdk_current")?.status).toBe("PASS");
   });
 

@@ -341,6 +341,22 @@ const CASES: Case[] = [
     probe: (t) => prisma.pulseMonitor.findUnique({ where: { id: t.monitor } }),
   },
   {
+    name: "change the other business's Pulse journey",
+    method: "PATCH",
+    route: "/api/pulse/journeys/[journeyId]",
+    params: (_c, t) => ({ journeyId: t.journey }),
+    body: () => json({ name: TITLE }),
+    probe: (t) => prisma.pulseJourney.findUnique({ where: { id: t.journey } }),
+  },
+  {
+    name: "run the other business's Pulse journey",
+    method: "POST",
+    route: "/api/pulse/journeys/[journeyId]/run",
+    params: (_c, t) => ({ journeyId: t.journey }),
+    body: () => json({}),
+    probe: (t) => prisma.pulseJourneyRun.count({ where: { journeyId: t.journey } }),
+  },
+  {
     name: "rename the other business's release",
     method: "PATCH",
     route: "/api/releases/[id]",

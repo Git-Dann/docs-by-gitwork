@@ -50,7 +50,7 @@ describe("ext_host_permissions_scoped wording", () => {
   it("repo surface: WARN with the review-justification wording and unconditional advice", () => {
     const c = find(evaluateExtensionManifest(reactDevtools, "repo"), "ext_host_permissions_scoped")!;
     expect(c.status).toBe("WARN");
-    expect(c.detail).toContain("most common reason a Web Store review is held for justification");
+    expect(c.detail).toContain("Web Store review asks you to justify it");
     expect(c.detail).toContain("List the specific origins instead");
   });
 

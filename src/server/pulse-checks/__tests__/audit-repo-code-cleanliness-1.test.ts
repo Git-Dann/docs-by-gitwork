@@ -154,11 +154,21 @@ describe("clean_committed_artifacts", () => {
       ["plugins/discourse-events/vendor/holidays/lib/holidays.rb", "node_modules/left-pad/index.js"],
     ));
     expect(find(deps, "clean_committed_artifacts")?.status).toBe("FAIL");
+    const composer = evaluateCleanlinessChecks(snapshot({ "src/app.php": "<?php" }, ["vendor/autoload.php", "vendor/monolog/monolog/src/Logger.php"]));
+    expect(find(composer, "clean_committed_artifacts")?.status).toBe("FAIL");
     const cov = evaluateCleanlinessChecks(snapshot(
       { "src/app.ts": "export const x = 1;" },
       ["coverage/lcov.info", "coverage/lcov-report/index.html"],
     ));
     expect(find(cov, "clean_committed_artifacts")?.status).toBe("WARN");
+  });
+
+  it("warns about a copy kept on purpose, and accepts Go's own vendoring", () => {
+    const copy = evaluateCleanlinessChecks(snapshot({ "src/app.ts": "export const x = 1;" }, ["vendor/editor/src/index.ts"]));
+    expect(find(copy, "clean_committed_artifacts")?.status).toBe("WARN");
+    expect(find(copy, "clean_committed_artifacts")?.detail).toContain("copied in on purpose");
+    const go = evaluateCleanlinessChecks(snapshot({ "main.go": "package main" }, ["vendor/modules.txt", "vendor/github.com/x/y/z.go"]));
+    expect(find(go, "clean_committed_artifacts")).toBeUndefined();
   });
 
   it("does not exempt node_modules committed under examples/ and still flags bundles and HTML coverage", () => {

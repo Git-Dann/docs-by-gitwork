@@ -342,8 +342,9 @@ export function evaluateAndroidExtendedChecks(snapshot: RepoSnapshot): PulseScan
       : immutable
         ? "PendingIntents specify FLAG_IMMUTABLE, so another app cannot alter the wrapped intent before it is sent."
         : "PendingIntents are created without FLAG_IMMUTABLE. A mutable PendingIntent handed to another app can have " +
-          "its fields rewritten and then fired with YOUR app's identity and permissions. Targeting API 31+ makes one " +
-          "of FLAG_IMMUTABLE or FLAG_MUTABLE mandatory, so this also fails to build against a current target SDK.",
+          "its fields rewritten and then fired with YOUR app's identity and permissions. An app that targets API 31 or " +
+          "above must also set FLAG_IMMUTABLE or FLAG_MUTABLE: without one, Android throws an " +
+          "IllegalArgumentException when the PendingIntent is created, and the app crashes at that point.",
     { absence: true },
   );
 

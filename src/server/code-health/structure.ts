@@ -567,7 +567,7 @@ function resolveJs(ctx: ResolveContext, file: string, spec: string): Resolution 
     }
     if (best) {
       for (const t of best.targets) {
-        const hit = firstExisting(ctx, jsCandidates(joinRel(t.replace("*", best.star))));
+        const hit = firstExisting(ctx, jsCandidates(joinRel(t.split("*").join(best.star))));
         if (hit.length) return internal(hit);
       }
       return internal([]);
@@ -709,6 +709,15 @@ function resolveRuby(ctx: ResolveContext, file: string, spec: string): Resolutio
   // A gem unless it names something under the repo's own lib/.
   const first = spec.split("/")[0];
   return ctx.dirs.has(`lib/${first}`) ? internal([]) : EXTERNAL;
+}
+
+/** One JavaScript or TypeScript import at a time: the file `spec` means when written in `file`, or null. */
+export function jsImportResolver(files: string[], config: RepoImportConfig): (file: string, spec: string) => string | null {
+  const ctx = buildContext(files, config);
+  return (file, spec) => {
+    const r = resolveJs(ctx, file, spec);
+    return r.kind === "internal" ? r.targets[0] ?? null : null;
+  };
 }
 
 export interface ResolvedImports {

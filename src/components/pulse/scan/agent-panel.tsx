@@ -2,12 +2,14 @@
 
 import { describeAiError } from "@/lib/ai-error-words";
 import { cn } from "@/lib/format";
+import { codeFacts } from "@/lib/pulse-code-facts";
 import type { PulseScanRecord } from "@/types/pulse";
 import { useRunBrowserAgent, useRunDiscoveryKit } from "@/hooks/use-pulse";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useStarterList } from "@/hooks/use-starters";
 import { recommendStartersForScan } from "@/lib/starters-recommend";
 import { useState } from "react";
+import { scanAgainHref } from "@/lib/pulse-scan-again";
 import { detectStoreTarget, STORE_NAME } from "@/lib/pulse-store-url";
 import { ChevronDownIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 
@@ -94,6 +96,8 @@ export function AgentPanel({
   const checksFail = scan.checks.filter((c) => c.status === "FAIL").length;
   const checksPass = scan.checks.filter((c) => c.status === "PASS").length;
 
+  const hasCode = Boolean(scan.inputGithubRepo);
+  const addCodeHref = scanAgainHref(scan);
   const storeTarget = scan.inputUrl ? detectStoreTarget(scan.inputUrl) : null;
   // What this scan actually looked at. Each slot below is shown only where it can apply —
   // a store listing has no Lighthouse run, a repo has no hosting headers, a description has
@@ -123,16 +127,16 @@ export function AgentPanel({
       id: "code",
       label: "Code Intelligence",
       description: "GitHub GraphQL — vulnerabilities, branch protection, PR culture",
-      status: scan.inputType === "GITHUB_REPO"
+      status: hasCode
         ? (scan.codeInsights ? "completed" : "error")
         : "available",
       summary: scan.codeInsights
-        ? `${scan.codeInsights.vulnerabilities.length === 0 ? "No vulnerabilities" : `${scan.codeInsights.vulnerabilities.length} vuln${scan.codeInsights.vulnerabilities.length !== 1 ? "s" : ""}`} · ${scan.codeInsights.commitVelocity !== null ? `${scan.codeInsights.commitVelocity} commits/wk` : "commit data"}`
-        : scan.inputType === "GITHUB_REPO"
+        ? `Vulnerabilities: ${codeFacts(scan.checks, scan.codeInsights).vulnerabilities.text.toLowerCase()}${scan.codeInsights.commitVelocity !== null ? ` · ${scan.codeInsights.commitVelocity} commits/wk` : ""}`
+        : hasCode
           ? "GraphQL query failed — check your GitHub token has repo read access"
-          : "Rescan with a GitHub repo URL to unlock vulnerability scanning, branch protection, and commit history analysis",
-      actionLabel: scan.inputType !== "GITHUB_REPO" ? "Start repo scan" : undefined,
-      onAction: scan.inputType !== "GITHUB_REPO" ? () => { window.location.href = "/app/pulse"; } : undefined,
+          : "Scan again with its GitHub repository to check vulnerabilities, branch protection and commit history",
+      actionLabel: !hasCode ? "Add the code" : undefined,
+      onAction: !hasCode ? () => { window.location.href = addCodeHref; } : undefined,
     },
     // Browser & Performance
     {

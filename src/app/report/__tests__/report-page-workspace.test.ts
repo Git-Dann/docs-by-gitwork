@@ -22,6 +22,7 @@ vi.mock("@/server/pulse", () => ({
   pulseInclude: {},
   serializePulseScan: (row: unknown) => row,
 }));
+vi.mock("@/server/pulse-findings", () => ({ getReportDecisions: async () => ({}) }));
 vi.mock("@/components/pulse/pulse-report-view", () => ({ PulseReportView: () => null }));
 
 import PublicReportPage, { generateMetadata } from "@/app/report/[token]/page";

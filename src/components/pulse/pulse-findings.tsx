@@ -3,10 +3,11 @@
 /**
  * The one list of what a scan found, and what the team is doing about each item.
  *
- * Rules in src/lib/pulse-findings.ts. A finding is a failing or warning check; the
- * team can send it to the client's board, accept the risk, or mark it not a real issue,
- * and those decisions carry to the next scan of the same project. Fixed is derived: a
- * check that passes now, after failing before.
+ * A row is an ISSUE (src/lib/pulse-issues.ts): one problem with one fix, however many checks
+ * saw it, titled by the problem and carrying why it matters and how to fix it. The team can
+ * send it to the client's board, accept the risk, or mark it not a real issue, and those
+ * decisions carry to the next scan of the same project. Fixed is derived: a check that passes
+ * now, after failing before.
  */
 
 import Link from "next/link";
@@ -16,26 +17,23 @@ import { ChevronDownIcon, EllipsisHorizontalIcon } from "@heroicons/react/20/sol
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
+import { CopyPromptButton } from "@/components/pulse/copy-prompt-button";
 import { usePulseFindings, useSendPulseFindingToBoard, useSetPulseFindingDecision } from "@/hooks/use-pulse";
-import { rankFindings } from "@/server/pulse-checks/priority";
-import {
-  FINDING_VIEWS,
-  buildFindings,
-  compareFindings,
-  countByView,
-  findingTaskHref,
-  stageLabel,
-  type Finding,
-  type FindingDecision,
-  type FindingView,
-  type ReopenReason,
-} from "@/lib/pulse-findings";
+import { FINDING_VIEWS, findingTaskHref, stageLabel, type FindingDecision, type FindingView, type ReopenReason } from "@/lib/pulse-findings";
+import { EFFORT_WORDS, TIERS, TIER_WORDS, buildIssues, countIssuesByTier, countIssuesByView, type IssueTier, type PulseIssue } from "@/lib/pulse-issues";
+import { batchPrompt, issuePrompt, type PromptTarget } from "@/lib/pulse-fix-prompt";
 import { cn, formatRelative } from "@/lib/format";
+import { IssueEvidence } from "@/components/pulse/pulse-evidence";
+import type { ScanEvidence } from "@/types/pulse-evidence";
+import { itemsFor } from "@/lib/pulse-evidence";
+import { FixKitButton, ReadyMadeFix, useFixKit } from "@/components/pulse/fix-kit";
+import type { FixKit } from "@/lib/pulse-fix-kit";
+import { CheckAgain, RecheckNote, RecheckSummary } from "@/components/pulse/pulse-recheck";
 import type { PulseScanCheckRecord, PulseScanDiff } from "@/types/pulse";
 
-type Check = PulseScanCheckRecord;
+type Issue = PulseIssue<PulseScanCheckRecord>;
 
-/** Rows shown before "Show more": a real scan has 50 to 100 open findings. */
+/** Rows shown before "Show more" in the flat views (on the board, fixed, dismissed). */
 const PAGE = 25;
 
 const STAGE_TONE: Record<string, string> = {
@@ -49,55 +47,72 @@ const STAGE_TONE: Record<string, string> = {
   unchecked: "text-[var(--text-3)]",
 };
 
-const TIER_TONE: Record<string, string> = {
-  P1: "bg-[var(--danger-50)] text-[var(--danger-500)] border-[var(--danger-500)]/30",
-  P2: "bg-[var(--warning-50)] text-[var(--warning-text)] border-[var(--warning-500)]/30",
-  P3: "bg-[var(--surface-1)] text-[var(--text-3)] border-[var(--border-2)]",
+const TIER_DOT: Record<IssueTier, string> = {
+  P1: "bg-[var(--danger-500)]",
+  P2: "bg-[var(--warning-500)]",
+  P3: "bg-[var(--text-4)]",
 };
 
 export function PulseFindings({
   scanId,
   clientId,
+  scanAgain,
   checks,
   diff,
   canManage,
   num,
+  target,
+  view,
+  onView: setView,
   onShowAllChecks,
+  evidence,
 }: {
   scanId: string;
   clientId: string | null;
-  checks: Check[];
+  /** The new-scan form filled in from this scan, or null for someone who can't run one. */
+  scanAgain?: string | null;
+  checks: PulseScanCheckRecord[];
   diff: PulseScanDiff | null;
   canManage: boolean;
   num: string;
+  /** What the fix prompts say they are about. */
+  target: PromptTarget;
+  view: FindingView;
+  onView: (view: FindingView) => void;
   onShowAllChecks: () => void;
+  /** Where on the page each problem was seen. Absent on an older scan. */
+  evidence?: ScanEvidence | null;
 }) {
   const { data } = usePulseFindings(scanId);
   const decide = useSetPulseFindingDecision(scanId);
   const send = useSendPulseFindingToBoard(scanId);
-  const [view, setView] = useState<FindingView>("open");
   const [open, setOpen] = useState<string | null>(null);
-  const [dialog, setDialog] = useState<{ check: Check; decision: FindingDecision } | null>(null);
+  const [owner, setOwner] = useState("");
+  const [showLater, setShowLater] = useState(false);
+  const [dialog, setDialog] = useState<{ issue: Issue; decision: FindingDecision } | null>(null);
   const [note, setNote] = useState("");
+  const [again, setAgain] = useState("3");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE);
 
-  const { findings, rank, tierOf } = useMemo(() => {
-    const ranked = rankFindings(checks);
-    const score = new Map(ranked.map((r) => [r.check.checkKey, r.priority.score]));
-    const tier = new Map(ranked.map((r) => [r.check.checkKey, r.priority.tier]));
-    const previouslyAdverse = new Set((diff?.fixed ?? []).map((d) => d.checkKey));
-    return {
-      findings: buildFindings(checks, data?.states ?? [], data?.tasks ?? [], previouslyAdverse),
-      rank: (k: string) => score.get(k) ?? 0,
-      tierOf: (k: string) => tier.get(k) ?? null,
-    };
-  }, [checks, data, diff]);
-
-  const counts = countByView(findings);
-  const stages = FINDING_VIEWS.find((v) => v.id === view)!.stages;
-  const visible = findings.filter((f) => stages.includes(f.stage)).sort((a, b) => compareFindings(a, b, rank));
+  const issues = useMemo(
+    () => buildIssues(checks, data?.states ?? [], data?.tasks ?? [], new Set((diff?.fixed ?? []).map((d) => d.checkKey))),
+    [checks, data, diff],
+  );
+  // A finding someone dismissed, or whose risk they accepted, needs no fix written for it.
+  const toFix = useMemo(() => {
+    const dismissed = new Set(issues.filter((i) => i.view === "dismissed").flatMap((i) => i.checkKeys));
+    return dismissed.size ? checks.filter((c) => !dismissed.has(c.checkKey)) : checks;
+  }, [issues, checks]);
+  const kit = useFixKit(scanId, toFix, target);
+  const counts = countIssuesByView(issues);
+  const inView = issues.filter((i) => i.view === view);
+  const owners = [...new Set(inView.map((i) => i.owner))].sort();
+  const visible = inView.filter((i) => !owner || i.owner === owner);
+  const tiers = countIssuesByTier(visible);
+  const urgentFirst = visible.filter((i) => i.tier !== "P3");
+  const toPrompt = urgentFirst.length > 0 ? urgentFirst : visible;
 
   async function run(key: string, fn: () => Promise<unknown>) {
     setError(null);
@@ -111,16 +126,40 @@ export function PulseFindings({
     }
   }
 
+  const rows = (list: Issue[]) => (
+    <ul className="divide-y divide-[var(--border-2)] rounded-[8px] border border-[var(--border-2)]">
+      {list.map((issue) => (
+        <IssueRow
+          key={issue.id}
+          scanId={scanId}
+          evidence={evidence}
+          issue={issue}
+          expanded={open === issue.id}
+          onToggle={() => setOpen(open === issue.id ? null : issue.id)}
+          busy={busy === issue.id}
+          canManage={canManage}
+          canSend={Boolean(clientId)}
+          target={target}
+          kit={kit}
+          onSend={() => run(issue.id, () => send.mutateAsync(issue.lead.check.checkKey))}
+          onDecide={(decision) => { setNote(""); setDialog({ issue, decision }); }}
+          onReopen={() => run(issue.id, () => decide.mutateAsync({ checkKey: issue.checkKeys[0]!, alsoKeys: issue.checkKeys.slice(1), decision: null }))}
+        />
+      ))}
+    </ul>
+  );
+
   return (
     <div className="widget-card">
       <div className="widget-header">
         <span className="widget-header-label">{`${num} // FINDINGS`}</span>
-        {/* The view tabs below carry the same counts; on a phone this line would be cut off. */}
-        <span className="widget-header-right hidden sm:inline">
-          {counts.open} open · {counts.in_progress} on the board · {counts.fixed} fixed
+        <span className="widget-header-right">
+          <button type="button" onClick={onShowAllChecks} className="hover:text-[var(--text-1)] hover:underline">
+            Every check →
+          </button>
         </span>
       </div>
-      <div className="widget-body space-y-3">
+      <div className="widget-body space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div role="tablist" aria-label="Findings" className="flex flex-wrap gap-1 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1">
             {FINDING_VIEWS.map((v) => (
@@ -129,7 +168,7 @@ export function PulseFindings({
                 type="button"
                 role="tab"
                 aria-selected={view === v.id}
-                onClick={() => { setView(v.id); setLimit(PAGE); }}
+                onClick={() => { setView(v.id); setLimit(PAGE); setOwner(""); }}
                 className={cn(
                   "flex items-center gap-1.5 rounded-[6px] px-2.5 py-1 font-mono text-[11px] uppercase tracking-[0.04em] transition",
                   view === v.id
@@ -142,98 +181,91 @@ export function PulseFindings({
               </button>
             ))}
           </div>
-          <button type="button" onClick={onShowAllChecks} className="text-xs text-[var(--brand-600)] hover:underline">
-            Every check by category →
-          </button>
+          {view === "open" && visible.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {owners.length > 1 && (
+                <select aria-label="Who fixes it" value={owner} onChange={(e) => setOwner(e.target.value)} className="app-select-compact max-w-[15rem]">
+                  <option value="">Anyone&apos;s to fix</option>
+                  {owners.map((o) => <option key={o} value={o}>{o}</option>)}
+                </select>
+              )}
+              <FixKitButton scanId={scanId} kit={kit} />
+              <CopyPromptButton size="sm" variant="primary" label={`Copy prompt to fix ${toPrompt.length === 1 ? "it" : `these ${toPrompt.length}`}`} build={() => batchPrompt(toPrompt, target, kit)} />
+            </div>
+          )}
         </div>
 
-        {!clientId && canManage && counts.open > 0 && (
+        {!clientId && canManage && view === "open" && counts.open > 0 && (
           <p className="text-xs leading-5 text-[var(--text-3)]">
             Link this scan to a client to send findings to their board.
           </p>
         )}
+        {view === "unchecked" && visible.length > 0 && (
+          <p className="text-xs leading-5 text-[var(--text-3)]">
+            Pulse could not see enough to judge these, so they do not count for or against the score.
+            {scanAgain && !(target.inputUrl && target.inputGithubRepo) && (
+              <>
+                {" "}
+                <Link href={scanAgain} className="text-[var(--brand-600)] hover:underline">
+                  Scan again with {target.inputUrl ? "its GitHub repository" : "its live address"} added
+                </Link>
+                {" "}to settle most of them.
+              </>
+            )}
+          </p>
+        )}
+        {view === "open" && <RecheckSummary scanId={scanId} issues={issues.filter((i) => i.view === "open")} scanAgain={scanAgain} />}
         {error && <p role="alert" className="text-xs text-[var(--danger-500)]">{error}</p>}
 
         {visible.length === 0 ? (
           <p className="rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-6 text-center text-sm text-[var(--text-3)]">
             {EMPTY[view]}
           </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border-2)] rounded-[8px] border border-[var(--border-2)]">
-            {visible.slice(0, limit).map((f) => {
-              const key = f.check.checkKey;
-              const tier = tierOf(key);
-              const expanded = open === key;
-              const taskHref = f.task ? findingTaskHref(f.task) : null;
+        ) : view === "open" ? (
+          TIERS.filter((t) => tiers[t] > 0).map((t) => {
+            const list = visible.filter((i) => i.tier === t);
+            // The polish list is long and rarely what someone came for, so it starts folded,
+            // unless it is all there is.
+            const folded = t === "P3" && !showLater && urgentFirst.length > 0;
+            return (
+              <section key={t} aria-label={TIER_WORDS[t].title} className="space-y-2">
+                <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
+                  <span aria-hidden className={cn("h-2 w-2 shrink-0 self-center rounded-full", TIER_DOT[t])} />
+                  <h3 className="text-sm font-semibold text-[var(--text-1)]">{TIER_WORDS[t].title}</h3>
+                  <span className="font-mono text-xs tabular-nums text-[var(--text-3)]">{list.length}</span>
+                  <span className="basis-full text-xs text-[var(--text-3)] sm:basis-auto">{TIER_WORDS[t].hint}</span>
+                </div>
+                {folded ? (
+                  <button type="button" onClick={() => setShowLater(true)} className="w-full rounded-[8px] border border-[var(--border-2)] py-2 text-xs text-[var(--text-3)] hover:text-[var(--text-1)]">
+                    Show {list.length} {list.length === 1 ? "improvement" : "improvements"}
+                  </button>
+                ) : rows(list)}
+              </section>
+            );
+          })
+        ) : view === "unchecked" ? (
+          // By area and folded: this is often a hundred rows, and rarely what someone came to do.
+          <div className="divide-y divide-[var(--border-2)] rounded-[8px] border border-[var(--border-2)]">
+            {[...new Set(visible.map((i) => i.category))].map((category) => {
+              const list = visible.filter((i) => i.category === category);
               return (
-                <li key={key} className="px-3 py-2.5">
-                  <div className="flex flex-wrap items-start gap-x-3 gap-y-2 sm:flex-nowrap">
-                    <span className={cn("mt-0.5 w-7 shrink-0 rounded-[4px] border text-center font-mono text-[10px] font-semibold leading-5", tier ? TIER_TONE[tier] : "border-transparent text-[var(--text-4)]")}>
-                      {tier ?? "·"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setOpen(expanded ? null : key)}
-                      aria-expanded={expanded}
-                      // Full width beside the tier chip on a phone, so the actions drop to their own line.
-                      className="min-w-0 flex-1 basis-[calc(100%-2.5rem)] text-left sm:basis-auto"
-                    >
-                      <span className="flex items-start gap-1.5 text-sm font-medium text-[var(--text-1)]">
-                        <span className="min-w-0">{f.check.label}</span>
-                        <ChevronDownIcon aria-hidden className={cn("mt-0.5 h-4 w-4 shrink-0 text-[var(--text-4)] transition", expanded && "rotate-180")} />
-                      </span>
-                      <span className="mt-0.5 block font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-4)]">
-                        {f.check.category} · <span className={STAGE_TONE[f.stage]}>{stageLabel(f)}</span>
-                        {f.task?.assigneeName ? ` · ${f.task.assigneeName}` : ""}
-                      </span>
-                    </button>
-                    {(canManage || taskHref) && (
-                      <div className="flex shrink-0 items-center gap-1.5 pl-10 sm:pl-0">
-                        {taskHref && (
-                          <Link href={taskHref} className="whitespace-nowrap text-xs text-[var(--brand-600)] hover:underline" title={f.task?.title}>
-                            View task
-                          </Link>
-                        )}
-                        {canManage && (f.stage === "open" || f.stage === "reopened") && clientId && (
-                          <Button size="xs" variant="secondary" disabled={busy === key} onClick={() => run(key, () => send.mutateAsync(key))}>
-                            {busy === key ? "Sending…" : "Send to board"}
-                          </Button>
-                        )}
-                        {canManage && (
-                          <FindingMenu
-                            finding={f}
-                            onDecide={(decision) => { setNote(""); setDialog({ check: f.check, decision }); }}
-                            onReopen={() => run(key, () => decide.mutateAsync({ checkKey: key, decision: null }))}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  {expanded && (
-                    <div className="mt-2 space-y-2 pl-10 text-sm leading-6 text-[var(--text-2)]">
-                      {f.check.detail && <p>{f.check.detail}</p>}
-                      {f.check.evidence && (
-                        <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-[6px] bg-[var(--surface-1)] p-2 font-mono text-[11px] leading-5 text-[var(--text-3)]">{f.check.evidence}</pre>
-                      )}
-                      {f.state?.decision && (
-                        <p className="text-xs text-[var(--text-3)]">
-                          {f.state.decision === "ACCEPTED_RISK" ? "Risk accepted" : "Marked not a real issue"}
-                          {f.state.decidedByName ? ` by ${f.state.decidedByName}` : ""}
-                          {f.state.decidedAt ? `, ${formatRelative(f.state.decidedAt)}` : ""}
-                          {f.state.note ? `: "${f.state.note}"` : "."}
-                          {f.reopened && ` Back in Open because ${REOPEN_REASON[f.reopened]}.`}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </li>
+                <details key={category} className="group">
+                  <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2.5 text-sm font-medium text-[var(--text-1)] hover:bg-[var(--surface-1)] [&::-webkit-details-marker]:hidden">
+                    <ChevronDownIcon aria-hidden className="h-4 w-4 shrink-0 -rotate-90 text-[var(--text-4)] transition group-open:rotate-0" />
+                    {category}
+                    <span className="font-mono text-xs font-normal tabular-nums text-[var(--text-3)]">{list.length}</span>
+                  </summary>
+                  <div className="px-3 pb-3">{rows(list)}</div>
+                </details>
               );
             })}
-          </ul>
+          </div>
+        ) : (
+          rows(visible.slice(0, limit))
         )}
 
-        {visible.length > limit && (
-          <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="w-full rounded-[8px] border border-[var(--border-2)] py-2 font-mono text-[11px] uppercase tracking-[0.06em] text-[var(--text-3)] hover:text-[var(--text-1)]">
+        {view !== "open" && view !== "unchecked" && visible.length > limit && (
+          <button type="button" onClick={() => setLimit((n) => n + PAGE)} className="w-full rounded-[8px] border border-[var(--border-2)] py-2 text-xs text-[var(--text-3)] hover:text-[var(--text-1)]">
             Show {Math.min(PAGE, visible.length - limit)} more of {visible.length - limit}
           </button>
         )}
@@ -249,7 +281,7 @@ export function PulseFindings({
         {dialog && (
           <div className="widget-body space-y-3">
             <p className="text-sm text-[var(--text-2)]">
-              <span className="font-medium text-[var(--text-1)]">{dialog.check.label}</span>
+              <span className="font-medium text-[var(--text-1)]">{dialog.issue.title}</span>
               {dialog.decision === "ACCEPTED_RISK"
                 ? " moves to Dismissed for this project and stays there on later scans. Say why, so the next person can see the reasoning."
                 : " moves to Dismissed for this project and stays there on later scans. Say what Pulse got wrong, so the check can be fixed."}
@@ -262,15 +294,27 @@ export function PulseFindings({
               placeholder={dialog.decision === "ACCEPTED_RISK" ? "Why it is acceptable" : "What Pulse got wrong"}
               className="app-input w-full px-3 py-2 text-base sm:text-sm"
             />
+            {dialog.decision === "ACCEPTED_RISK" && (
+              <label className="block text-sm text-[var(--text-2)]">
+                Bring it back to Open
+                <select value={again} onChange={(e) => setAgain(e.target.value)} className="app-select app-select-chevron mt-1 w-full pr-9 text-base sm:text-sm">
+                  <option value="1">In a month</option>
+                  <option value="3">In 3 months</option>
+                  <option value="6">In 6 months</option>
+                  <option value="12">In a year</option>
+                  <option value="">Only if it gets worse</option>
+                </select>
+              </label>
+            )}
             <div className="flex justify-end gap-2">
               <Button variant="secondary" onClick={() => setDialog(null)}>Cancel</Button>
               <Button
                 variant="primary"
-                disabled={busy === dialog.check.checkKey}
+                disabled={busy === dialog.issue.id}
                 onClick={() => {
                   const d = dialog;
-                  void run(d.check.checkKey, async () => {
-                    await decide.mutateAsync({ checkKey: d.check.checkKey, decision: d.decision, note: note.trim() || null });
+                  void run(d.issue.id, async () => {
+                    await decide.mutateAsync({ checkKey: d.issue.checkKeys[0]!, alsoKeys: d.issue.checkKeys.slice(1), decision: d.decision, note: note.trim() || null, reviewInMonths: d.decision === "ACCEPTED_RISK" && again ? Number(again) : null });
                     setDialog(null);
                   });
                 }}
@@ -285,7 +329,133 @@ export function PulseFindings({
   );
 }
 
+function IssueRow({ scanId, evidence, issue, expanded, onToggle, busy, canManage, canSend, target, kit, onSend, onDecide, onReopen }: {
+  scanId: string;
+  evidence?: ScanEvidence | null;
+  issue: Issue;
+  expanded: boolean;
+  onToggle: () => void;
+  busy: boolean;
+  canManage: boolean;
+  canSend: boolean;
+  target: PromptTarget;
+  kit: FixKit | null;
+  onSend: () => void;
+  onDecide: (d: FindingDecision) => void;
+  onReopen: () => void;
+}) {
+  // The stage worth telling: a check that came back or whose task is done says more than "open".
+  const f = issue.findings.find((x) => x.stage !== issue.lead.stage && x.stage !== "open") ?? issue.lead;
+  const taskHref = f.task ? findingTaskHref(f.task) : null;
+  const adverse = issue.view === "open" || issue.view === "in_progress" || issue.view === "dismissed";
+  // "Open" needs no label of its own under a heading that already says how serious it is.
+  const stage = f.stage === "open" || f.stage === "unchecked" ? null : stageLabel(f);
+  const state = f.state;
+  const action = taskHref
+    ? <Link href={taskHref} className="whitespace-nowrap text-xs leading-6 text-[var(--brand-600)] hover:underline" title={f.task?.title}>View task</Link>
+    : canManage && canSend && (f.stage === "open" || f.stage === "reopened")
+      ? <Button size="xs" variant="secondary" disabled={busy} onClick={onSend}>{busy ? "Sending…" : "Send to board"}</Button>
+      : null;
+  return (
+    <li className="px-3 py-3">
+      <div className="flex items-start gap-x-2 sm:gap-x-3">
+        <button type="button" onClick={onToggle} aria-expanded={expanded} className="min-w-0 flex-1 text-left">
+          <span className="flex items-start gap-1.5 text-sm font-medium leading-5 text-[var(--text-1)]">
+            <span className="min-w-0">{issue.title}</span>
+            <ChevronDownIcon aria-hidden className={cn("mt-0.5 h-4 w-4 shrink-0 text-[var(--text-4)] transition", expanded && "rotate-180")} />
+          </span>
+          {!expanded && issue.view === "unchecked" && f.check.detail && (
+            <span className="mt-0.5 line-clamp-2 block text-xs leading-5 text-[var(--text-3)]">{f.check.detail}</span>
+          )}
+          <span className="mt-1 block text-xs leading-4 text-[var(--text-3)]">
+            {[
+              issue.view === "unchecked" ? null : issue.category,
+              adverse && issue.effort ? `${EFFORT_WORDS[issue.effort]} to fix` : null,
+              adverse ? issue.owner : null,
+            ].filter(Boolean).join(" · ")}
+            {stage && <> · <span className={STAGE_TONE[f.stage]}>{stage}</span></>}
+            {f.task?.assigneeName ? ` · ${f.task.assigneeName}` : ""}
+            {adverse && <RecheckNote scanId={scanId} checkKeys={issue.checkKeys} />}
+          </span>
+        </button>
+        {/* On a phone the button moves under the title, so the title keeps the width. */}
+        <div className="hidden shrink-0 sm:block">{action}</div>
+        {canManage && <IssueMenu issue={issue} onDecide={onDecide} onReopen={onReopen} />}
+      </div>
+      {action && <div className="mt-2 sm:hidden">{action}</div>}
+
+      {expanded && (
+        <div className="mt-3 max-w-[46rem] space-y-3 text-sm leading-6 text-[var(--text-2)]">
+          {issue.why && <Part label="Why it matters">{issue.why}</Part>}
+          {issue.fix && <Part label="How to fix it"><Inline text={issue.fix} /></Part>}
+          {adverse && <ReadyMadeFix scanId={scanId} kit={kit} checkKeys={issue.checkKeys} />}
+          {adverse && <IssueEvidence evidence={evidence} imageBase={`/api/pulse/scans/${scanId}/images`} checkKeys={issue.checkKeys} title={issue.title} />}
+          <div>
+            <p className="widget-data-label">{issue.view === "fixed" ? "What Pulse sees now" : "What Pulse saw"}</p>
+            <div className="mt-1 space-y-2">
+              {issue.findings.map((x) => (
+                <div key={x.check.checkKey}>
+                  <p>
+                    {issue.findings.length > 1 && <span className="font-medium text-[var(--text-1)]">{x.check.label}: </span>}
+                    {x.check.detail ?? "No further detail."}
+                  </p>
+                  {/* The places are listed above, so the raw version would only repeat them. */}
+                  {x.check.evidence && itemsFor(evidence, [x.check.checkKey]).length === 0 && (
+                    <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-[6px] bg-[var(--surface-1)] p-2 font-mono text-[11px] leading-5 text-[var(--text-3)]">{x.check.evidence}</pre>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+          {state?.decision && (
+            <p className="text-xs text-[var(--text-3)]">
+              {state.decision === "ACCEPTED_RISK" ? "Risk accepted" : "Marked not a real issue"}
+              {state.decidedByName ? ` by ${state.decidedByName}` : ""}
+              {state.decidedAt ? `, ${formatRelative(state.decidedAt)}` : ""}
+              {state.note ? `: "${state.note}"` : "."}
+              {state.reviewAt && !f.reopened && ` Comes back on ${new Date(state.reviewAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}.`}
+              {f.reopened && ` Back in Open because ${REOPEN_REASON[f.reopened]}.`}
+            </p>
+          )}
+          {adverse && (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <CopyPromptButton build={() => issuePrompt(issue, target, kit)} />
+              {canManage && (target.inputUrl || target.inputGithubRepo) && <CheckAgain scanId={scanId} checkKeys={issue.checkKeys} />}
+              <span className="font-mono text-[10px] text-[var(--text-4)]">
+                {issue.checkKeys.join(", ")}
+                {issue.standards > 0 ? ` · also fails ${issue.standards} ${issue.standards === 1 ? "standards control" : "standards controls"}` : ""}
+              </span>
+            </div>
+          )}
+        </div>
+      )}
+    </li>
+  );
+}
+
+function Part({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <p className="widget-data-label">{label}</p>
+      <p className="mt-1">{children}</p>
+    </div>
+  );
+}
+
+/** Backticked code in guidance, set in mono. Nothing else is interpreted. */
+function Inline({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/(`[^`]+`)/g).map((part, i) =>
+        part.startsWith("`") && part.endsWith("`") && part.length > 2
+          ? <code key={i} className="break-words rounded-[4px] bg-[var(--surface-1)] px-1 py-0.5 font-mono text-[12px] text-[var(--text-1)]">{part.slice(1, -1)}</code>
+          : part)}
+    </>
+  );
+}
+
 const REOPEN_REASON: Record<ReopenReason, string> = {
+  due: "the date to look again has come",
   returned: "a later scan passed this check and it is failing again",
   worse: "it was a warning then and is a failure now",
   changed: "what Pulse found has changed since",
@@ -299,13 +469,13 @@ const EMPTY: Record<FindingView, string> = {
   unchecked: "Pulse could check everything it looked at.",
 };
 
-function FindingMenu({ finding, onDecide, onReopen }: { finding: Finding; onDecide: (d: FindingDecision) => void; onReopen: () => void }) {
-  const adverse = ["open", "reopened", "in_progress", "task_done"].includes(finding.stage);
-  const dismissed = finding.stage === "accepted" || finding.stage === "false_positive";
+function IssueMenu({ issue, onDecide, onReopen }: { issue: Issue; onDecide: (d: FindingDecision) => void; onReopen: () => void }) {
+  const adverse = issue.view === "open" || issue.view === "in_progress";
+  const dismissed = issue.view === "dismissed";
   if (!adverse && !dismissed) return null;
   return (
     <Menu>
-      <MenuButton aria-label={`More actions for ${finding.check.label}`} className="rounded-[6px] p-1 text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]">
+      <MenuButton aria-label={`More actions for ${issue.title}`} className="rounded-[6px] p-1 text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]">
         <EllipsisHorizontalIcon className="h-4 w-4" />
       </MenuButton>
       <MenuItems anchor="bottom end" className={cn(menuPanel, "min-w-[12rem]")}>

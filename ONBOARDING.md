@@ -293,6 +293,10 @@ npm run audit:clipping -- --self-test
   as cards in **HQ's header** (Money only for Super Admins and `clients.viewFinancials`; My work and Starters for everyone inside, My work private to each person, §282, §289), Settings and view-as in the **profile flyout**. Adding
   a surface? CLAUDE.md §4a decides where it goes; a new sidebar item is almost never the answer.
 
+**Picking up a client's product?** Its newest Pulse scan has a **Handover** tab (how to run it, what to
+open first, every page, route and setting), and **Pulse → To do** lists the serious open findings across
+every project. The Handbook's "Using Pulse" is the two-minute guide.
+
 **Schema changes:** the deploy runs `prisma db push` *without* `--accept-data-loss`, and Prisma's
 safety check is all-or-nothing per push — so if your diff drops anything, **the whole sync is
 skipped including the additive parts**, and the live DB silently never gets your new column. Read

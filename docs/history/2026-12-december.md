@@ -9925,6 +9925,165 @@ words under a tab called "Gemini notes", and nowhere to hear it. Now:
 - The card's wording no longer assumes Meet. ⚠️ Notes that arrive **by themselves** still come from
   Google Meet only.
 
+## §475 — Pulse says what to fix first, reads a site and its code in one scan, and stops accusing healthy ones
+
+Pulse asked good questions and gave the answers badly: 60 rows of equal weight, in the checks' own
+words, with the same problem listed three times and a fair number of them wrong.
+
+- **Issues, not rows** (`src/lib/pulse-issues.ts`). Checks that are one problem seen from several
+  places are one issue (`pulse-issue-groups.ts`), in three groups: Fix first, Fix next, Nice to
+  have. The scan page, the shared report, the printed report, the Projects list, Dispatch and the
+  MCP all count with it, so they can't disagree. Keys, scores and Settings switches are untouched.
+- **Guidance** (`src/server/pulse-checks/guidance/`): for each check, what the problem is, why it
+  matters and how to fix it, in plain words, with who does it and how long it takes. Not yet
+  written for Payments and Email Deliverability (`NOT_WRITTEN_YET` in `guidance.test.ts`); those
+  show the check's label. `nice-to-have.ts` lists checks that are never more than an improvement.
+- **Copy prompt to fix**: every issue, and the whole list, as a prompt for Claude Code, Cursor or
+  Lovable (`pulse-fix-prompt.ts`).
+- **A site and its code in one scan** (`src/server/pulse-lite/combined-scan.ts`). New scan takes an
+  address and a repository; `runScan` runs both and keeps the better answer for each check, so a
+  question the page couldn't settle is settled by the code. The MCP's `pulse_scan` and
+  `POST /api/agents/pulse-scan` take both too. The gate adds the source policy to the site's. A
+  repository Pulse can't open is a gap in a site scan and a failed scan on its own, never 0/100.
+  A score is only compared with scans of the same thing (`comparableScans`).
+- **AI code review** (`src/server/pulse-review/`): on request, a model reads the code the checks
+  can't judge (who may see whose data, money, tenancy), then a second pass tries to refute each
+  finding, and a quote that isn't in the file is dropped. Kept on `agentData.review`, budget
+  checked, never part of the score or the gate. A guest gets it for public repositories only.
+- **Ask Dispatch** from a scan, through the `pulse_findings` tool.
+- **App-shell sites** are read as a visitor sees them: the crawl and the page checks open them in
+  the browser. The crawl no longer reports "homepage did not answer" because another check's slow
+  probe had tripped the shared host breaker.
+- **A sign-in page isn't asked for testimonials.** When the address opens on one, questions about a
+  public site are left out and the coverage note says so (`opensOnSignIn`, `PUBLIC_SITE_QUESTIONS`).
+- ⚠️ **"Couldn't look" was being shown as clean.** Code intelligence printed a green "None" for
+  vulnerabilities and exposed secrets when GitHub hadn't answered. It reads the checks now
+  (`pulse-code-facts.ts`) and says "Couldn't check".
+- **Accuracy.** Around a hundred checks were corrected against 15 live sites and a set of open
+  source repositories, and against Foundry itself. Each has a test for the healthy case that was
+  accused and the bad case that must still be caught (`audit-2026-12-*.test.ts`). Some were
+  missing real problems: Google Play's target level, unsupported Electron and React Native, and
+  Flutter's logging check, which had it backwards.
+- **Two new checks**: `framework_known_exploited_version` and `dependency_malicious_packages`.
+
+⚠️ The AI review and write-up were tested with stand-ins, not a live provider: there was no key to
+hand. Run one review on a repository you know before relying on it.
+
+## §476 — Pulse: a handover for whoever picks the product up, a to-do list across projects, ready-made fixes, a speed lab, pictures of each problem, journeys and a deploy gate
+
+§475 made the findings right and readable. This is the rest of the job: knowing what to work on,
+fixing it, proving it, and learning a product somebody else built. None of it uses AI.
+
+- **Handover** (`src/lib/pulse-map/`, `pulse-handover.tsx`, `?tab=handover`). Reads the repository's
+  own files and lists what the product is, how to run it, what to open first, what to change with
+  care, every page, API route, data model, service, setting (names only, never a value) and
+  schedule, and what nobody has written down. Downloads as Markdown; the MCP gives the same text
+  with `pulse_scan_result` and `handover: true`. The map is on `agentData.productMap`, served by its
+  own route because the public report is made of the scan record. A guest gets it only for a
+  repository known to be public. Every pattern in it is linear: a repository's files are a
+  stranger's input.
+- **To do** (`/app/pulse?view=work`, `src/lib/pulse-work.ts`): the serious open findings of every
+  project, worst first then quickest, filtered by mine and nobody's. Same issues, order and wording
+  as the Findings tab. Nice-to-haves stay on the scan.
+- **Ready-made fixes** (`src/lib/pulse-fix-kit/`): the file, header or DNS record itself, written for
+  the hosting that was detected. A value the scan did not see is `REPLACE_ME`, never a guess, and
+  fixes that share a file are merged. The facts are collected during the scan
+  (`agentData.fixFacts`) and never reach the public report. Nothing is written for a dismissed
+  finding.
+- **Check again** (`src/server/pulse-recheck.ts`): re-runs just what a finding needs, and says fixed,
+  still there or couldn't tell. It never changes the scan's score.
+- **Deploy gate** (`docs/pulse-ci.md`): `--new-only` fails a build for what it made worse, not for
+  what was already there. The project page writes the workflow file.
+- **Speed lab** (`src/server/pulse-speed/`, `pulse-agents/speed-lab.ts`): Pulse loads the page on an
+  emulated phone and names the files that cost the time. Real-user data decides first, then
+  PageSpeed, then this. It runs last and alone, and adds 25 to 50 seconds. Never on the free scan.
+- **Where on the page** (`src/server/pulse-evidence/`): pictures at three widths with each problem
+  outlined, on the finding, the new **Pages** tab and the shared report. `PulseScanImage`, kept for
+  the newest five scans of a site and never past 180 days, about 0.1 to 1 MB a scan. Four new checks
+  came with it: sideways scroll, cut-off text, covered controls and broken images.
+- **Journeys** (`src/server/pulse-journeys/`): scripted steps (sign in, add to basket) walked in a real
+  browser on demand, hourly or daily, saying which step broke. PASSED, FAILED or COULD_NOT_RUN: a bot
+  check is never reported as the product failing. A step that would send a form is refused unless it
+  is ticked, a saved secret is typed only into the site or its sign-in page and is scrubbed from
+  everything kept, and the SSRF guard covers every request. Needs `ENCRYPTION_KEY` for secrets.
+  `PulseJourney` and `PulseJourneyRun`; the `pulse-journeys` cron runs every ten minutes.
+- **Exports**: findings as SARIF and CSV, and the libraries as a CycloneDX bill of materials.
+- **Supabase**: row-level security is worked out table by table from the migrations, so "couldn't
+  tell" became an answer where the code settles it.
+- **A scan that could not open its subject is not a score.** 0 is no longer compared with, so a
+  project stopped reading "up 97" after one failed scan.
+- **The Handbook has "Using Pulse"**, and its articles now say which seed version last changed them
+  (`since`), so adding one no longer overwrites everyone's edits to the other thirty.
+
+⚠️ Not proven in production yet: the map from a full checkout (it needs a GitHub token; the readers
+were run over five real repositories on disk), journey alerts by email and Slack, and saving a
+journey secret through the screen.
+
+## §477 — Pulse: what the other tools had that it did not
+
+Dan asked for every tool like Pulse to be looked at and beaten. The main ones in each area were
+read (secret scanners, code security, dependency tools, developer portals, handover tools, site
+speed, uptime, privacy and SEO checkers), and what was missing was built here, in Foundry's own
+code. None of it uses AI, and nothing was copied.
+
+**Reading the code**
+- **Every text file is read for keys** (`code-health/every-file.ts`), not the 18 likeliest, and so are
+  the one-line dangerous-code rules. A clean sample no longer passes: with no checkout the answer is
+  "couldn't check" and says how much was read. A key's value never leaves the reader.
+- **Vulnerable libraries say what to do**: live product or developers only, which library brings each
+  one in, whether the code imports it, how likely an attack is (FIRST's EPSS), and "Upgrade X to Y,
+  clears N warnings". A developer-only problem is a warning, no longer a failure.
+- **`runtime_end_of_life`**, **`dependency_undeclared_imports`** (a FAIL only when the name does not
+  exist on npm, so anybody could register it), **`dependency_deprecated_packages`**,
+  **`dependency_registry_sources`**.
+- **Who can call each address** (`src/server/pulse-map/route-guards.ts`): the Handover's API list says
+  what Pulse saw in front of every route, server action, tRPC procedure and edge function, with
+  unguarded writes first. **`route_auth_outliers`** warns only when the project has a clear habit
+  (eight guarded writes, 80%) and a few routes break it. "No check seen" means read this line.
+- **Supabase**: functions anyone with the public key can call, and buckets anyone can list.
+- **`save_errors_swallowed`** (a save, payment or email inside an empty `catch`),
+  **`code_hidden_characters`** and **`agent_config_safe`** (instructions a person can't see, and AI
+  coding tools set up to run a download), **`docs_match_code`**.
+
+**The Handover**
+- Diagrams of how it fits together and how the data joins up, which tables look like they hold
+  personal data (by field name), and how many commits there have been since the scan.
+- **Only a person can confirm** (`src/lib/pulse-signoff.ts`, `PulseSignOff`): eight things no scan
+  can see, such as whether a backup has been restored. Each keeps who said it and when, is asked
+  again when it is old, and never touches the score.
+- **An accepted risk can come back on a date** (`PulseFindingState.reviewAt`).
+
+**The live site**
+- **What the browser itself complains about**: script errors, the site's own files that fail to load,
+  and the rest of the console. A FAIL needs two sightings, and never comes from a file that refused
+  Pulse.
+- **Encryption**: TLS 1.0/1.1 still accepted, and a certificate chain with a piece missing (fine in a
+  browser, refused by some phones, apps and webhooks). Pulse proves the missing piece and reads the
+  site with verification still on. It checks first that this machine can offer the old versions, so
+  "refused" is never our own refusal.
+- **`spf_record` counts lookups the way a mail server does**, through every include. Over ten, the
+  whole record is ignored. **`domain_registration_expiry`** asks the registry.
+  ⚠️ `rdap.org` answers 403 to a request that does not say who is asking, and the uptime monitors'
+  own domain-expiry lookup made exactly that call. Both now share `src/server/domain-registration.ts`.
+- **Links to other sites** that are gone (404 or 410 twice, or a domain that no longer exists).
+- **Typed details sent before Submit** (`form_data_shared_before_submit`,
+  `pulse-agents/typed-data-agent.ts`). Pulse loads a form page, **cuts the browser off from the
+  internet for good** (`cut-off-gateway.ts`), and only then types made-up details and watches who
+  they would have gone to, in plain text or hashed. It never presses Enter and never clicks. Internal
+  scans only, never the free one.
+- **Cookies as a table to paste into the policy** (Technical tab, Markdown or HTML): name, who sets it,
+  what for, how long, and whether it arrived before a choice. Names only, never a value.
+- **"What if this company's script were gone?"** on the speed card: loads the page without it, and
+  with it hanging, and says what changes.
+
+**Safety and truth**
+- ⚠️ A repository is a stranger's input. A file of 400 KB of blank lines held the map for over a
+  minute; long runs are cut short before any pattern reads them (`src/lib/pulse-map/squash.ts`).
+  The search for `"use client"` had the same fault on a run of slashes; one safe pattern (`USE_CLIENT`)
+  now serves both places that ask.
+- A key on a minified line is judged by the text beside it. The word "sample" anywhere in the bundle
+  used to excuse a live key.
+
 ## §478 — Six rules settled: leave, wiki documents, the who's-off post, Press on client pages, Withdraw, and client days
 
 Questions the reviews (§454–§470) left for Dan, answered 24 Dec 2026.

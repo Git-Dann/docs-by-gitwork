@@ -418,6 +418,13 @@ meaning (pgvector), and merges the two rankings.
 The test questions in Tune Dispatch also run nightly on what's live (`dispatch-tests` cron, 02:40),
 and a failure shows in Super Admins' Needs you.
 
+## Pulse scans (§475)
+
+`pulse_findings` (`assistant/tools-pulse.ts`) reads a Pulse scan as the scan page shows it: the
+verdict, what to fix first with why and how, and what couldn't be checked. It is offered only to
+someone who can open Pulse, and reads scans of the client in scope. **Ask Dispatch** on a scan page
+opens a chat about that scan. It never starts a scan.
+
 ## Facts and decisions (§374)
 
 `client_facts` reads a client's fact sheet: short, dated lines of what was agreed (decisions) and

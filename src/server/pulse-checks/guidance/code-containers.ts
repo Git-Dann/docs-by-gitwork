@@ -1,0 +1,161 @@
+import type { GuidanceTable } from "./types";
+
+/** Dockerfile and Docker Compose checks (docker_*, compose_*). */
+export const CODE_CONTAINERS_GUIDANCE: GuidanceTable = {
+  docker_nonroot_user: {
+    problem: "The container runs your app as root",
+    why: "If someone finds a way to run code through your app, they start with full control of the container instead of a limited account. That makes it much easier to read secrets, change files or reach other systems.",
+    fix: "In the final stage, give the app's files to an unprivileged account and switch to it after the install steps: `USER node` on the official Node image, or `RUN useradd --system app` then `USER app` on Debian-based ones. Listen on a port above 1023. Prove it with `docker run --rm --entrypoint id <image>`, which should not print `uid=0`.",
+    effort: "S",
+  },
+  docker_base_image_pinned: {
+    problem: "A base image has no version, so each build can start from a different one",
+    why: "The same code can build into a different product next week because the image underneath it moved. When that breaks something, nothing in your own history explains why.",
+    fix: "Give every external `FROM` a version and ideally a digest, for example `FROM node:24-bookworm-slim@sha256:<digest>`. Get the digest with `docker buildx imagetools inspect node:24-bookworm-slim`. Let Renovate or Dependabot (`package-ecosystem: docker`) raise the updates, so pinning does not mean falling behind on security patches.",
+    effort: "S",
+  },
+  docker_base_image_latest: {
+    problem: "The Dockerfile builds on a `latest` or untagged image",
+    why: "`latest` can jump a whole major version overnight, so a routine deploy can fail or behave differently with no change from your team.",
+    fix: "Replace `:latest`, or the missing tag, with the version you run today, such as `python:3.13-slim` or `nginx:1.28`. Find it by running the current image with `--version`. Move to the next major on purpose, in its own pull request.",
+    effort: "S",
+  },
+  docker_multistage_build: {
+    problem: "The image you ship still contains the tools used to build it",
+    why: "Compilers, package managers and source files make the image larger and slower to deploy, and they hand useful tools to anyone who breaks in.",
+    fix: "Split the Dockerfile in two: `FROM node:24 AS build` installs and builds, then a second `FROM node:24-slim` copies only the output with `COPY --from=build /app/dist ./dist` plus production dependencies. In Next.js set `output: \"standalone\"` and copy `.next/standalone`, `.next/static` and `public`. Compare sizes before and after with `docker image ls`.",
+    effort: "M",
+  },
+  docker_dockerignore: {
+    problem: "`COPY . .` can pull secrets and git history into the image",
+    why: "Anyone who can download the image can read whatever was copied in, including a local `.env` file or every past version of your code. It also slows down every build.",
+    fix: "Add a `.dockerignore` beside the Dockerfile listing at least `.git`, `.env*`, `node_modules`, `dist` and `coverage`, with `!.env.example` if you need the template. Check the result with `docker run --rm --entrypoint ls <image> -la`. If a real `.env` has already been in a pushed image, change those credentials.",
+    effort: "S",
+  },
+  docker_no_secrets_in_env: {
+    problem: "A credential is written into the Dockerfile",
+    why: "Values set with `ENV` or `ARG` stay in the image and its history, so everyone who can pull the image or read the repository has the credential.",
+    fix: "Delete the literal value and change the credential at its provider, because it counts as exposed. Pass runtime secrets when the container starts, from your host's secret store. For a secret needed only while building, use `RUN --mount=type=secret,id=npm_token ...` with `docker build --secret id=npm_token,src=./token`. `docker history --no-trunc <image>` should show nothing sensitive.",
+    effort: "M",
+  },
+  docker_no_copy_env_file: {
+    problem: "The Dockerfile copies a `.env` file into the image",
+    why: "Every password and API key in that file travels with the image to every registry, server and laptop that pulls it. Deleting the file in a later step does not remove it from the earlier layer.",
+    fix: "Remove the `COPY .env` line and add `.env*` to `.dockerignore`. Supply the values when the container runs, with `docker run --env-file`, the `env_file:` key in Compose, or your platform's secret settings. Change any credential that was in an image you have pushed.",
+    effort: "S",
+  },
+  docker_healthcheck: {
+    problem: "Docker has no way to tell whether the app inside is working",
+    why: "A container can be running while the app in it has hung. Docker then reports it as fine, and customers see the failure before you do.",
+    fix: "Add a check that calls a cheap endpoint, for example `HEALTHCHECK --interval=30s --timeout=3s --start-period=20s CMD wget -qO- http://127.0.0.1:3000/api/health || exit 1`, using a tool that exists in the image. `docker ps` should then say `(healthy)`. Kubernetes ignores this instruction, so set `livenessProbe` and `readinessProbe` there instead.",
+    effort: "S",
+  },
+  docker_no_apt_upgrade: {
+    problem: "The Dockerfile upgrades every system package while building",
+    why: "A blanket upgrade gives a different result each day, so two builds of the same code can behave differently and a bad package can arrive unnoticed.",
+    fix: "Remove `apt-get upgrade`, `dist-upgrade`, `yum update` or `apk upgrade`. Get security patches by moving to a newer base image and rebuilding with `docker build --pull`, ideally on a weekly schedule. Install only the named packages you need.",
+    effort: "S",
+  },
+  docker_apt_cleanup: {
+    problem: "Package installs leave unneeded files in the image",
+    why: "Leftover package lists add tens of megabytes that are downloaded on every deploy. It costs time and storage, not safety.",
+    fix: "Do the install and the clean-up in one `RUN`, because a later step cannot shrink an earlier layer: `RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*`. Check the layer size with `docker history <image>`.",
+    effort: "S",
+  },
+  docker_pinned_packages: {
+    problem: "System packages are installed without a version",
+    why: "Nice to have: a rebuild can pick up a different version of a system tool than the one you tested. The risk is small when the base image itself is fixed.",
+    fix: "Start by fixing the base image to a version and digest, which settles most of what the package manager will offer. Pin a single package, such as `ffmpeg=7:5.1.*`, only where its version affects your product. Distributions remove old builds, so an exact pin on everything will break later rebuilds.",
+    effort: "S",
+  },
+  docker_no_curl_pipe_sh: {
+    problem: "The build downloads a script and runs it unchecked",
+    why: "Whoever controls that web address, or breaks into it, can put their own code into your product. You would have no record of what actually ran.",
+    fix: "Install the tool from the distribution's packages or copy it from its official image with `COPY --from=`. If you must download it, fetch a fixed version to a file, compare it with a checksum kept in the Dockerfile (`echo \"<sha256>  tool.tar.gz\" | sha256sum -c -`), and only then run it.",
+    effort: "S",
+  },
+  docker_no_add_remote: {
+    problem: "The Dockerfile adds a file from the internet without checking it",
+    why: "If the file at that address is replaced, the new version goes straight into your image and nobody is told.",
+    fix: "Give the download an expected hash: `ADD --checksum=sha256:<hash> https://example.com/tool-1.4.2.tar.gz /tmp/`, which needs BuildKit, the default builder. Otherwise fetch it with `curl -fsSL` in a `RUN` and verify it with `sha256sum -c`. Point at a versioned address, not a moving one.",
+    effort: "S",
+  },
+  docker_exec_form_entrypoint: {
+    problem: "The app is started through a shell, so it may miss the signal to stop",
+    why: "On a deploy, the app may be killed abruptly instead of finishing what it was doing. Customers in the middle of a request or payment can get an error.",
+    fix: "Use the JSON form: `CMD [\"node\", \"server.js\"]`, not `CMD node server.js`. If a start script is needed, end it with `exec node server.js`. Time `docker stop <container>`: it should finish in a second or two, not after the 10 second limit.",
+    effort: "S",
+  },
+  docker_no_sudo: {
+    problem: "The image uses `sudo`",
+    why: "Having `sudo` inside the container gives anyone who breaks into the app a ready-made way to become its administrator.",
+    fix: "Remove the `sudo` package and any sudoers line. Run set-up steps while the Dockerfile is still root, then switch once with `USER app`. If an entrypoint has to start as root and drop down, use `gosu` or `su-exec` for that one command.",
+    effort: "S",
+  },
+  docker_workdir_set: {
+    problem: "The final image does not set the folder the app runs in",
+    why: "Files can land in the root of the system, where they mix with the operating system's own and are easy to overwrite by mistake. It mostly costs developers time.",
+    fix: "Add `WORKDIR /app` near the top of the final stage, before any `COPY` or `RUN`, and replace `RUN cd ... &&` with it. `docker run --rm --entrypoint pwd <image>` should print `/app`. Images that set a working folder in their base already behave this way, so stating it is mainly for clarity.",
+    effort: "S",
+  },
+  docker_expose_documented: {
+    problem: "The Dockerfile does not say which port the app listens on",
+    why: "Nice to have: whoever deploys this has to read the source to learn the port. `EXPOSE` opens nothing by itself, it only documents it.",
+    fix: "Add `EXPOSE 3000`, using the port your server binds, to the final stage. Make sure the app listens on `0.0.0.0` and not `127.0.0.1`, or it cannot be reached from outside the container. Leave the line out for workers that accept no connections.",
+    effort: "S",
+  },
+  docker_no_ssh_daemon: {
+    problem: "The image installs an SSH server",
+    why: "It adds a second way in, with its own passwords and keys to protect. Attackers scan the internet for exactly this.",
+    fix: "Remove `openssh-server` and any `sshd` command. To look inside a running container use `docker exec -it <container> sh`, `kubectl exec`, or your host's own console. If you only need an SSH client, for example for git, install `openssh-client` instead.",
+    effort: "S",
+  },
+  docker_slim_base: {
+    problem: "The Dockerfile uses a full-size base image",
+    why: "Extra system packages mean slower deploys and more security alerts for software you never use.",
+    fix: "Move the final stage to the smaller variant of the same image, such as `node:24-bookworm-slim` or `python:3.13-slim`, or a distroless image for compiled programs. Add back only the libraries the app needs. Alpine uses a different C library (musl), so test native modules before choosing it. A full image in a build-only stage is fine.",
+    effort: "S",
+  },
+  compose_no_privileged: {
+    problem: "A Compose service runs in privileged mode",
+    why: "A privileged container can take over the whole server. A flaw in that one service becomes a flaw in everything on the machine.",
+    fix: "Delete `privileged: true`. If the service needs one specific power, grant only that, for example `cap_add: [NET_ADMIN]` or `devices: [\"/dev/snd:/dev/snd\"]`, and add `security_opt: [\"no-new-privileges:true\"]`. Check with `docker inspect -f '{{.HostConfig.Privileged}}' <container>`, which should print `false`.",
+    effort: "M",
+  },
+  compose_no_host_network: {
+    problem: "A Compose service shares the server's own network",
+    why: "Everything the service listens on is open on the machine itself, and it can reach private services that were meant to be local only.",
+    fix: "Remove `network_mode: host`, publish only the ports you need with `ports: [\"127.0.0.1:3000:3000\"]`, and put services that talk to each other on a named network where they reach one another by service name. Some monitoring agents do need host networking: if this is one, say so in a comment.",
+    effort: "S",
+  },
+  compose_no_docker_socket: {
+    problem: "A container can control Docker on the server",
+    why: "Access to the Docker socket is as good as an administrator login to the machine. If that one container is broken into, so is everything else on the server.",
+    fix: "Remove the `/var/run/docker.sock` mount. If a tool such as a reverse proxy or updater needs it, put a filtering proxy between them that allows only the read calls it uses, on a private network. Mounting the socket with `:ro` does not help, because commands can still be sent through it.",
+    effort: "M",
+  },
+  compose_no_plaintext_secrets: {
+    problem: "A password or key appears to be written in the Compose file",
+    why: "Everyone with the repository, now or in the future, has that credential. If production uses the same value, they have production too.",
+    fix: "Replace the value with a variable that must be set, `POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}`, and keep the `.env` file out of git. Or use Compose `secrets:` with images that read a `_FILE` variable. Change the credential if it was ever real: removing the line leaves it in git history.",
+    effort: "S",
+  },
+  compose_restart_policy: {
+    problem: "Nothing tells Docker to restart services after a crash or reboot",
+    why: "If a service stops, or the server restarts overnight, it stays down until somebody notices and starts it by hand.",
+    fix: "Add `restart: unless-stopped` to each long-running service, and `restart: \"no\"` or `on-failure` to one-off jobs such as migrations. Reboot a test machine, or make the main process exit, then confirm `docker compose ps` shows the service back. For a file used only in development this matters much less.",
+    effort: "S",
+  },
+  compose_no_host_root_mount: {
+    problem: "A container is given access to the server's system folders",
+    why: "A service that can read or write places such as `/`, `/etc` or `/root` can expose the server's accounts and keys, or change how the server works.",
+    fix: "Mount the narrowest path that works, for example `./config/app.conf:/etc/app.conf:ro`, and use a named volume such as `dbdata:/var/lib/postgresql/data` for stored data. Add `:ro` wherever the service only reads. A single harmless file such as `/etc/localtime` can stay, read-only.",
+    effort: "M",
+  },
+  compose_pinned_images: {
+    problem: "A Compose service uses an image with no fixed version",
+    why: "The next `docker compose pull` can move your database or cache to a new major version without warning. For a database that can mean it refuses to start on your existing data.",
+    fix: "Write the version you run now, for example `postgres:17.6` rather than `postgres` or `postgres:latest`. Find it with `docker compose exec db postgres --version`. Add a digest if you want exactly repeatable deploys, and let Renovate or Dependabot propose the updates.",
+    effort: "S",
+  },
+};

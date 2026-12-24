@@ -5,6 +5,7 @@
  * not. No AI, no jargon: "complexity", "cycle" and "bus factor" never appear here.
  */
 
+import { isDevOnly } from "@/lib/library-fixes";
 import type { CodeHealthReport } from "@/types/code-health";
 import type { BenchmarkComparison } from "@/server/code-health/benchmark";
 import { byUrgency, workItemsFor, type PortfolioRepo, type WorkItem } from "@/lib/code-portfolio";
@@ -78,6 +79,7 @@ export function summariseCodeHealth(report: CodeHealthReport, benchmark: Benchma
   const deps = report.dependencies;
   if (deps?.status === "checked") {
     const serious = deps.counts.critical + deps.counts.high;
+    const developersOnly = deps.vulnerable.filter(isDevOnly).length;
     if (deps.vulnerable.length === 0) {
       lines.push({ tone: "good", text: `None of the ${n(deps.packages)} outside libraries it uses has a known security hole.` });
     } else {
@@ -86,6 +88,7 @@ export function summariseCodeHealth(report: CodeHealthReport, benchmark: Benchma
         text:
           `${plural(deps.vulnerable.length, "outside library it uses has", "outside libraries it uses have")} a known security hole` +
           (serious > 0 ? `, ${n(serious)} of them serious` : "") +
+          (developersOnly > 0 ? `. ${developersOnly === deps.vulnerable.length ? (developersOnly === 1 ? "It is" : "All are") : `${n(developersOnly)} ${developersOnly === 1 ? "is" : "are"}`} only used by developers, not in the live product` : "") +
           ". These are usually quick to fix: upgrade to the version the warning names.",
       });
     }

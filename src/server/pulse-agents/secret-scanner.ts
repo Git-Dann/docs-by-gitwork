@@ -26,6 +26,8 @@ export interface PublicKeyNote {
 
 const CATEGORY = CATEGORIES.SECRETS_KEYS;
 const CANDIDATE_CAP = 18; // max files we fetch content for
+/** Pictures, fonts, archives and the like, which nobody pastes a key into. */
+const NOT_TEXT = /\.(?:png|jpe?g|gif|webp|avif|ico|icns|bmp|psd|pdf|zip|gz|tgz|jar|woff2?|ttf|otf|eot|mp[34]|mov|webm|wav|wasm|exe|dll|so|dylib)$/i;
 const MAX_BLOB_BYTES = 200_000; // skip large/binary blobs
 
 interface GitTreeResponse {
@@ -216,7 +218,10 @@ export async function scanRepoSecrets(
   const publicNote = publicKeys.length > 0
     ? ` Also found ${publicKeys.length} key${publicKeys.length !== 1 ? "s" : ""} that ${publicKeys.length !== 1 ? "are" : "is"} public by design (${[...new Set(publicKeys.map((k) => k.type))].join(", ")} in ${[...new Set(publicKeys.map((k) => k.file))].slice(0, 3).join(", ")}) — these ship in client code and are secured by restrictions, not secrecy. Not a finding; confirm the Google key is restricted to your app/referrers in the Cloud console.`
     : "";
-  const unread = candidates.length - filesRead;
+  // A sample can find a key, never rule one out: only reading every file does that, which the
+  // full checkout does (code-health/every-file.ts) and this stands in for when there wasn't one.
+  const readable = blobs.filter((b) => !NOT_TEXT.test(b.path)).length;
+  const readAll = !tree.truncated && filesRead >= readable;
   checks.push(
     secrets.length > 0
       ? {
@@ -239,8 +244,10 @@ export async function scanRepoSecrets(
             category: CATEGORY,
             checkKey: "repo_secret_keys",
             label: "No exposed credentials in committed source",
-            status: "PASS",
-            detail: `No live API keys, tokens, or private keys found in the ${filesRead} highest-risk file${filesRead !== 1 ? "s" : ""} Pulse read${unread > 0 ? ` (${unread} could not be read)` : ""}.${publicNote}`,
+            status: readAll ? "PASS" : "INCONCLUSIVE",
+            detail: readAll
+              ? `Read all ${filesRead} text file${filesRead !== 1 ? "s" : ""} and found no live API key, token or private key.${publicNote}`
+              : `Pulse could only read ${filesRead} of ${tree.truncated ? "more than " : ""}${readable.toLocaleString("en-GB")} text files this time, the ones most likely to hold a credential, and found none. The rest were not read, so this is not an all-clear.${publicNote}`,
             evidence: publicKeys.length > 0 ? publicKeys.slice(0, 5).map((k) => `${k.type} in ${k.file}`).join("; ") : undefined,
           },
   );

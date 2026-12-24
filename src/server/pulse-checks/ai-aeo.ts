@@ -55,7 +55,6 @@ const ANSWER_BOT_ENGINE: Record<string, string> = {
   "perplexity-user": "Perplexity",
   "claude-searchbot": "Claude",
   "claude-user": "Claude",
-  "google-extended": "Gemini",
   "youbot": "You.com",
 };
 
@@ -67,49 +66,40 @@ function aiBlockImpact(blockedBots: string[]): string {
   return "These are AI training / data-collection crawlers; the answer-time bots (OAI-SearchBot, ChatGPT-User, PerplexityBot, Claude-SearchBot) are not blocked, so this opts content out of model training rather than out of AI answers.";
 }
 
-interface RobotsGroup {
-  agents: string[];
-  disallowsRoot: boolean;
-}
-
-/** Minimal robots.txt parse: which AI bots are fully disallowed (`Disallow: /`)? */
-function parseRobots(robots: string): { blockedBots: string[]; wildcardBlocked: boolean } {
-  const lines = robots
-    .split(/\r?\n/)
-    .map((l) => l.replace(/#.*$/, "").trim())
-    .filter(Boolean);
-
-  const groups: RobotsGroup[] = [];
-  let current: RobotsGroup | null = null;
+/**
+ * Which AI bots may fetch nothing at all (RFC 9309).
+ *
+ * A bot obeys the group that names it and ignores `*`; several groups naming it are read as
+ * one. A site that writes `User-agent: *` / `Disallow: /` and then lets named bots in is open
+ * to those bots. A group with any real `Allow` lets part of the site through, so it is not a
+ * full block.
+ */
+export function parseRobots(robots: string): { blockedBots: string[]; wildcardBlocked: boolean } {
+  const groups: { agents: string[]; disallow: string[]; allow: string[] }[] = [];
   let lastWasAgent = false;
-
-  for (const line of lines) {
-    const ua = line.match(/^user-agent:\s*(.+)$/i);
-    if (ua) {
-      // Consecutive User-agent lines share one group; a directive then starts a new one.
-      if (!current || !lastWasAgent) {
-        current = { agents: [], disallowsRoot: false };
-        groups.push(current);
-      }
-      current.agents.push(ua[1].trim().toLowerCase());
+  for (const raw of robots.split(/\r?\n/)) {
+    const line = raw.replace(/#.*$/, "").trim();
+    const m = /^(user-agent|disallow|allow)\s*:\s*(.*)$/i.exec(line);
+    // Sitemap, Crawl-delay and unknown lines belong to no rule and do not end a group.
+    if (!m) continue;
+    const field = m[1].toLowerCase();
+    const value = m[2].trim();
+    if (field === "user-agent") {
+      if (!lastWasAgent) groups.push({ agents: [], disallow: [], allow: [] });
+      groups[groups.length - 1].agents.push(value.toLowerCase());
       lastWasAgent = true;
-      continue;
-    }
-    const dis = line.match(/^disallow:\s*(.*)$/i);
-    if (dis && current) {
-      if (dis[1].trim() === "/") current.disallowsRoot = true;
+    } else {
       lastWasAgent = false;
-      continue;
+      if (groups.length > 0 && value) groups[groups.length - 1][field as "allow" | "disallow"].push(value);
     }
-    lastWasAgent = false;
   }
-
-  const fullyBlocked = (agent: string) =>
-    groups.some((g) => g.agents.includes(agent) && g.disallowsRoot);
-
+  const blocks = (own: typeof groups) =>
+    own.some((g) => g.disallow.some((p) => /^\/\*?$/.test(p))) && !own.some((g) => g.allow.length > 0);
+  const naming = (agent: string) => groups.filter((g) => g.agents.includes(agent));
+  const wildcardBlocked = blocks(naming("*"));
   return {
-    blockedBots: AI_BOTS.filter(fullyBlocked),
-    wildcardBlocked: groups.some((g) => g.agents.includes("*") && g.disallowsRoot),
+    blockedBots: AI_BOTS.filter((bot) => (naming(bot).length > 0 ? blocks(naming(bot)) : wildcardBlocked)),
+    wildcardBlocked: wildcardBlocked && AI_BOTS.every((bot) => naming(bot).length === 0 || blocks(naming(bot))),
   };
 }
 
@@ -272,11 +262,12 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   const freshness = /(?:datePublished|dateModified|<time[^>]+datetime=|last updated|published on)/i.test(html);
   checks.push({ category: CATEGORY, checkKey: "aeo_content_freshness", label: "Content exposes a published or updated date", status: freshness ? "PASS" : "WARN", detail: freshness ? "Content date metadata detected." : "No published or updated date found; freshness is hard for answer engines to assess." });
   const sitemap = /sitemap:\s*https?:\/\//i.test(robotsBody) || /<link[^>]+type=["']application\/xml["']/i.test(html);
-  checks.push({ category: CATEGORY, checkKey: "aeo_sitemap", label: "Crawler sitemap is declared", status: sitemap ? "PASS" : "WARN", detail: sitemap ? "Sitemap declaration detected." : "No sitemap declaration found in robots.txt or page metadata." });
+  checks.push({ category: CATEGORY, checkKey: "aeo_sitemap", label: "Crawler sitemap is declared", // robots.txt is one way of several to announce a sitemap, and `has_sitemap` reports a missing one.
+    status: sitemap ? "PASS" : "NOT_APPLICABLE", detail: sitemap ? "Sitemap declaration detected." : "robots.txt does not name a sitemap. Crawlers also look at /sitemap.xml, which the sitemap check covers. Adding a Sitemap: line helps the ones that do not." });
 
   // 4. Structured data VALIDITY — SEO checks which schema types exist; this checks
   //    the JSON-LD actually parses into schema.org objects (answer engines need it valid).
-  const jsonLdRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi;
+  const jsonLdRe = /<script[^>]+type=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script\b[^>]*>/gi;
   let totalBlocks = 0;
   let validBlocks = 0;
   let m: RegExpExecArray | null;
@@ -308,8 +299,8 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   // 4. Content readable without JS — most AI crawlers don't execute JavaScript, so
   //    a client-rendered SPA shell is a near-empty page to them. Measure server-HTML text.
   const strippedText = html
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style\b[^>]*>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&[a-z]+;/gi, " ")
     .replace(/\s+/g, " ")
@@ -353,13 +344,14 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   ];
   const present = landmarks.filter(([needle]) => htmlLower.includes(needle)).map(([, label]) => label);
   const hasSemantic = present.length >= 3;
+  const servedLandmarks = landmarks.filter(([needle]) => html.toLowerCase().includes(needle)).length >= 3;
   checks.push({
     category: CATEGORY,
     checkKey: "aeo_semantic_html",
     label: "Semantic HTML landmarks",
     status: hasSemantic ? "PASS" : "WARN",
     detail: hasSemantic
-      ? `Semantic HTML5 landmarks detected (${present.join(", ")}) — gives AI and assistive tech a clear, machine-readable page structure.`
+      ? `Semantic HTML5 landmarks detected (${present.join(", ")}) — gives AI and assistive tech a clear, machine-readable page structure.${servedLandmarks ? "" : " They are added by JavaScript, so a reader that does not run it sees none of this."}`
       : `Few semantic landmarks${present.length ? ` (only ${present.join(", ")})` : ""} — a page built from generic <div>s is harder for AI answer engines to segment. Use <main>, <article>, <nav>, <header>, <footer>.`,
   });
 

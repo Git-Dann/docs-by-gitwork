@@ -1,16 +1,17 @@
 "use client";
 
-import { DocumentCover, HealthScoreRing } from "@/components/document-cover";
-import { githubRepoLabel } from "@/lib/github";
-import { ReleaseGateBanner } from "@/components/pulse/release-gate-banner";
-import { PlainScanBox } from "@/components/pulse/code-health-sections";
+import { useEffect, useRef } from "react";
 import { cn } from "@/lib/format";
 import type { PulseScanRecord } from "@/types/pulse";
+import { PulseReview } from "@/components/pulse/pulse-review";
+import { PulsePages } from "@/components/pulse/pulse-pages";
+import { PulseHandover } from "@/components/pulse/pulse-handover";
 import { CompetitorsTab } from "./scan/competitors-tab";
 import { useScanView } from "./scan/use-scan-view";
 import { renderScanToolbar } from "./scan/scan-toolbar";
+import { renderScanHeader } from "./scan/scan-header";
 import { renderOverviewDashboard, renderSummaryAnnotations } from "./scan/summary-tab";
-import { renderTechnicalPanels } from "./scan/technical-tab";
+import { renderAiNotice, renderTechnicalPanels } from "./scan/technical-tab";
 import { renderChecksTab, renderComplianceScorecard } from "./scan/all-checks-view";
 import { renderPlanOpportunitiesAndStack, renderRoadmap } from "./scan/plan-tab";
 
@@ -21,44 +22,24 @@ import { renderPlanOpportunitiesAndStack, renderRoadmap } from "./scan/plan-tab"
  */
 export function PulseScanResults({ scan }: { scan: PulseScanRecord }) {
   const v = useScanView(scan);
-  const { activeTab, gate, handleTitleChange, heroDated, heroMeta, heroStats, inSummary, inTechnical, llm, planParts, primary, scanTitle, setActiveTab, tabs } = v;
+  const { activeTab, inTechnical, planParts, primary, setActiveTab, tabs } = v;
+  // On a phone the row scrolls, and a link to a later tab opened with that tab off the edge.
+  const tabRow = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const row = tabRow.current;
+    const tab = row?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (row && tab) row.scrollTo({ left: tab.offsetLeft - (row.clientWidth - tab.offsetWidth) / 2 });
+  }, [primary]);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {renderScanToolbar(v)}
 
-      {/* Hero — Gitwork navy cover (see computed heroMeta/heroStats/heroDated above) */}
-      <div className="overflow-hidden rounded-[10px]">
-        <DocumentCover
-          variant="screen"
-          boldPalette="navy"
-          eyebrow="PULSE // PROJECT HEALTH"
-          title={scanTitle}
-          onTitleChange={handleTitleChange}
-          subtitle={scan.inputUrl ?? githubRepoLabel(scan.inputGithubRepo) ?? undefined}
-          rightSlot={scan.healthScore !== null ? <HealthScoreRing score={scan.healthScore} /> : undefined}
-          meta={heroMeta}
-          stats={scan.healthScore !== null ? heroStats : undefined}
-          executiveSummary={llm?.executiveSummary || undefined}
-          callout={llm?.proposalHook ? { text: llm.proposalHook, tone: "blue" } : undefined}
-          dated={heroDated}
-        />
-      </div>
+      {renderScanHeader(v)}
 
-      {/* The decision, above the tabs, so it is read before any of the detail
-          that supports it — and on every tab, not just the one it happens to
-          live on. */}
-      {gate && <ReleaseGateBanner gate={gate} />}
-
-      {/* The plain-English verdict and what to fix first, before any tab: the first thing a
-          non-developer needs, and its headline follows the banner above it. */}
-      {/* On the Summary only: its "fix first" list is the top of the Findings tab, and
-          repeating it above every tab was one of the six copies this page used to show. */}
-      {scan.status === "COMPLETED" && inSummary && <PlainScanBox checks={scan.checks} gate={gate ?? null} />}
-
-      {/* Tabs — four. The plan's five parts are a row of choices inside Plan. */}
+      {/* Tabs. The plan's five parts are a row of choices inside Plan. */}
       <div className="border-b border-[var(--border-2)]">
-        <div className="flex gap-0 overflow-x-auto" role="tablist">
+        <div ref={tabRow} className="relative flex gap-0 overflow-x-auto" role="tablist">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -77,8 +58,8 @@ export function PulseScanResults({ scan }: { scan: PulseScanRecord }) {
               {tab.count !== undefined && tab.count > 0 && (
                 <span className={cn(
                   "rounded-[4px] px-1.5 py-0.5 text-xs tabular-nums",
-                  tab.badgeColor === "red" ? "bg-red-100 text-red-700"
-                  : tab.badgeColor === "amber" ? "bg-amber-100 text-amber-700"
+                  tab.badgeColor === "red" ? "bg-[var(--danger-50)] text-[var(--danger-500)]"
+                  : tab.badgeColor === "amber" ? "bg-[var(--warning-50)] text-[var(--warning-text)]"
                   : "bg-[var(--surface-2)] text-[var(--text-3)]",
                 )}>
                   {tab.count}
@@ -112,13 +93,23 @@ export function PulseScanResults({ scan }: { scan: PulseScanRecord }) {
         </div>
       )}
 
-      {renderSummaryAnnotations(v)}
-
       {renderTechnicalPanels(v)}
 
       {renderOverviewDashboard(v)}
 
+      {v.inSummary && scan.inputGithubRepo && scan.status === "COMPLETED" && <PulseReview scan={scan} canRun={v.canManagePulse && v.canGenerateAi} num={v.sectionNo()} />}
+
+      {renderSummaryAnnotations(v)}
+
+      {renderAiNotice(v)}
+
       {renderChecksTab(v)}
+
+      {primary === "pages" && <PulsePages pages={scan.pages} evidence={scan.evidence} imageBase={`/api/pulse/scans/${scan.id}/images`} nums={[v.sectionNo(), v.sectionNo()]} />}
+
+      {primary === "handover" && (
+        <PulseHandover scan={scan} issues={v.issues} canManage={v.canManagePulse} onOpenFindings={() => setActiveTab("checks")} sendToBoard={v.canManagePulse && v.findingData?.clientId ? (key) => v.sendFinding.mutateAsync(key) : null} />
+      )}
 
       {renderPlanOpportunitiesAndStack(v)}
 

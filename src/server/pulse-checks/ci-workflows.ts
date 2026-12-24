@@ -177,6 +177,114 @@ export function runBodies(text: string): string[] {
   return bodies;
 }
 
+/** Splits a GitHub expression on `&&` or `||`, outside brackets only. */
+function splitExpression(expression: string, operator: "&&" | "||"): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < expression.length; i++) {
+    if (expression[i] === "(") depth++;
+    else if (expression[i] === ")") depth--;
+    else if (depth === 0 && expression.startsWith(operator, i)) {
+      parts.push(expression.slice(from, i));
+      from = i + 2;
+      i++;
+    }
+  }
+  parts.push(expression.slice(from));
+  return parts;
+}
+
+/** True only when this condition cannot hold for a run that a pull request started:
+ *  one side of an `&&` rules it out, or every side of an `||` does. */
+function rulesOutPullRequests(condition: string): boolean {
+  let text = condition.trim().replace(/^\$\{\{([\s\S]*)\}\}$/, "$1").trim();
+  for (let inner = /^\(([\s\S]*)\)$/.exec(text); inner; inner = /^\(([\s\S]*)\)$/.exec(text)) {
+    let depth = 0;
+    if ([...inner[1]].some((c) => (c === "(" ? void depth++ : c === ")" ? --depth < 0 : false))) break;
+    text = inner[1].trim();
+  }
+  const either = splitExpression(text, "||");
+  if (either.length > 1) return either.every(rulesOutPullRequests);
+  const both = splitExpression(text, "&&");
+  if (both.length > 1) return both.some(rulesOutPullRequests);
+  // Either what started the run before this one, or what started this one: by hand is not a stranger.
+  return /^github\.(?:event\.workflow_run\.event|event_name)\s*==\s*["'](?:push|schedule|workflow_dispatch|release)["']$/.test(text);
+}
+
+/** The workflow's jobs: name, `if:` condition, `needs:` list and full text. */
+function workflowJobs(text: string): { name: string; condition: string; needs: string[]; body: string }[] {
+  const lines = stripYamlComments(text).split("\n");
+  const start = lines.findIndex((l) => /^jobs\s*:\s*$/.test(l));
+  if (start < 0) return [];
+  const width = (l: string) => l.length - l.trimStart().length;
+  const jobs: { name: string; lines: string[] }[] = [];
+  let indent = -1;
+  for (const line of lines.slice(start + 1)) {
+    if (line.trim() === "") { jobs.at(-1)?.lines.push(line); continue; }
+    if (width(line) === 0) break;
+    if (indent < 0) indent = width(line);
+    const name = width(line) === indent ? /^\s*["']?([\w-]+)["']?\s*:/.exec(line)?.[1] : undefined;
+    if (name) jobs.push({ name, lines: [] });
+    else jobs.at(-1)?.lines.push(line);
+  }
+  return jobs.map(({ name, lines: body }) => {
+    const keyIndent = width(body.find((l) => l.trim() !== "") ?? "");
+    const value = (key: string) => {
+      const at = body.findIndex((l) => width(l) === keyIndent && new RegExp(`^\\s*${key}\\s*:`).test(l));
+      if (at < 0) return "";
+      const rest: string[] = [];
+      for (const l of body.slice(at + 1)) {
+        if (l.trim() !== "" && width(l) <= keyIndent && !/^\s*-\s/.test(l)) break;
+        rest.push(l.trim());
+      }
+      return [body[at].replace(/^\s*[\w-]+\s*:\s*/, "").replace(/^[|>][-+]?\s*$/, ""), ...rest].join(" ").trim();
+    };
+    return {
+      name,
+      condition: value("if").replace(/^(["'])([\s\S]*)\1$/, "$2"),
+      needs: value("needs").replace(/[[\]"',]/g, " ").split(/\s+/).filter((n) => /^\w[\w-]*$/.test(n)),
+      body: body.join("\n"),
+    };
+  });
+}
+
+/**
+ * The workflow with every job a pull request cannot reach taken out: jobs whose own `if:` says
+ * so, and jobs that wait for one of those (a skipped job skips what needs it, unless that job
+ * says `always()` or similar). A condition on one job, or in a comment, vouches for nothing else.
+ */
+export function withoutTrustedJobs(text: string): { text: string; allTrusted: boolean } {
+  const jobs = workflowJobs(text);
+  const trusted = new Set(jobs.filter((j) => rulesOutPullRequests(j.condition)).map((j) => j.name));
+  if (trusted.size === 0) return { text, allTrusted: false };
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const j of jobs) {
+      if (trusted.has(j.name) || /\b(?:always|failure|cancelled)\s*\(/.test(j.condition) || !j.needs.some((n) => trusted.has(n))) continue;
+      trusted.add(j.name);
+      grew = true;
+    }
+  }
+  let rest = stripYamlComments(text);
+  for (const j of jobs) if (trusted.has(j.name) && j.body.trim() !== "") rest = rest.replace(j.body, () => "");
+  return { text: rest, allTrusted: trusted.size === jobs.length };
+}
+
+/** Can a stranger's pull request start this workflow_run workflow? Not when every job says it only
+ *  follows a push, or when every workflow it waits for is here and none runs on a pull request. */
+export function workflowRunIsTrusted(text: string, workflows: Map<string, string>): boolean {
+  if (withoutTrustedJobs(text).allTrusted) return true;
+  const list = /\bworkflow_run\s*:\s*(?:#.*)?\n(?:[ \t]+(?!workflows).*\n)*?[ \t]+workflows\s*:\s*(\[[^\]]*\]|(?:.*\n(?:[ \t]*-.*(?:\n|$))+)|.+)/.exec(text)?.[1];
+  const names = [...(list ?? "").matchAll(/"([^"]+)"|'([^']+)'|(?:^|[[,-])\s*([^\s"'[\],-][^"'[\],\n]*)/gm)].map((m) => (m[1] ?? m[2] ?? m[3]).trim()).filter(Boolean);
+  if (names.length === 0) return false;
+  const upstream = names.map((name) => [...workflows.values()].find((w) => /^name\s*:\s*["']?(.*?)["']?\s*$/m.exec(w)?.[1] === name));
+  // workflow_run, issues and comments run on the default branch, so their head commit is the
+  // project's own; only a pull request event can hand on a fork's.
+  const FROM_OUTSIDE = new Set(["pull_request", "pull_request_target", "pull_request_review", "pull_request_review_comment"]);
+  return upstream.every((w) => w !== undefined && !triggers(w).some((t) => FROM_OUTSIDE.has(t)));
+}
+
 /** The `on:` trigger names declared by a workflow. */
 export function triggers(text: string): string[] {
   const body = stripYamlComments(text);
@@ -289,17 +397,24 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
   const name = (p: string) => p.replace(/^\.github\/workflows\//, "");
 
   // ── 1. Dangerous triggers ──────────────────────────────────────────────────
-  const dangerous = parsed.filter((f) => f.triggers.some((t) => DANGEROUS_TRIGGERS.has(t)));
+  // A workflow_run that only ever follows the project's own pushes hands nothing to a fork.
+  const texts = new Map(files.map((f) => [f.path, f.text]));
+  const dangerousIn = (f: (typeof parsed)[number]) =>
+    f.triggers.filter((t) => DANGEROUS_TRIGGERS.has(t) && !(t === "workflow_run" && workflowRunIsTrusted(f.text, texts)));
+  const dangerous = parsed.filter((f) => dangerousIn(f).length > 0);
+  const guarded = parsed.filter((f) => dangerousIn(f).length === 0 && f.triggers.some((t) => DANGEROUS_TRIGGERS.has(t)));
   add(
     "ci_dangerous_triggers",
     "No workflow runs fork code with the repository's secrets",
     dangerous.length === 0 ? "PASS" : "WARN",
     dangerous.length === 0
-      ? "No workflow uses pull_request_target or workflow_run. Those two triggers run in the context of the base " +
+      ? (guarded.length > 0
+          ? `${quote(guarded.map((f) => name(f.path)))}: only follows this project's own pushes, never a pull request. No other workflow uses `
+          : "No workflow uses ") + "pull_request_target or workflow_run. Those two triggers run in the context of the base " +
         "repository — with its secrets and a write-scoped token — while the code under test comes from the fork, " +
         "which is what makes them the starting point for most Actions supply-chain compromises."
       : `${quote(dangerous.map((f) => name(f.path)))} use ${quote([
-          ...new Set(dangerous.flatMap((f) => f.triggers.filter((t) => DANGEROUS_TRIGGERS.has(t)))),
+          ...new Set(dangerous.flatMap(dangerousIn)),
         ])}. These run with the base repository's secrets and a write-scoped token while executing in response to ` +
         "an outsider's pull request. That is legitimate for jobs that never check out or execute the fork's code " +
         "(labelling, triage). It is a full repository compromise if the workflow checks out the PR head and runs " +
@@ -549,8 +664,21 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
   );
 
   // ── 14. Hardcoded registry credentials ─────────────────────────────────────
+  // Only a PASSWORD is a credential: `username: octocat` or `username: AWS` beside
+  // `password: ${{ secrets.X }}` is the documented way to log in to a registry. A throwaway
+  // word is what a test database in `services:` is given, and it opens nothing.
+  const THROWAWAY = /^(?:postgres|password|passw0rd|test\w*|root|secret|example|admin|guest|dummy|changeme|change_me|placeholder|ci|user|mysql|ignored|unused|none|null|true|false)$/i;
   const hardcodedCreds = parsed.filter((f) =>
-    /(^|\s)(password|username):\s*["']?(?!\$\{\{)[A-Za-z0-9._@$+-]{4,}["']?\s*$/m.test(f.body),
+    [...f.body.matchAll(/^[ \t]*(?:-[ \t]+)?password:[ \t]*(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"'#][^\n]*?))[ \t]*$/gim)].some((m) => {
+      const value = (m[1] ?? m[2] ?? m[3] ?? "").trim();
+      if (value.includes("${{") || /\s/.test(value)) return false;
+      // A variable by name (`$DB_PASSWORD`, `${PW}`, `$(cmd)`), a masked or `<placeholder>` value.
+      // `$ecretPass99` only starts like one.
+      if (/^\$(?:[A-Za-z_]+|[A-Z_][A-Z0-9_]*|env:\w+|[{(].*)$/.test(value) || /^(?:\*+|<.*|\{\{.*)$/.test(value)) return false;
+      // YAML's own marks (alias, tag, block, list) mean something only outside quotes.
+      if (m[3] !== undefined && /^[*{|>&![]/.test(value)) return false;
+      return value.length >= 4 && !THROWAWAY.test(value);
+    }),
   );
   add(
     "ci_hardcoded_credentials",
@@ -558,7 +686,7 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
     hardcodedCreds.length === 0 ? "PASS" : "FAIL",
     hardcodedCreds.length === 0
       ? "Container and service credentials in workflows are supplied from the secrets context rather than written in."
-      : `${quote(hardcodedCreds.map((f) => name(f.path)))} contain a literal username/password pair rather than a ` +
+      : `${quote(hardcodedCreds.map((f) => name(f.path)))} contain a password written into the file rather than a ` +
         "${{ secrets.* }} reference. Anything committed to the repository is readable by everyone with access to it " +
         "and is preserved in git history after removal — rotate the credential rather than only deleting the line.",
   );
@@ -843,14 +971,25 @@ export function evaluateCiWorkflowChecks(snapshot: RepoSnapshot): PulseScanCheck
       : { confidenceReason: "No type checker was found; only meaningful for a typed codebase." },
   );
 
+  // A matrix answers "does this work on versions other people run?". An application its owner
+  // deploys runs on one version, chosen by them. Both signs are needed: a private package AND
+  // something that deploys it.
+  const rootPackage = snapshot.files.get("package.json") ?? "";
+  const deployedApp =
+    /"private"\s*:\s*true/.test(rootPackage) &&
+    !/"(?:bin|workspaces)"\s*:/.test(rootPackage) &&
+    snapshot.paths.some((p) => /^(?:Dockerfile[\w.-]*|(?:docker-)?compose[\w.-]*\.ya?ml|vercel\.json|netlify\.toml|fly\.toml|render\.ya?ml|railway\.(?:json|toml)|Procfile|app\.ya?ml|wrangler\.(?:toml|jsonc?))$/i.test(p));
   const hasMatrix = /^\s*(strategy:|matrix:)/m.test(allBodies);
   add(
     "ci_build_matrix",
     "CI tests against more than one environment",
-    hasMatrix ? "PASS" : "WARN",
+    hasMatrix ? "PASS" : deployedApp ? "SKIPPED" : "WARN",
     hasMatrix
       ? "A workflow uses a build matrix, so the project is verified against more than one runtime version or " +
         "operating system."
+      : deployedApp
+      ? "This is an application you deploy yourself (its package.json is private and the repository holds a Dockerfile " +
+        "or hosting configuration), so testing the one version it runs on is enough."
       : "No workflow declares a matrix. The project is verified on exactly one runtime version and one OS, so a " +
         "break on the Node, Python or OS version your users actually run is invisible until they hit it.",
   );

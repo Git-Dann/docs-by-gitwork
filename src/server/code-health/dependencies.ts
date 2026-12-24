@@ -7,6 +7,8 @@ import type {
   VulnerabilitySeverity,
   VulnerablePackage,
 } from "@/types/code-health";
+import { addEpss } from "./epss";
+import { lockGraph, readGraph, statedDev, type Reach } from "./lock-graph";
 
 /**
  * Third-party library audit for the code-health measure.
@@ -32,6 +34,8 @@ export interface LockedPackage {
   version: string;
   /** Declared by the project itself (true), pulled in transitively (false), or unknown. */
   direct: boolean | null;
+  /** Only installed for development. Set by the audit where the lockfile settles it; absent means not known. */
+  dev?: boolean | null;
 }
 
 export type LockfileKind =
@@ -770,7 +774,7 @@ export interface OsvVuln {
   details?: string;
   withdrawn?: string;
   severity?: { type?: string; score?: string }[];
-  database_specific?: { severity?: string };
+  database_specific?: { severity?: string; cwe_ids?: string[] };
   affected?: {
     package?: { ecosystem?: string; name?: string };
     ranges?: { type?: string; events?: { introduced?: string; fixed?: string; last_affected?: string; limit?: string }[] }[];
@@ -801,6 +805,21 @@ export function advisorySeverity(v: OsvVuln): VulnerabilitySeverity {
     if (l && LABEL_SEVERITY[l]) return LABEL_SEVERITY[l];
   }
   return "unknown";
+}
+
+/**
+ * True when the advisory says this release was planted to do harm, not that it has a bug.
+ * Two public markers: a `MAL-` id, from the OpenSSF malicious-packages list that OSV carries
+ * (github.com/ossf/malicious-packages), and CWE-506 "Embedded Malicious Code" on a GitHub
+ * advisory. A `MAL-` entry has no severity, so without this a stolen-password package counted
+ * as "unknown" and sat below a moderate bug.
+ *
+ * npm replaces a removed package with a harmless `x.y.z-security` placeholder, which entries
+ * covering every version also match: installing the placeholder is not installing the attack.
+ */
+export function isMaliciousAdvisory(id: string, v: OsvVuln | undefined, version: string): boolean {
+  if (/-security(?:\.\d+)?$/.test(version)) return false;
+  return id.startsWith("MAL-") || (v?.database_specific?.cwe_ids ?? []).includes("CWE-506");
 }
 
 function sameName(ecosystem: string, a: string, b: string): boolean {
@@ -888,7 +907,8 @@ export async function queryOsv(packages: LockedPackage[], fetchImpl: typeof fetc
   }
 
   const notes: string[] = [];
-  const unique = [...new Set(ids.flat())];
+  // Malicious-package entries first, so the fetch limit can never cut one off.
+  const unique = [...new Set(ids.flat())].sort((a, b) => Number(b.startsWith("MAL-")) - Number(a.startsWith("MAL-")));
   const toFetch = unique.slice(0, MAX_ADVISORY_FETCHES);
   if (unique.length > toFetch.length) {
     notes.push(`${unique.length} advisories matched; details were read for the first ${toFetch.length}, the rest are listed by id with unknown severity.`);
@@ -911,18 +931,24 @@ export async function queryOsv(packages: LockedPackage[], fetchImpl: typeof fetc
     const seen = new Set<string>();
     // GHSA first: it carries the severity label, and its PYSEC/RUSTSEC twins are aliases.
     const own = [...new Set(ids[i])].sort((a, b) => Number(b.startsWith("GHSA-")) - Number(a.startsWith("GHSA-")));
+    // Read before the twins are merged: the kept GHSA half may be the one that does not say so.
+    const planted = own.filter((id) => !details.get(id)?.withdrawn && isMaliciousAdvisory(id, details.get(id), pkg.version));
+    const isPlanted = (id: string, aliases: string[]) =>
+      planted.some((p) => p === id || aliases.includes(p) || (details.get(p)?.aliases ?? []).includes(id));
     for (const id of own) {
       if (seen.has(id)) continue;
       const v = details.get(id);
       if (v?.withdrawn) continue;
       const aliases = v?.aliases ?? [];
+      const malicious = isPlanted(id, aliases);
       list.push({
         id,
         aliases,
         summary: v ? summaryOf(v) : "",
-        severity: v ? advisorySeverity(v) : "unknown",
+        severity: malicious ? "critical" : v ? advisorySeverity(v) : "unknown",
         fixedIn: v ? fixedVersionFor(v, pkg) : null,
         url: `https://osv.dev/vulnerability/${id}`,
+        ...(malicious ? { malicious: true } : {}),
       });
       seen.add(id);
       for (const a of aliases) seen.add(a);
@@ -952,9 +978,22 @@ async function readSmall(dir: string, rel: string): Promise<string | null> {
   }
 }
 
+/** The package.json files a yarn.lock covers: its own folder and every workspace below it. */
+async function manifestsUnder(dir: string, files: string[], prefix: string): Promise<string[]> {
+  const paths = files.filter((f) => f.startsWith(prefix) && posix.basename(f) === "package.json" && !isVendoredPath(f)).slice(0, 300);
+  return (await Promise.all(paths.map((p) => readSmall(dir, p)))).filter((t): t is string => t !== null);
+}
+
+const topEpss = (p: VulnerablePackage) => Math.max(0, ...p.advisories.map((a) => a.epss ?? 0));
+
+/** What runs on the live product first, then the worst, then the likeliest to be attacked. */
 function sortVulnerable(a: VulnerablePackage, b: VulnerablePackage): number {
+  const dev = Number(a.dev === true) - Number(b.dev === true);
+  if (dev !== 0) return dev;
   const s = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
   if (s !== 0) return s;
+  const e = topEpss(b) - topEpss(a);
+  if (Math.abs(e) >= 0.01) return e;
   const rank = (d: boolean | null) => (d === true ? 0 : d === null ? 1 : 2);
   const d = rank(a.direct) - rank(b.direct);
   if (d !== 0) return d;
@@ -968,6 +1007,8 @@ export async function auditDependencies(input: {
   now?: () => number;
   /** Receives the parsed, de-duplicated packages (for the licence review). */
   onPackages?: (packages: LockedPackage[]) => void;
+  /** Does the project's own code import this package? Null when that is not known. */
+  importsPackage?: (name: string) => boolean | null;
 }): Promise<DependencyAudit> {
   const now = input.now ?? Date.now;
   const fetchImpl = input.fetchImpl ?? fetch;
@@ -1022,6 +1063,7 @@ export async function auditDependencies(input: {
     const lockfiles: DependencyAudit["lockfiles"] = [];
     // key → package (+ first lockfile it was seen in)
     const merged = new Map<string, LockedPackage & { lockfile: string }>();
+    const reaches: Reach[] = [];
 
     for (const lf of supported) {
       const ecosystem = KIND_ECOSYSTEM[lf.kind as Exclude<LockfileKind, "podfile">];
@@ -1104,12 +1146,25 @@ export async function auditDependencies(input: {
         continue;
       }
       lockfiles.push({ path: lf.path, ecosystem, packages: pkgs.length });
-      for (const p of pkgs) {
+      const graph = lockGraph(lf.path, text, {
+        beside: ecosystem === "npm" ? await sib("package.json") : null,
+        all: lf.kind === "yarn" ? await manifestsUnder(input.dir, input.files, d) : [],
+      });
+      const reach = graph ? readGraph(graph) : null;
+      if (reach) reaches.push(reach);
+      const stated = reach?.dev ?? statedDev(lf.path, text);
+      for (const raw of pkgs) {
+        const id = `${raw.name}@${raw.version}`;
+        const p: LockedPackage = { ...raw, dev: stated.get(id) ?? null, direct: reach?.direct.has(id) ? true : raw.direct };
         const key = `${p.ecosystem}\u0000${p.name}\u0000${p.version}`;
         const prev = merged.get(key);
         if (!prev) merged.set(key, { ...p, lockfile: lf.path });
-        else if (p.direct === true) prev.direct = true;
-        else if (prev.direct === null && p.direct === false) prev.direct = false;
+        else {
+          if (p.direct === true) prev.direct = true;
+          else if (prev.direct === null && p.direct === false) prev.direct = false;
+          // Two lockfiles: in production if either says so, development only if both do.
+          prev.dev = prev.dev === false || p.dev === false ? false : prev.dev === true && p.dev === true ? true : null;
+        }
       }
     }
 
@@ -1152,10 +1207,18 @@ export async function auditDependencies(input: {
         direct: p.direct,
         advisories: [...adv].sort((a, b) => SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity]),
         severity,
+        dev: p.dev ?? null,
+        ...(p.direct === true ? {} : { via: [...new Set(reaches.flatMap((r) => r.via(p.name, p.version)))].slice(0, 5) }),
       });
     });
+    for (const v of vulnerable) {
+      const chosen = v.direct ? v.name : v.via?.[0];
+      if (v.ecosystem === "npm" && chosen) v.imported = input.importsPackage?.(chosen) ?? null;
+    }
+    if (!(await addEpss(vulnerable, fetchImpl))) notes.push("How likely each flaw is to be attacked (EPSS, first.org) could not be read this time.");
     vulnerable.sort(sortVulnerable);
-    for (const v of vulnerable) result.counts[v.severity]++;
+    for (const v of vulnerable) if (v.dev !== true) result.counts[v.severity]++;
+    result.devOnly = vulnerable.filter((v) => v.dev === true).length;
     result.vulnerable = vulnerable;
     result.reason = notes.length > 0 ? notes.join(" ") : null;
     return result;

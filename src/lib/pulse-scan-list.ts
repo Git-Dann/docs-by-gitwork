@@ -5,7 +5,7 @@
  */
 
 import type { PulseScanListItem, PulseScanStatus } from "@/types/pulse";
-import { projectKind, targetKey, type ProjectKind, type SortDir } from "@/lib/pulse-projects";
+import { comparableScans, projectKind, targetKey, type ProjectKind, type SortDir } from "@/lib/pulse-projects";
 
 export type ScanHealth = "all" | "good" | "fair" | "poor";
 export type ScanMovement = "all" | "improved" | "regressed";
@@ -23,7 +23,7 @@ export interface ScanFilters {
 export const DEFAULT_SCAN_FILTERS: ScanFilters = { query: "", status: "all", health: "all", kind: "all", movement: "all", monitoring: "all" };
 
 export function scanKind(s: PulseScanListItem): ProjectKind {
-  return projectKind({ inputType: s.inputType, target: s.inputGithubRepo ?? s.inputUrl ?? s.projectName });
+  return projectKind({ inputType: s.inputType, target: (s.inputType === "GITHUB_REPO" ? s.inputGithubRepo : s.inputUrl) ?? s.projectName });
 }
 
 /** Same bands as the score pill and the report: 75 and up good, 50 to 74 fair, below 50 poor. */
@@ -44,7 +44,10 @@ export function scanChanges(scans: PulseScanListItem[]): Map<string, number | nu
     const done = list
       .filter((s) => s.status === "COMPLETED" && s.healthScore !== null)
       .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
-    done.forEach((s, i) => out.set(s.id, i === 0 ? null : (s.healthScore as number) - (done[i - 1].healthScore as number)));
+    done.forEach((s, i) => {
+      const before = done.slice(0, i).reverse().find((x) => comparableScans(x, s));
+      out.set(s.id, before ? (s.healthScore as number) - (before.healthScore as number) : null);
+    });
   }
   return out;
 }

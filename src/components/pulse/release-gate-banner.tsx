@@ -26,7 +26,7 @@ export function ReleaseGateBanner({ gate }: { gate: GateEvaluationRecord }) {
   // -600 step and the literals do not flip in dark mode, which is the defect
   // §42.12 had to go back and fix across Care.
   //
-  // Colour lives in the accent rule, the dot and the decision word; the reasons
+  // Colour lives in the dot and the decision word; the reasons
   // stay in ordinary text tokens. This banner renders on EVERY scan, and a
   // saturated panel that is always on screen becomes wallpaper — the same
   // lesson §42.7 had to learn when Care's reply banner filled a card on healthy
@@ -39,12 +39,12 @@ export function ReleaseGateBanner({ gate }: { gate: GateEvaluationRecord }) {
   // different actions from different people.
   const tone =
     gate.decision === "BLOCKED"
-      ? { rule: "border-l-[var(--danger-500)]", bg: "bg-[var(--danger-50)]", text: "text-[var(--danger-700)]", dot: "bg-[var(--danger-500)]" }
+      ? { rule: "border-[var(--danger-500)]/30", bg: "bg-[var(--danger-50)]", text: "text-[var(--danger-700)]", dot: "bg-[var(--danger-500)]" }
       : gate.decision === "INCONCLUSIVE"
-        ? { rule: "border-l-[var(--text-4)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--text-2)]", dot: "bg-[var(--text-4)]" }
+        ? { rule: "border-[var(--border-1)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--text-2)]", dot: "bg-[var(--text-4)]" }
         : gate.decision === "CONDITIONAL"
-          ? { rule: "border-l-[var(--warning-500)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--warning-text)]", dot: "bg-[var(--warning-500)]" }
-          : { rule: "border-l-[var(--success-500)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--success-text)]", dot: "bg-[var(--success-500)]" };
+          ? { rule: "border-[var(--border-1)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--warning-text)]", dot: "bg-[var(--warning-500)]" }
+          : { rule: "border-[var(--border-1)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--success-text)]", dot: "bg-[var(--success-500)]" };
 
   const reasons = gate.decision === "BLOCKED" ? gate.blocking
     : gate.decision === "INCONCLUSIVE" ? gate.unverified
@@ -52,7 +52,7 @@ export function ReleaseGateBanner({ gate }: { gate: GateEvaluationRecord }) {
         : [];
 
   return (
-    <div className={cn("rounded-[10px] rounded-l-none border border-[var(--border-1)] border-l-[3px] p-4", tone.rule, tone.bg)}>
+    <div className={cn("rounded-[10px] border p-4", tone.rule, tone.bg)}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className={cn("inline-block h-2 w-2 shrink-0 rounded-full", tone.dot)} />
         <span className={cn("text-sm font-semibold", tone.text)}>{GATE_LABEL[gate.decision]}</span>

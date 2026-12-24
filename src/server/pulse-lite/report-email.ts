@@ -20,6 +20,8 @@ export interface ReportEmailFinding {
   status: string;
   detail: string;
   tier: "P1" | "P2";
+  problem?: string;
+  why?: string;
 }
 
 export interface ReportEmailInput {
@@ -99,9 +101,10 @@ function findingCard(f: ReportEmailFinding, index: number): string {
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>
           <td style="vertical-align:top;width:34px;font-family:${DISPLAY};font-style:italic;font-size:22px;line-height:1.2;color:${SIGNAL};">${index + 1}.</td>
           <td style="vertical-align:top;">
-            <div style="font-family:${BODY};font-size:15px;line-height:1.35;font-weight:600;color:${TEXT};">${esc(f.label)}</div>
-            <div style="padding-top:6px;">${pill(f.tier, f.tier === "P1")}&nbsp;${label(`${result} &middot; ${esc(f.category)}`)}</div>
-            ${f.detail ? `<div style="padding-top:10px;font-family:${BODY};font-size:13px;line-height:1.55;color:${MUTED};">${esc(houseStyle(f.detail))}</div>` : ""}
+            <div style="font-family:${BODY};font-size:15px;line-height:1.35;font-weight:600;color:${TEXT};">${esc(f.problem ?? f.label)}</div>
+            <div style="padding-top:6px;">${pill(f.tier === "P1" ? "FIX FIRST" : "FIX NEXT", f.tier === "P1")}&nbsp;${label(`${result} &middot; ${esc(f.category)}`)}</div>
+            ${f.why ? `<div style="padding-top:10px;font-family:${BODY};font-size:14px;line-height:1.55;color:${TEXT};">${esc(f.why)}</div>` : ""}
+            ${f.detail ? `<div style="padding-top:${f.why ? 6 : 10}px;font-family:${BODY};font-size:13px;line-height:1.55;color:${MUTED};">${esc(houseStyle(f.detail))}</div>` : ""}
           </td>
         </tr></table>
       </td></tr>
@@ -175,7 +178,7 @@ export function renderReportEmail(input: ReportEmailInput): { subject: string; h
 
     <tr><td style="padding:34px 0 14px 0;">
       <h2 style="margin:0;font-family:${DISPLAY};font-size:25px;line-height:1.2;font-weight:700;letter-spacing:-0.012em;color:${TEXT};">What to fix (${count})</h2>
-      <p style="margin:6px 0 0 0;font-family:${BODY};font-size:13px;line-height:1.55;color:${MUTED};">Ranked by severity and certainty. P1 first.</p>
+      <p style="margin:6px 0 0 0;font-family:${BODY};font-size:13px;line-height:1.55;color:${MUTED};">Worst first. How to fix each one is in the full report below.</p>
     </td></tr>
     <tr><td>${findingsBlock}</td></tr>
 

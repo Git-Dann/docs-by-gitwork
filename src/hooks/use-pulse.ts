@@ -15,6 +15,7 @@ import {
   getPulsePortfolio,
   getCodePortfolio,
   getPulseProjects,
+  getPulseWork,
   getPulseProject,
   comparePulseScans,
   getPulseBenchmarks,
@@ -45,8 +46,18 @@ import {
   getPulseEmbedConfig,
   updatePulseEmbedConfig,
   getPulseFindings,
+  getPulseFixFacts,
+  addPulseSignOff,
+  getPulseProductMap,
+  getPulseSignOffs,
   setPulseFindingDecision,
   sendPulseFindingToBoard,
+  getPulseRecheck,
+  getPulseSpeedWithout,
+  getPulseReview,
+  startPulseRecheck,
+  startPulseSpeedWithout,
+  startPulseReview,
 } from "@/lib/api";
 
 export function useSharePulseScan() {
@@ -110,6 +121,10 @@ export function usePulseProjects() {
   return useQuery({ queryKey: ["pulse-projects"], queryFn: getPulseProjects, staleTime: 1000 * 30 });
 }
 
+export function usePulseWork() {
+  return useQuery({ queryKey: ["pulse-work"], queryFn: getPulseWork, staleTime: 1000 * 30 });
+}
+
 export function usePulseProject(slug: string) {
   return useQuery({ queryKey: ["pulse-project", slug], queryFn: () => getPulseProject(slug), enabled: !!slug });
 }
@@ -159,10 +174,40 @@ export function usePulseFindings(scanId: string, enabled = true) {
   });
 }
 
+/** What the product behind a scan is made of. It never changes once the scan is done. */
+export function usePulseProductMap(scanId: string, enabled = true) {
+  return useQuery({ queryKey: ["pulse-product-map", scanId], queryFn: () => getPulseProductMap(scanId), enabled: Boolean(scanId) && enabled, staleTime: Infinity, retry: 1 });
+}
+
+/** What people have confirmed about this product, and adding an answer. */
+export function usePulseSignOffs(scanId: string) {
+  return useQuery({ queryKey: ["pulse-sign-offs", scanId], queryFn: () => getPulseSignOffs(scanId), enabled: Boolean(scanId) });
+}
+export function useAddPulseSignOff(scanId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: Parameters<typeof addPulseSignOff>[1]) => addPulseSignOff(scanId, input),
+    onSuccess: (data) => qc.setQueryData(["pulse-sign-offs", scanId], data),
+  });
+}
+
+/** A scan's facts never change, so they are fetched once. */
+export function usePulseFixFacts(scanId: string) {
+  return useQuery({ queryKey: ["pulse-fix-facts", scanId], queryFn: () => getPulseFixFacts(scanId), enabled: Boolean(scanId), staleTime: Infinity, retry: 1 });
+}
+
+/** Which framework or host the ready-made fixes are written for: one choice for the whole scan. */
+export function usePulseFixStack(scanId: string) {
+  const qc = useQueryClient();
+  const queryKey = ["pulse-fix-stack", scanId];
+  const { data } = useQuery<import("@/lib/pulse-fix-kit").StackId | null>({ queryKey, queryFn: () => null, enabled: false, initialData: null, staleTime: Infinity });
+  return { stack: data ?? null, setStack: (stack: import("@/lib/pulse-fix-kit").StackId) => qc.setQueryData(queryKey, stack) };
+}
+
 export function useSetPulseFindingDecision(scanId: string) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: { checkKey: string; decision: import("@/lib/pulse-findings").FindingDecision | null; note?: string | null }) =>
+    mutationFn: (input: { checkKey: string; alsoKeys?: string[]; decision: import("@/lib/pulse-findings").FindingDecision | null; note?: string | null; reviewInMonths?: number | null }) =>
       setPulseFindingDecision(scanId, input),
     onSuccess: (data) => qc.setQueryData(["pulse-findings", scanId], data),
   });
@@ -175,6 +220,7 @@ export function useSendPulseFindingToBoard(scanId: string) {
     onSuccess: (data) => {
       qc.setQueryData(["pulse-findings", scanId], { targetKey: data.targetKey, clientId: data.clientId, states: data.states, tasks: data.tasks });
       void qc.invalidateQueries({ queryKey: ["tasks"] });
+      void qc.invalidateQueries({ queryKey: ["pulse-work"] });
     },
   });
 }
@@ -382,6 +428,64 @@ export function useRunBrowserAgent() {
     onSuccess: (_data, scanId) => {
       queryClient.invalidateQueries({ queryKey: ["pulse-scan", scanId] });
     },
+  });
+}
+
+/** The AI code review on a scan. Asks again every few seconds while one is running. */
+export function usePulseReview(scanId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["pulse-review", scanId],
+    queryFn: () => getPulseReview(scanId),
+    enabled: enabled && Boolean(scanId),
+    refetchInterval: (query) => (query.state.data?.review?.status === "RUNNING" ? 4_000 : false),
+  });
+}
+
+export function useStartPulseReview(scanId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => startPulseReview(scanId),
+    onSuccess: (data) => queryClient.setQueryData(["pulse-review", scanId], data),
+    // Somebody else may have just started one: show theirs.
+    onError: () => queryClient.invalidateQueries({ queryKey: ["pulse-review", scanId] }),
+  });
+}
+
+/** "Check again" on a scan. Asks every few seconds while a check is running. */
+export function usePulseRecheck(scanId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["pulse-recheck", scanId],
+    queryFn: () => getPulseRecheck(scanId),
+    enabled: enabled && Boolean(scanId),
+    refetchInterval: (query) => (query.state.data?.recheck?.status === "RUNNING" ? 3_000 : false),
+  });
+}
+
+export function useStartPulseRecheck(scanId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (checkKeys: string[]) => startPulseRecheck(scanId, checkKeys),
+    onSuccess: (data) => queryClient.setQueryData(["pulse-recheck", scanId], data),
+    onError: () => queryClient.invalidateQueries({ queryKey: ["pulse-recheck", scanId] }),
+  });
+}
+
+/** "What if this company's script were gone?" Asks every few seconds while the page is being tested. */
+export function usePulseSpeedWithout(scanId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["pulse-speed-without", scanId],
+    queryFn: () => getPulseSpeedWithout(scanId),
+    enabled: enabled && Boolean(scanId),
+    refetchInterval: (query) => (query.state.data?.without?.status === "RUNNING" ? 5_000 : false),
+  });
+}
+
+export function useStartPulseSpeedWithout(scanId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => startPulseSpeedWithout(scanId),
+    onSuccess: (data) => queryClient.setQueryData(["pulse-speed-without", scanId], data),
+    onError: () => queryClient.invalidateQueries({ queryKey: ["pulse-speed-without", scanId] }),
   });
 }
 

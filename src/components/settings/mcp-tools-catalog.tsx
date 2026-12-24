@@ -996,8 +996,8 @@ const TOOLS: Tool[] = [
   {
     name: "pulse_scan_result",
     blurb:
-      "Fetch the verdict for an existing Pulse scan by its id — handy to pull an in-app scan's findings into a chat.",
-    examples: ["Summarise Pulse scan clx123 for me."],
+      "Fetch the verdict for an existing Pulse scan by its id — handy to pull an in-app scan's findings into a chat. Ask for the handover to get what the product is, how to run it and what to work on.",
+    examples: ["Summarise Pulse scan clx123 for me.", "Get the handover for Pulse scan clx123 and set the project up."],
   },
   {
     name: "list_pulse_scans",

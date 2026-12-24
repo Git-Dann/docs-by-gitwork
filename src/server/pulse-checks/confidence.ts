@@ -249,6 +249,7 @@ export const CRITICAL_KEYS = new Set([
   "ssl_valid", "supabase_rls_enforced", "no_service_role_key_exposed",
   "no_exposed_env", "no_exposed_git", "outbound_target_ssrf_safe",
   "auth_content_redaction",
+  "framework_known_exploited_version", "dependency_malicious_packages",
 ]);
 
 const NON_TECHNICAL_KEYS = new Set([

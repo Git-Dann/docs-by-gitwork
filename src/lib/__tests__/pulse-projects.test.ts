@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_PROJECT_FILTERS, DEFAULT_PROJECT_SORT, applyFindingCounts, buildProjects, decodeTargetKey, filterProjects, projectKind, sortProjects, sortProjectsBy, encodeTargetKey, projectAverage, targetKey } from "@/lib/pulse-projects";
+import { comparableScans, DEFAULT_PROJECT_FILTERS, DEFAULT_PROJECT_SORT, applyFindingCounts, buildProjects, decodeTargetKey, filterProjects, projectKind, sortProjects, sortProjectsBy, encodeTargetKey, projectAverage, targetKey } from "@/lib/pulse-projects";
 import type { PulseScanListItem } from "@/types/pulse";
 
 const NOW = Date.parse("2026-10-26T12:00:00Z");
@@ -66,13 +66,26 @@ describe("buildProjects", () => {
   });
 });
 
+describe("a site scanned with its code", () => {
+  it("is the same project as the site on its own, and a repo scan stays its own project", () => {
+    const site = { inputUrl: "https://a.com", inputGithubRepo: null, projectName: "a" };
+    expect(targetKey({ ...site, inputGithubRepo: "o/r", inputType: "URL" })).toBe(targetKey(site));
+    expect(targetKey({ inputUrl: null, inputGithubRepo: "o/r", projectName: "a" })).toBe("repo:o/r");
+    expect(targetKey({ ...site, inputGithubRepo: "o/r", inputType: "GITHUB_REPO" })).toBe("repo:o/r");
+  });
+  it("is not compared with a scan of the site alone", () => {
+    expect(comparableScans({ inputGithubRepo: "o/r" }, { inputGithubRepo: null })).toBe(false);
+    expect(comparableScans({ inputGithubRepo: "o/r" }, { inputGithubRepo: "o/r" })).toBe(true);
+  });
+});
+
 describe("urgent findings decide whether a project needs a look", () => {
   it("a project with urgent findings is never 'on track', and sorts above quiet ones", () => {
     const [quiet, loud] = buildProjects([scan({ inputUrl: "https://a.com", healthScore: 60 }), scan({ inputUrl: "https://b.com", healthScore: 90 })], NOW)
       .sort((x, y) => x.target.localeCompare(y.target));
     const out = sortProjects([applyFindingCounts(quiet, { open: 40, urgent: 0 }), applyFindingCounts(loud, { open: 3, urgent: 2 })]);
     expect(out[0].target).toBe("https://b.com");
-    expect(out[0].attention).toEqual(["2 urgent findings"]);
+    expect(out[0].attention).toEqual(["2 to fix first"]);
     expect(out[0].urgentFindings).toBe(2);
     expect(out[1].attention).toEqual([]);
   });
