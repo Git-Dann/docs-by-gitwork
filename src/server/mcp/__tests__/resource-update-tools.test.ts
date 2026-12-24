@@ -177,8 +177,8 @@ describe("Resources", () => {
     expect(out).not.toContain("SECRET-TOKEN");
   });
 
-  it("add_resource won't share an unshared document without 'Share documents'", async () => {
-    await expect(tool("add_resource").handler(dev(), { client: "fellas", document: "doc-2" })).rejects.toThrow(/share documents/);
+  it("add_resource won't put any document in front of a client without 'Share documents'", async () => {
+    await expect(tool("add_resource").handler(dev(), { client: "fellas", document: "doc-2" })).rejects.toThrow(/put a document on a client's wiki/);
     expect(called("addDocumentToWiki")).toHaveLength(0);
   });
 

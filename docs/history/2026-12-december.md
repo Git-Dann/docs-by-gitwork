@@ -9924,3 +9924,24 @@ words under a tab called "Gemini notes", and nowhere to hear it. Now:
   recorded meeting, an interview. That is how a Zoom or Teams call gets here: the phone records it.
 - The card's wording no longer assumes Meet. ⚠️ Notes that arrive **by themselves** still come from
   Google Meet only.
+
+## §478 — Six rules settled: leave, wiki documents, the who's-off post, Press on client pages, Withdraw, and client days
+
+Questions the reviews (§454–§470) left for Dan, answered 24 Dec 2026.
+
+- **Leave that has started can be cancelled** by the person whose it is, as before. The question now
+  says the days already taken come back too.
+- **Putting a Foundry document on a client's wiki needs "Share documents publicly"**, whether or not
+  it's shared already: the client can read it there. The from-doc route, `add_document_to_wiki` and
+  `add_resource` all ask, the route also checks the document is one you can open, and the buttons are
+  hidden without it. Adding a link or uploading a file is unchanged.
+- **The who's-off Slack post never says what kind of leave it is**, for anyone. ⚠️ Naming only
+  holidays would give sick and unpaid leave away, so the type isn't passed to the formatter at all.
+- **Press documents are listed on the client's page**, cut to what you can open in Docs, and open in
+  the Press editor. They never create a client, and a sent or signed one isn't "Commercial sign-off".
+- **Press → Sign has a Withdraw button** while a request is out. The links stop working, the request
+  is cancelled in DocuSeal as well (best effort, `archiveDocuSealSubmission`), and the document can be
+  edited again without reloading. Refused once everyone has signed. Sending again cancels the old one
+  in DocuSeal too.
+- **A one-client "Push to Slack" doesn't add to that client's days**: only the daily update does.
+  It already worked this way; a test holds it.

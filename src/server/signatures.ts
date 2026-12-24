@@ -30,6 +30,7 @@ import {
   SignatureSignerStatus,
 } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { archiveDocuSealSubmission } from "@/server/docuseal";
 import { sendCompletionEmailsToAllSigners } from "@/server/send-completion-email";
 import type { PartyItem, SignatureBlockItem } from "@/types/proposal";
 
@@ -178,22 +179,34 @@ export async function sendSignatureRequest(requestId: string, documentSnapshot: 
   });
 }
 
+/** Everyone has signed, so there is nothing left to withdraw. `status` is what the route answers. */
+export class SignatureAlreadyCompleted extends Error {
+  readonly status = 409;
+  constructor() {
+    super("Everyone has already signed this, so it can't be withdrawn.");
+    this.name = "SignatureAlreadyCompleted";
+  }
+}
+
 /**
  * Revoke an in-flight request. Token URLs immediately 410 after this. Status becomes REVOKED;
  * the row is preserved for audit.
  */
 export async function revokeSignatureRequest(requestId: string, reason?: string) {
-  return prisma.$transaction(async (tx) => {
+  const revoked = await prisma.$transaction(async (tx) => {
     const existing = await tx.signatureRequest.findUnique({ where: { id: requestId } });
     if (!existing) throw new Error("Signature request not found.");
     if (existing.status === "COMPLETED") {
-      throw new Error("Cannot revoke a completed request.");
+      throw new SignatureAlreadyCompleted();
     }
 
-    const updated = await tx.signatureRequest.update({
-      where: { id: requestId },
+    // Still not signed at the moment of writing: the last person can sign while this is open.
+    const { count } = await tx.signatureRequest.updateMany({
+      where: { id: requestId, status: { not: "COMPLETED" } },
       data: { status: "REVOKED" },
     });
+    if (count === 0) throw new SignatureAlreadyCompleted();
+    const updated = await tx.signatureRequest.findUniqueOrThrow({ where: { id: requestId } });
 
     await tx.signatureEvent.create({
       data: {
@@ -205,6 +218,8 @@ export async function revokeSignatureRequest(requestId: string, reason?: string)
 
     return updated;
   });
+  if (revoked.docusealSubmissionId) await archiveDocuSealSubmission(revoked.docusealSubmissionId);
+  return revoked;
 }
 
 // ── Signer-side actions (called from public /sign/[token] endpoints) ──────

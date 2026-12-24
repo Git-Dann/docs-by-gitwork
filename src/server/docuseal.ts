@@ -324,6 +324,28 @@ export async function createDocuSealSubmission(
 }
 
 /**
+ * Cancel a submission in DocuSeal, so a signing page someone already has open stops working too.
+ * Best effort: our own /sign link is closed first, and the webhook ignores a closed request, so a
+ * failure here is logged and never stops the withdrawal.
+ */
+export async function archiveDocuSealSubmission(submissionId: string | number): Promise<boolean> {
+  const { apiKey, baseUrl } = getDocuSealConfig();
+  if (!apiKey || !/^\d+$/.test(String(submissionId))) return false;
+  try {
+    const res = await fetch(`${baseUrl}/submissions/${submissionId}`, {
+      method: "DELETE",
+      headers: { "X-Auth-Token": apiKey },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) console.warn(`[DocuSeal] Couldn't archive submission ${submissionId}. Status: ${res.status}`);
+    return res.ok;
+  } catch (err) {
+    console.warn(`[DocuSeal] Couldn't archive submission ${submissionId}:`, err);
+    return false;
+  }
+}
+
+/**
  * Downloads the official signed PDF document from DocuSeal API for a completed submission.
  */
 export async function downloadDocuSealSignedPdf(
