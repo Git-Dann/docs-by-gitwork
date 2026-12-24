@@ -16,6 +16,8 @@ import { slackEscape } from "@/lib/wiki-mentions";
 export type DigestMode = "daily" | "weekly";
 
 export interface DigestLeave {
+  /** Whose it is. Two people can share a name. */
+  personId: string;
   name: string;
   startDate: Date;
   endDate: Date;
@@ -124,24 +126,52 @@ export function dailyLine(l: DigestLeave, today: Date, isDayOff: IsDayOff = isWe
   return `• *${slackEscape(l.name)}* — ${parts.join(" · ")}`;
 }
 
-/** The whole post, or null when nobody is off. `leave` must already be the approved rows in range. */
+/**
+ * One person's bookings with no working day between them, as one break. Christmas is often booked
+ * around the bank holidays (24 Dec, then 29 to 31 Dec), and on its own the first said "last day,
+ * back Tue 29 Dec" to someone back on 4 January. A half day at the join is time in work, so it
+ * keeps the two apart.
+ */
+export function joinBreaks(leave: DigestLeave[], isDayOff: IsDayOff = isWeekend): DigestLeave[] {
+  const out: DigestLeave[] = [];
+  const latest = new Map<string, DigestLeave>();
+  for (const l of [...leave].sort((a, b) => a.startDate.getTime() - b.startDate.getTime())) {
+    const prev = latest.get(l.personId);
+    if (prev && !prev.halfDayEnd && !l.halfDayStart && !isSingleHalfDay(prev) && !isSingleHalfDay(l) && utcDay(l.startDate) <= nextWorkingDay(prev.endDate, isDayOff)) {
+      if (l.endDate > prev.endDate) {
+        prev.endDate = l.endDate;
+        prev.halfDayEnd = l.halfDayEnd;
+      }
+      continue;
+    }
+    const own = { ...l };
+    latest.set(l.personId, own);
+    out.push(own);
+  }
+  return out;
+}
+
+/** The whole post, or null when nobody is off. `leave` is the approved leave ending on or after the
+ *  day (or week) the post is about, later bookings included: they decide when someone is back. */
 export function formatAvailabilityDigest(
   leave: DigestLeave[],
   mode: DigestMode,
   ref: Date,
   isDayOff: IsDayOff = isWeekend,
 ): string | null {
-  if (leave.length === 0) return null;
   const today = utcDay(ref);
-  const sorted = [...leave].sort(
+  const lastDay = mode === "weekly" ? addDays(mondayOf(today), 4) : today;
+  const off = joinBreaks(leave, isDayOff).filter((l) => utcDay(l.startDate) <= lastDay);
+  if (off.length === 0) return null;
+  const sorted = off.sort(
     (a, b) => a.startDate.getTime() - b.startDate.getTime() || a.name.localeCompare(b.name),
   );
-  const people = new Set(sorted.map((l) => l.name)).size;
+  const people = new Set(sorted.map((l) => l.personId)).size;
   const count = `${people} ${people === 1 ? "person" : "people"}`;
 
   const heading =
     mode === "weekly"
-      ? `*Who's off this week · ${rangeLabel(mondayOf(today), addDays(mondayOf(today), 4), today)}*`
+      ? `*Who's off this week · ${rangeLabel(mondayOf(today), lastDay, today)}*`
       : `*Who's off today · ${dayLabel(today)}*`;
   const lines = sorted.map((l) => (mode === "weekly" ? weeklyLine(l, today, isDayOff) : dailyLine(l, today, isDayOff)));
   const footer =
