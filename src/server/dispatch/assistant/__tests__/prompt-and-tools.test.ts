@@ -46,12 +46,13 @@ describe("the permission wall in the tools", () => {
 
   it("tools that look across clients never run in a channel, and only read the asker's own clients", () => {
     const src = readFileSync(join(process.cwd(), "src/server/dispatch/assistant/tools.ts"), "utf8");
-    for (const name of ["my_clients", "person_work", "all_clients_overview"]) {
+    for (const name of ["my_clients", "person_work", "all_clients_overview", "client_work"]) {
       const at = src.indexOf(`name: "${name}"`);
       expect(at).toBeGreaterThan(-1);
       const body = src.slice(at, src.indexOf("\nconst ", at));
       expect(body).toContain("if (scope.inChannel) return { text: IN_CHANNEL_CROSS_CLIENT(scope), isError: true };");
-      expect(body).toMatch(/ownClients\(scope\.user\)/);
+      // client_work reads through loadClientWork, which keeps to the asker's clients itself (§482).
+      expect(body).toMatch(/(ownClients|loadClientWork)\(scope\.user\)/);
     }
   });
 

@@ -32,7 +32,7 @@ export const TOOL_AREAS: ToolArea[] = [
   { id: "integrations", label: "Integrations", match: /integration|collect_work_items/ },
   // "draft_task_with_dispatch" and "list_dispatch_conversations" are Dispatch's, so Tasks and Care skip "dispatch" (§345).
   { id: "dispatch", label: "Dispatch", match: /dispatch/ },
-  { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*(dispatch|delivery_timeline)).*(task|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
+  { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*(dispatch|delivery_timeline)).*(task|client_work|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
   {
     id: "requests",
     label: "Requests",

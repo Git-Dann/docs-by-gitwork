@@ -224,6 +224,9 @@ export function CommandMenu({
         href: DISPATCH_HOME,
       });
     }
+    if (canSeeClients && canUseMyWork) {
+      out.push({ id: "page:/app/portal/client-work", group: "Go to", label: "Client work", hint: "Late, stuck or waiting, across every client", keywords: "overdue blocked late stuck waiting all clients work tasks", href: "/app/portal/client-work" });
+    }
     if (canUseMyWork) {
       out.push({ id: "page:/app/my-work", group: "Go to", label: "My work", hint: "Your own to-dos", keywords: "todo to-do list personal today", href: "/app/my-work" });
       out.push({
@@ -249,7 +252,7 @@ export function CommandMenu({
       action: "toggle-theme",
     });
     return out;
-  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork, canUseSocial, canUseRecordings, canManageDispatch]);
+  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canSeeClients, canUseMyWork, canUseSocial, canUseRecordings, canManageDispatch]);
 
   const items = useMemo<EasyCommandItem[]>(() => {
     const iconFor = (item: CommandItem) => {

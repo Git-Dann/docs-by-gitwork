@@ -132,6 +132,7 @@ import { assertMonitorWriterFor, buildMonitorTools } from "./monitor-tools";
 import { buildRequestTools } from "./request-tools";
 import { buildResourceUpdateTools } from "./resource-update-tools";
 import { buildWikiContentTools } from "./wiki-content-tools";
+import { buildClientWorkTools } from "./client-work-tools";
 import { buildIntegrationTools } from "./integration-tools";
 import { buildPlanningTools } from "./planning-tools";
 import { buildDeliveryKitTools } from "./delivery-kit-tools";
@@ -2199,6 +2200,7 @@ const TOOLS: ToolDef[] = [
   ...buildResourceUpdateTools({ resolveClient, textResult }),
   ...buildWikiContentTools({ resolveClient, textResult }),
   ...buildPlanningTools({ resolveClient, textResult }),
+  ...buildClientWorkTools({ resolveClient, textResult }),
   ...buildIntegrationTools({ resolveClient, textResult }),
   ...buildDeliveryKitTools({ resolveClient, textResult }),
   {

@@ -85,7 +85,7 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
     pagePrefixes: ["/app/portal", "/app/clients", "/app/projects", "/app/monitors", "/app/money", "/app/dispatch"],
     // Dispatch and Foreman read the client book: Dispatch's own permission already needs
     // Portal (src/server/mcp/tool-modules.ts), and Foreman watches client delivery (§355).
-    apiPrefixes: ["/api/monitors", "/api/money", "/api/dispatch", "/api/foreman"],
+    apiPrefixes: ["/api/monitors", "/api/money", "/api/dispatch", "/api/foreman", "/api/client-work"],
   },
   {
     id: "support",
