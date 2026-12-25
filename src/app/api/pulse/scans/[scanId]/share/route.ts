@@ -29,8 +29,8 @@ export async function POST(
     });
 
     // Bust the cached report for any rotated-out token so old links stop resolving.
-    if (scan.shareToken && scan.shareToken !== token) revalidateTag(`pulse-report-${scan.shareToken}`);
-    revalidateTag(`pulse-report-${token}`);
+    if (scan.shareToken && scan.shareToken !== token) revalidateTag(`pulse-report-${scan.shareToken}`, { expire: 0 });
+    revalidateTag(`pulse-report-${token}`, { expire: 0 });
 
     return apiOk({ shareToken: updated.shareToken, isShared: true });
   } catch (error) {
@@ -51,8 +51,9 @@ export async function DELETE(
       where: { id: scanId },
       data: { shareToken: null, isShared: false },
     });
-    // Invalidate the cached report so the un-shared link 404s immediately.
-    if (existing?.shareToken) revalidateTag(`pulse-report-${existing.shareToken}`);
+    // Invalidate the cached report so the un-shared link 404s immediately. Not Next's suggested
+    // "max": that serves the old copy once more while it refreshes.
+    if (existing?.shareToken) revalidateTag(`pulse-report-${existing.shareToken}`, { expire: 0 });
     return apiOk({ isShared: false });
   } catch (error) {
     return fromError(error);

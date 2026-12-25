@@ -17,7 +17,7 @@ import shipped from "@/server/handbook-shipped.json";
 // v1 = initial skeletons; v2 = fleshed-out articles; v3 = language guides, hidden search keywords;
 // v4 = infographic-style content; v5 = Using Pulse; v6 = every article rewritten
 // with checked figures and sources, and nine new ones (§488).
-export const HANDBOOK_SEED_VERSION = 9;
+export const HANDBOOK_SEED_VERSION = 10;
 
 export interface SeedArticle {
   slug: string;

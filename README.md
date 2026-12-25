@@ -38,7 +38,7 @@ The full map, including which server module backs each route, is in
 
 ## Stack
 
-- **Next.js 15** (App Router) · **React 19** · **TypeScript** (strict)
+- **Next.js 16** (App Router) · **React 19** · **TypeScript** (strict)
 - **Tailwind CSS v4**, configured in `src/app/globals.css` (there is no `tailwind.config.js`)
 - **Prisma** on **PostgreSQL 17** with **pgvector**
 - **NextAuth** for sign-in; workspace API keys for the REST API and the MCP server

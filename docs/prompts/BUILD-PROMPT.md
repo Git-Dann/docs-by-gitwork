@@ -56,7 +56,7 @@ Pin these. Do not substitute without a stated reason.
 
 | Layer | Choice |
 |---|---|
-| Framework | **Next.js 15** (App Router), **React 19**, **TypeScript** (strict) |
+| Framework | **Next.js 16** (App Router), **React 19**, **TypeScript** (strict) |
 | Styling | **Tailwind CSS v4**, CSS-first — **no `tailwind.config.js`**; all config + component classes live in `src/app/globals.css` |
 | Database | Self-hosted **PostgreSQL** (with the **pgvector** extension) |
 | ORM | **Prisma 6** — schema-push discipline (`prisma db push`), **no `prisma/migrations/` directory** |
@@ -360,7 +360,7 @@ export const dynamic = "force-dynamic";
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuthedUser(req);
-    const { id } = await params;                        // Next 15: params is a Promise — await it
+    const { id } = await params;                        // params is a Promise — await it
     const body = thingUpdateSchema.parse(await req.json()); // Zod validates every body
     return apiOk(await updateThing(user, id, body));
   } catch (e) {
@@ -501,7 +501,7 @@ share links revocable (rotate the token / `revalidateTag`); never put personal d
 <build_order>
 Build in this order, each phase to its exit criterion, keeping the build green throughout.
 
-1. **Scaffold + design system.** Next 15 + TS + Tailwind v4 (CSS-first). Author `globals.css`
+1. **Scaffold + design system.** Next 16 + TS + Tailwind v4 (CSS-first). Author `globals.css`
    (tokens on `:root` + `[data-theme="light"]`, the `@layer base` anchor reset, the `@layer
    components` widget/app vocabulary, dark-mode variant + the three remap systems). Fonts in
    `layout.tsx`. The shared primitives: `<Modal>`, `Button`, `useToast`, `Tooltip`, `cn()`.

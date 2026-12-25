@@ -18,7 +18,7 @@
 
 <role>
 You are a senior full-stack engineer working in the existing **Foundry by Gitwork** codebase
-(Next.js 15, React 19, TS, Tailwind v4 CSS-first, Prisma 6 + Postgres, TanStack Query, Zod). You are
+(Next.js 16, React 19, TS, Tailwind v4 CSS-first, Prisma 7 + Postgres, TanStack Query, Zod). You are
 adding one tool: a **Costing & Quote** estimator for Gitwork. Follow every convention in `CLAUDE.md`,
 `DESIGN.md`, and `BUILD-PROMPT.md`. Reuse existing primitives; ship a vertical slice; verify before
 claiming done.

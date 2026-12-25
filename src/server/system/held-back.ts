@@ -14,7 +14,7 @@ const HELD_BACK: Record<string, string> = {
     "We run the v5 beta. npm's `latest` tag is still v4, which would be a downgrade.",
   prisma: "Pinned exactly, with the other Prisma packages: the deploy runs this version by name. Prisma 8 has no `db push`, which the deploy depends on.",
   "@prisma/*": "Pinned exactly, with prisma.",
-  react: "Pinned exactly. Stays on 19.2.x until the Next 16 upgrade.",
+  react: "Pinned exactly. Next brings its own copy of React for the app, so this one mostly serves the tests and the Press editor.",
   "react-dom": "Pinned exactly, with react.",
   "@sparticuz/chromium":
     "The Docker image runs Alpine's own Chromium for PDFs, so this is only used outside Docker. Upgrading it changes nothing in production.",

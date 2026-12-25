@@ -62,11 +62,11 @@ mutate whatever database `DATABASE_URL` points at. For the same reason CI never 
 script. (`next build` itself needs no database — it compiles and prerenders all 101 static pages
 without one.)
 
-In CI that build runs as `next build --no-lint` with `NEXT_SKIP_BUILD_CHECKS=1`, which skips Next's
-own typecheck: `tsc` and ESLint have already run as their own steps, and doing them twice in one
-runner shut it down (Dec 2026). The Docker build that deploys skips them for the same reason (it ran
-out of memory there too), so **`npm run verify` and CI are the typecheck and lint gate**; a plain
-local `npx next build` still runs both.
+In CI that build runs with `NEXT_SKIP_BUILD_CHECKS=1`, which skips Next's own typecheck: `tsc` has
+already run as its own step, and doing it twice in one runner shut it down (Dec 2026). The Docker
+build that deploys skips it for the same reason (it ran out of memory there too), so **`npm run
+verify` and CI are the typecheck and lint gate**; a plain local `npx next build` still checks types.
+Next 16's build never runs ESLint.
 
 ---
 

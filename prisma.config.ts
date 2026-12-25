@@ -13,9 +13,11 @@ try {
   // No .env: CI, Docker and anyone who exports the variables.
 }
 
-export default {
+const config = {
   schema: "prisma/schema.prisma",
   migrations: { seed: "tsx prisma/seed.ts" },
   // Empty is fine for `generate`, which needs no database; anything that connects says so itself.
   datasource: { url: process.env.DIRECT_URL || process.env.DATABASE_URL || "" },
 };
+
+export default config;
