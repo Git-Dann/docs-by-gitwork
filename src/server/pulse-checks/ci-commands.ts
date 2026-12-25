@@ -558,7 +558,7 @@ function judgeStep(step: CiStep, reader: Reader, snapshot: RepoSnapshot, out: Fo
 function expandMatrix(run: string, workflow: string): string {
   let text = run;
   for (const m of [...run.matchAll(/\$\{\{\s*matrix\.([\w-]{1,60})\s*\}\}/g)].slice(0, 3)) {
-    const key = m[1].replace(/-/g, "\\-");
+    const key = m[1]; // letters, digits, _ and - only, so safe in a pattern as it is
     const inline = [...workflow.matchAll(new RegExp(`^[ \\t-]*${key}\\s*:[ \\t]*(\\S[^\\n]{0,400})$`, "gm"))].map((x) => x[1].trim()).filter((v) => !v.startsWith("$"));
     const values = inline.flatMap((v) => (v.startsWith("[") ? v.replace(/[[\]]/g, "").split(",") : [v])).map((v) => unquote(v.trim())).filter(Boolean).slice(0, 20);
     if (values.length > 0 && text.length < 20_000) text = values.map((v) => text.split(m[0]).join(v)).join("\n");

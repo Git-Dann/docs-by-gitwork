@@ -2,6 +2,7 @@
  * A React Native or Expo app. Its libraries and settings are read with everything else in a
  * package.json; this adds its screens, and how to put it on a phone.
  */
+import { escapeRegex } from "@/lib/escape-regex";
 import type { MapRoute } from "@/types/pulse-map";
 import { at, blocks, byStem, inside, join, NO_SCREENS, nothing, ownCode, permission, under, uniq, type PlatformFound, type PlatformInput } from "./common";
 
@@ -102,7 +103,7 @@ export function readReactNative(input: PlatformInput, pkg: NodePackage, call: (s
   const text = config.map(([, t]) => t).join("\n");
   const missing = (name: string, platform: "ios" | "android", where: string, what: string) => {
     if (input.paths.some((p) => baseIs(p, name)) || !firebase) return;
-    const said = new RegExp(`["'\`](?:\\./)?([\\w./-]{0,120}${name.replace(/[.-]/g, "\\$&")})["'\`]`).exec(text)?.[1];
+    const said = new RegExp(`["'\`](?:\\./)?([\\w./-]{0,120}${escapeRegex(name)})["'\`]`).exec(text)?.[1];
     if (said || has(new RegExp(`^${platform}/`))) out.missing.push({ path: join(dir, said ?? where), what });
   };
   missing("GoogleService-Info.plist", "ios", "ios/GoogleService-Info.plist", "Firebase settings for the iPhone app. Download it from the Firebase console, or ask for it");
