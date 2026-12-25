@@ -122,6 +122,9 @@ describeInChrome("typing into a form that wants to be sent", () => {
       window.__hex = hex;</script>`);
     // More requests than are written down, then an attempt to leave.
     pages["/busy"] = () => shell(`<form method="post" action="/submit">${fields}</form><script>let started = false; document.addEventListener('input', () => { if (started) return; started = true; for (let i = 0; i < 700; i++) fetch('/x' + i).catch(() => {}); setInterval(() => { location.href = '/navigate'; }, 200); });</script>`);
+    // Loses letters from the middle of the first go, as a pop-up opening at that moment does.
+    pages["/dropped"] = () => shell(`<form method="post" action="/submit">${fields}</form><script>
+      for (const el of document.querySelectorAll('input')) { let keys = 0; el.addEventListener('beforeinput', (e) => { keys += 1; if (keys === 4 || keys === 5) e.preventDefault(); }); }</script>`);
     pages["/stubborn"] = () => shell(`<form><label>Email <input type="email" name="email" oninput="this.value=''"></label></form>`);
   });
   afterAll(async () => { server.closeAllConnections(); server.close(); udp.close(); });
@@ -172,6 +175,13 @@ describeInChrome("typing into a form that wants to be sent", () => {
     expect(r.problem).toBeUndefined();
     expect(r.attempts.length).toBeGreaterThanOrEqual(600);
     expect(r.typed.map((f) => f.kind).sort()).toEqual(["email", "name", "phone"]);
+    expect(hits.filter((h) => ESCAPED.test(h))).toEqual([]);
+  }, 60_000);
+
+  it("types a field again when letters went missing, over what was there", async () => {
+    const r = await typeIntoPage(`${base}/dropped`, { approve, watchMs: 300 });
+    expect(r.typed.map((f) => f.kind).sort()).toEqual(["email", "name", "phone"]);
+    expect(r.refused).toEqual([]);
     expect(hits.filter((h) => ESCAPED.test(h))).toEqual([]);
   }, 60_000);
 
