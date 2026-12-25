@@ -12,6 +12,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { placementAvatarUrl } from "@/lib/client-developers";
+import { scoreFacts } from "@/server/pulse-score-facts";
 import { prisma } from "@/lib/prisma";
 import { currentPlacementWhere } from "@/lib/staff";
 import { normalizeToMonthly } from "@/server/rate-card";
@@ -148,8 +149,10 @@ export async function computeClientPulseHealth(
     orderBy: { completedAt: "desc" },
   });
   const byClient = new Map<string, ClientPulseHealth>();
+  // The dot follows the last scan that opened the site: a night behind a bot wall isn't bad health.
+  const facts = await scoreFacts(scans.map((s) => s.id));
   for (const s of scans) {
-    if (!s.clientId || byClient.has(s.clientId)) continue; // first = latest (desc order)
+    if (!s.clientId || byClient.has(s.clientId) || s.healthScore === null || facts.get(s.id)?.unread) continue; // first = latest (desc order)
     byClient.set(s.clientId, {
       scanId: s.id,
       healthScore: s.healthScore,

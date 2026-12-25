@@ -9,6 +9,7 @@ import {
   DEFAULT_PROJECT_FILTERS,
   DEFAULT_PROJECT_SORT,
   SORT_START,
+  comparableScans,
   filterProjects,
   projectAverage,
   projectKind,
@@ -26,6 +27,8 @@ import { PulseWorkList } from "./pulse-work-list";
 import { PulseDeployGate } from "./pulse-deploy-gate";
 import { JourneysSection } from "./journeys/journeys-section";
 import { ScanDiffBody, ScoreChange } from "./pulse-scan-diff";
+import { SCORING_CHANGED, scoringChanged, UNREAD_WORDS } from "@/lib/pulse-unread";
+import { ScoreText } from "./pulse-shared";
 import { buttonStyles } from "@/components/ui/button";
 
 /**
@@ -47,6 +50,8 @@ function scoreClass(score: number | null): string {
 }
 
 function Change({ project }: { project: PulseProject }) {
+  if (project.unread) return <span className="text-xs text-[var(--text-4)]">—</span>;
+  if (project.scoringChanged) return <span className="text-xs text-[var(--text-3)]" title={SCORING_CHANGED}>scoring changed</span>;
   if (!project.change) return <span className="text-xs text-[var(--text-4)]">first scan</span>;
   const by = project.change.by;
   if (by === 0) return <span className="text-xs text-[var(--text-3)]">no change</span>;
@@ -88,7 +93,7 @@ function Stat({ label, value, note, tone, onClick, pressed }: { label: string; v
       onClick={onClick}
       aria-pressed={pressed}
       title={pressed ? "Show every project" : "Show only these projects"}
-      className={cn("-m-2 rounded-[6px] p-2 text-left hover:bg-[var(--surface-1)]", pressed && "bg-[var(--brand-50)] ring-1 ring-[var(--brand-600)]/30")}
+      className={cn("-m-2 self-start rounded-[6px] p-2 text-left hover:bg-[var(--surface-1)]", pressed && "bg-[var(--brand-50)] ring-1 ring-[var(--brand-600)]/30")}
     >
       {inner}
     </button>
@@ -145,7 +150,7 @@ export function ScoreChart({ points, height = 180 }: { points: ProjectPoint[]; h
   // The drawing shrinks with the screen, so a phone gets larger words, on the first and last scan only.
   const dated = (i: number) => i === 0 || i === points.length - 1;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Score over ${points.length} scans: ${points.map((p) => `${formatDate(p.at)} ${p.score}`).join(", ")}`}>
+    <svg viewBox={`0 0 ${W} ${H}`} className="h-auto w-full" role="img" aria-label={`Score over ${points.length} scans: ${points.map((p) => `${formatDate(p.at)} ${p.score}${p.newScoring ? " (scoring changed here)" : ""}`).join(", ")}`}>
       {[25, 50, 75, 100].map((g) => (
         <g key={g}>
           <line x1={pad.l} x2={W - pad.r} y1={y(g)} y2={y(g)} stroke="var(--border-2)" strokeDasharray={g === 50 || g === 75 ? "3 3" : undefined} />
@@ -153,6 +158,13 @@ export function ScoreChart({ points, height = 180 }: { points: ProjectPoint[]; h
         </g>
       ))}
       <path d={d} fill="none" stroke="var(--brand-600)" strokeWidth="2" />
+      {/* Where the scoring itself changed: a step here is the rules, not the product. */}
+      {points.map((p, i) => p.newScoring && (
+        <g key={`rules-${p.scanId}`}>
+          <line x1={(x(i - 1) + x(i)) / 2} x2={(x(i - 1) + x(i)) / 2} y1={pad.t - 6} y2={H - pad.b} stroke="var(--text-4)" strokeDasharray="2 3" />
+          <text x={(x(i - 1) + x(i)) / 2} y={pad.t - 9} textAnchor={i < points.length / 2 ? "start" : "end"} className="text-[9px] max-sm:hidden" fill="var(--text-3)">Scoring changed here</text>
+        </g>
+      ))}
       {points.map((p, i) => (
         <g key={p.scanId}>
           <circle cx={x(i)} cy={y(p.score)} r="3.5" fill="var(--surface-0)" stroke="var(--brand-600)" strokeWidth="2" />
@@ -350,7 +362,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
                               {[p.clientName, p.target].filter(Boolean).join(" · ")}
                             </span>
                           </div>
-                          <span className={cn("shrink-0 font-serif text-2xl font-bold leading-none tabular-nums", scoreClass(p.latestScore))}>{p.latestScore ?? "—"}</span>
+                          <span className={cn("shrink-0 font-serif text-2xl font-bold leading-none tabular-nums", scoreClass(p.latestScore))}><ScoreText score={p.latestScore} unread={p.unread} /></span>
                         </div>
                         <p className="mt-1.5"><Needs project={p} /></p>
                         <p className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--text-3)]">
@@ -386,7 +398,7 @@ export function PulseProjectsView({ allScans }: { allScans: React.ReactNode }) {
                               </span>
                             </td>
                             <td className="min-w-[170px]"><Needs project={p} /></td>
-                            <td className={cn("text-right font-serif text-lg font-bold tabular-nums", scoreClass(p.latestScore))}>{p.latestScore ?? "—"}</td>
+                            <td className={cn("text-right font-serif text-lg font-bold tabular-nums", scoreClass(p.latestScore))}><ScoreText score={p.latestScore} unread={p.unread} /></td>
                             <td><Change project={p} /></td>
                             <td className="text-right text-xs tabular-nums"><UrgentFindings project={p} /></td>
                             <td className="text-right text-xs tabular-nums"><OpenFindings project={p} /></td>
@@ -422,6 +434,7 @@ export function PulseProjectPage({ slug }: { slug: string }) {
   const fromId = from || completed[1]?.id || "";
   const toId = to || completed[0]?.id || "";
   // Sections come and go, so each takes the next number as it is drawn.
+  const rulesMoved = project.history.some((p) => p.newScoring);
   let section = 0;
   const num = () => String(++section).padStart(2, "0");
 
@@ -439,11 +452,13 @@ export function PulseProjectPage({ slug }: { slug: string }) {
               {last ? (
                 <>
                   Health is <strong className={cn("font-semibold", scoreClass(last.score))}>{last.score}</strong>
-                  {first && first.scanId !== last.scanId && (
+                  {first && first.scanId !== last.scanId && (rulesMoved ? (
+                    <>. Pulse&apos;s scoring has changed since the first scan ({formatDate(first.at)}), so the two scores can&apos;t be compared</>
+                  ) : (
                     <>
                       , {last.score > first.score ? "up" : last.score < first.score ? "down" : "unchanged"} from {first.score} on the first scan ({formatDate(first.at)})
                     </>
-                  )}
+                  ))}
                   .
                 </>
               ) : (
@@ -473,13 +488,13 @@ export function PulseProjectPage({ slug }: { slug: string }) {
               <label className="text-xs text-[var(--text-3)]">
                 Earlier scan
                 <select value={fromId} onChange={(e) => setFrom(e.target.value)} className="app-select mt-1 block min-w-[200px]">
-                  {completed.map((s) => <option key={s.id} value={s.id}>{formatDate(s.createdAt)} · {s.healthScore ?? "—"}</option>)}
+                  {completed.map((s) => <option key={s.id} value={s.id}>{formatDate(s.createdAt)} · {s.unread ? UNREAD_WORDS[s.unread] : s.healthScore ?? "—"}</option>)}
                 </select>
               </label>
               <label className="text-xs text-[var(--text-3)]">
                 Later scan
                 <select value={toId} onChange={(e) => setTo(e.target.value)} className="app-select mt-1 block min-w-[200px]">
-                  {completed.map((s) => <option key={s.id} value={s.id}>{formatDate(s.createdAt)} · {s.healthScore ?? "—"}</option>)}
+                  {completed.map((s) => <option key={s.id} value={s.id}>{formatDate(s.createdAt)} · {s.unread ? UNREAD_WORDS[s.unread] : s.healthScore ?? "—"}</option>)}
                 </select>
               </label>
               {fromId && toId && fromId !== toId ? (
@@ -511,13 +526,15 @@ export function PulseProjectPage({ slug }: { slug: string }) {
               <tbody>
                 {scans.map((s, i) => {
                   const older = scans.slice(i + 1).find((o) => o.status === "COMPLETED" && o.healthScore !== null);
-                  const by = s.healthScore !== null && older?.healthScore != null ? s.healthScore - older.healthScore : null;
+                  const alike = s.healthScore !== null && older ? comparableScans(s, older) : false;
+                  const newRules = alike && scoringChanged(older?.scoreVersion, s.scoreVersion);
+                  const by = alike && !newRules ? s.healthScore! - older!.healthScore! : null;
                   return (
                     <tr key={s.id}>
                       <td className="whitespace-nowrap text-xs text-[var(--text-2)]">{formatDate(s.createdAt)}</td>
-                      <td className={cn("text-right font-serif text-base font-bold tabular-nums", scoreClass(s.healthScore))}>{s.healthScore ?? "—"}</td>
+                      <td className={cn("text-right font-serif text-base font-bold tabular-nums", scoreClass(s.healthScore))}><ScoreText score={s.healthScore} unread={s.unread} /></td>
                       <td className="text-xs">
-                        {by === null ? <span className="text-[var(--text-4)]">—</span> : (
+                        {newRules ? <span className="text-[var(--text-3)]" title={SCORING_CHANGED}>scoring changed</span> : by === null ? <span className="text-[var(--text-4)]">—</span> : (
                           <span className={cn(by > 0 ? "text-[var(--success-text)]" : by < 0 ? "text-[var(--danger-500)]" : "text-[var(--text-3)]")}>
                             {by > 0 ? `up ${by}` : by < 0 ? `down ${-by}` : "no change"}
                           </span>

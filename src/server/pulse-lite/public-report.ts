@@ -9,6 +9,7 @@
 
 import { freeScanScore } from "@/server/pulse-lite/free-score";
 import { prisma } from "@/lib/prisma";
+import { unreadFromChecks, UNREAD_WHY } from "@/lib/pulse-unread";
 import { summarise, triage, type PublicTriage, type LiteCategorySummary } from "./public-scan";
 import { scoreGrade } from "@/lib/badge/pulse-badge";
 import type { PulseScanCheckInput } from "@/types/pulse";
@@ -22,6 +23,8 @@ export interface PublicReport {
   /** Host only — what a human recognises, and safe to put in a page title. */
   targetHost: string;
   score: number | null;
+  /** True when the site couldn't be opened, so there is nothing to score. */
+  unread?: boolean;
   /** "GOOD", "NEEDS WORK" … — the same band the badge and the internal report use. */
   band: string;
   techStack: string[];
@@ -64,7 +67,8 @@ export async function getPublicReport(id: string): Promise<PublicReport | null> 
   // formula here is how a public number starts quietly disagreeing with the paid one.
   // The free scan's cautious score, as on the widget (free-score.ts).
   const free = checks.length > 0 ? freeScanScore(checks) : null;
-  const score = free ? free.score : lite.healthScore;
+  const unread = unreadFromChecks(checks) !== null;
+  const score = unread ? null : free ? free.score : lite.healthScore;
 
   return {
     id: lite.id,
@@ -72,7 +76,8 @@ export async function getPublicReport(id: string): Promise<PublicReport | null> 
     targetUrl: lite.targetUrl,
     targetHost: lite.targetHost,
     score,
-    band: score == null ? "PENDING" : scoreGrade(score),
+    unread,
+    band: unread ? "COULDN'T OPEN IT" : score == null ? "PENDING" : scoreGrade(score),
     techStack: (lite.techStack as string[] | null) ?? [],
     // PulseLiteScan has no completedAt; updatedAt is set by the final authoritative
     // write in runPublicLiteScan, so it is the scan-finished time.
@@ -100,7 +105,7 @@ export function renderReportMarkdown(r: PublicReport): string {
   const lines: string[] = [
     `# Pulse report for ${r.targetHost}`,
     ``,
-    `Score: ${r.score ?? "—"}/100 — ${r.band}`,
+    r.unread ? `Score: none. ${UNREAD_WHY.site}` : `Score: ${r.score ?? "—"}/100 — ${r.band}`,
     r.scannedAt ? `Scanned: ${r.scannedAt}` : "",
     r.techStack.length > 0 ? `Detected stack: ${r.techStack.join(", ")}` : "",
     ``,

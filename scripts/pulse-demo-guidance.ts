@@ -9,9 +9,10 @@
  */
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { GUIDANCE } from "../src/server/pulse-checks/guidance";
+import { ecosystemOf } from "../src/server/pulse-checks/ecosystem";
+import { guidanceFor } from "../src/server/pulse-checks/guidance";
 import { RECORDED_NORTHWIND_CHECKS } from "../src/lib/demo/demo-pulse-recorded";
-import { RECORDED_CADENZA_CHECKS } from "../src/lib/demo/demo-pulse-recorded-cadenza";
+import { RECORDED_CADENZA_CHECKS, RECORDED_CADENZA_TECH_STACK } from "../src/lib/demo/demo-pulse-recorded-cadenza";
 import { RECORDED_FAIRWAY_CHECKS } from "../src/lib/demo/demo-pulse-recorded-fairway";
 
 const keys = new Set(
@@ -19,7 +20,12 @@ const keys = new Set(
     .filter((c) => c.status === "FAIL" || c.status === "WARN")
     .map((c) => c.checkKey),
 );
-const rows = [...keys].sort().filter((k) => GUIDANCE.has(k)).map((k) => `  ${k}: ${JSON.stringify(GUIDANCE.get(k))},`);
+// Cadenza is the one demo scan that read code, so the advice about code is in its language.
+const language = ecosystemOf({ techStack: RECORDED_CADENZA_TECH_STACK });
+const rows = [...keys].sort().flatMap((checkKey) => {
+  const g = guidanceFor({ checkKey, status: "FAIL" }, language);
+  return g ? [`  ${checkKey}: ${JSON.stringify(g)},`] : [];
+});
 
 writeFileSync(
   join(process.cwd(), "src/lib/demo/demo-pulse-guidance.ts"),

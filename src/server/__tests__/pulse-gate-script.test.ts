@@ -59,6 +59,14 @@ describe("the deploy gate script", () => {
     expect(args("--url https://a.test").compareTo).toBeUndefined();
   });
 
+  it("never prints a score for something Pulse could not open, or lets --min-score pass it", () => {
+    const none = verdict("INCONCLUSIVE", { healthScore: null });
+    expect(gate.summaryMarkdown(none, { code: 3, text: "x" }, args("--url u"))).toContain("couldn't open it");
+    const d = gate.decide(verdict("READY", { healthScore: null }), args("--url u --min-score 80"));
+    expect(d.code).toBe(4);
+    expect(d.text).toMatch(/no health score/);
+  });
+
   it("escapes what it prints for GitHub, because a scanned page wrote some of it", () => {
     const evil = { ...issue, problem: "x::error::\n::set-output name=a::b", fix: "100% <img src=x>" };
     const [line] = gate.annotations(verdict("READY", { issues: [evil] }), args("--url u"));

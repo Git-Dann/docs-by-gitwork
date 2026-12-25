@@ -228,7 +228,7 @@ const SOURCE_EXTENSION: Record<SnapshotShape, RegExp | null> = {
   // A plain web/service repo. This used to be null — the snapshot returned after
   // the round-0 probes and NO source was read, so the most common repo shape of
   // all was graded on filenames and HTTP responses alone. See web-repo-source.ts.
-  none: /\.(js|jsx|ts|tsx|mjs|cjs|py|rb|php|go|java|cs)$/i,
+  none: /\.(js|jsx|ts|tsx|mjs|cjs|vue|py|rb|php|go|java|cs)$/i,
 };
 
 /** Generated Dart (freezed/json_serializable/retrofit) — read a few, not hundreds. */

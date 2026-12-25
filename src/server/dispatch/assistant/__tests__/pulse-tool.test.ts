@@ -8,6 +8,7 @@ const getFindingStates = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({ prisma: { pulseScan: { findMany, findUniqueOrThrow } } }));
 vi.mock("../scope", () => ({ assertStillAllowed: vi.fn() }));
 vi.mock("@/server/pulse-findings", () => ({ getFindingStates }));
+vi.mock("@/server/pulse-project-access", () => ({ projectViewer: async (u: { id: string }) => ({ userId: u.id, clientIds: ["c1"] }) }));
 
 const { runTool, DISPATCH_TOOLS } = await import("../tools");
 const { sourceOfTool } = await import("@/lib/dispatch/sources");
@@ -47,6 +48,8 @@ describe("pulse_findings", () => {
     const out = await runTool(scope(["pulse"]), "pulse_findings", {}, ctx);
     expect(findMany.mock.calls[0]![0].where).toMatchObject({ workspaceId: "ws", clientId: "c1" });
     expect(findUniqueOrThrow.mock.calls[0]![0].where).toEqual({ id: "s3" });
+    // As the person asking, so a project they don't share gives them none of the team's decisions.
+    expect(getFindingStates).toHaveBeenCalledWith("s3", { userId: "u", clientIds: ["c1"] });
     expect(out.text).toContain("Score 71/100");
     expect(out.text).toContain("Release decision: BLOCKED");
     expect(out.text).toContain("Other scanned projects: Acme app.");

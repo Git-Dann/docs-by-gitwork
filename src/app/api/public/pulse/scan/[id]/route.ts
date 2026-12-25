@@ -1,6 +1,7 @@
 import { freeScanScore } from "@/server/pulse-lite/free-score";
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
+import { unreadFromChecks } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { summarise, triage, type PublicScanView } from "@/server/pulse-lite/public-scan";
 import type { PulseScanCheckInput } from "@/types/pulse";
@@ -70,14 +71,16 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     // The FREE scan's score: anything it couldn't judge counts as half marks, so a site it
     // could barely see doesn't score higher for it (free-score.ts).
     const free = checks.length > 0 ? freeScanScore(checks) : null;
-    const healthScore = free ? free.score : lite.healthScore;
+    const unread = unreadFromChecks(checks) !== null;
+    const healthScore = unread ? null : free ? free.score : lite.healthScore;
 
     const view: PublicScanView = {
       id: lite.id,
       status: lite.status,
       targetUrl: lite.targetUrl,
       healthScore,
-      scoreProvisional: free?.provisional ?? false,
+      unread,
+      scoreProvisional: !unread && (free?.provisional ?? false),
       scoreCoverage: free?.coverage ?? null,
       techStack: (lite.techStack as string[] | null) ?? [],
       totalChecks: checks.length,

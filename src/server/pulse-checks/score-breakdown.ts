@@ -5,9 +5,13 @@ import type {
   ScoreBreakdown,
   ScoreCategoryBreakdown,
 } from "@/types/pulse";
+import { issueIdOf } from "@/lib/pulse-issue-groups";
 import { WEIGHTED_CATEGORIES } from "./categories";
+import { NON_TECHNICAL_KEYS, defaultSeverity } from "./confidence";
+import { computePriority } from "./priority";
+import { isDerivedRestatement } from "./standards-derived";
 
-const SCORE_VERSION = "pulse-score-v3" as const;
+const SCORE_VERSION = "pulse-score-v4" as const;
 const POLICY_VERSION = "pulse-policy-v3" as const;
 
 /**
@@ -35,6 +39,7 @@ export const SCORE_INPUT_FIELDS = [
   "scoreEligible",
   "severity",
   "status",
+  "trustBucket",
 ] as const;
 
 const SEVERITY_WEIGHT: Record<PulseControlSeverity, number> = {
@@ -56,25 +61,8 @@ const CONFIDENCE_WEIGHT = { HIGH: 1, MEDIUM: 0.75, LOW: 0.4 } as const;
 export const UNKNOWN_STATUSES: ReadonlySet<string> = new Set(["INCONCLUSIVE", "ERROR", "NOT_TESTED", "EVIDENCE_REQUIRED"]);
 export const EXCLUDED_STATUSES: ReadonlySet<string> = new Set(["SKIPPED", "NOT_APPLICABLE"]);
 
-const CRITICAL_KEYS = new Set([
-  "ssl_valid", "supabase_rls_enforced", "no_service_role_key_exposed",
-  "no_exposed_env", "no_exposed_git", "outbound_target_ssrf_safe",
-  "auth_content_redaction",
-  "framework_known_exploited_version", "dependency_malicious_packages",
-]);
-const NON_TECHNICAL_KEYS = new Set([
-  "github_stars", "press_media", "press_coverage", "product_hunt_badge",
-  "public_roadmap", "social_media_links", "social_proof", "social_proof_numbers",
-  "customer_logo_wall", "named_customer_quotes", "affiliate_program",
-  "affiliate_programme_page", "bnpl_options", "crypto_payments",
-  "investor_backing_listed", "community_forum_slack", "newsletter_signup", "media_kit",
-]);
-
 function severityFor(check: PulseScanCheckInput): PulseControlSeverity {
-  if (check.severity) return check.severity;
-  if (CRITICAL_KEYS.has(check.checkKey)) return "CRITICAL";
-  if (check.category === "Security" || check.category === "AI Safety") return "HIGH";
-  return check.status === "WARN" ? "LOW" : "MEDIUM";
+  return check.severity ?? defaultSeverity(check);
 }
 
 function evidenceFor(check: PulseScanCheckInput): PulseEvidenceStrength {
@@ -97,10 +85,53 @@ function rounded(value: number): number {
   return Math.round(value * 10) / 10;
 }
 
+/** What each open issue takes off the ceiling, and where the ceiling starts. */
+export const CEILING = {
+  /** Kept of the ceiling for each issue to fix first, and each to fix next. */
+  fixFirst: 0.88,
+  fixNext: 0.95,
+  /** With anything to fix first the score is never green (green starts at 75). */
+  withFixFirst: 74,
+  /** With a confirmed critical failure, such as a live key in the code, it is red. */
+  withCritical: 49,
+} as const;
+
 /**
- * Score v3: severity, evidence and confidence are symmetric for every outcome;
- * correlated controls share weight; categories are capped to a fixed contribution;
- * unknown collector states lower completeness instead of improving product health.
+ * The highest score a product can have with what is open on it.
+ *
+ * An average can't do this job. About 200 checks pass on almost any working site, so a site with
+ * no HTTPS redirect, no CSP, no HSTS and no DMARC still averaged 98, and failing all four
+ * outright only took it to 96. The ceiling counts problems the way the reader's list does: one
+ * issue however many checks see it, and nice-to-haves never count.
+ */
+function ceilingFor(eligible: PulseScanCheckInput[]): { cap: number; reason: string; fixFirst: number; fixNext: number } {
+  const tierOf = new Map<string, "P1" | "P2">();
+  let critical = false;
+  for (const check of eligible) {
+    if (isDerivedRestatement(check.checkKey)) continue;
+    const { tier } = computePriority(check);
+    if (tier !== "P1" && tier !== "P2") continue;
+    const issue = issueIdOf(check.checkKey);
+    if (tier === "P1" || !tierOf.has(issue)) tierOf.set(issue, tier);
+    const confirmed = check.trustBucket ? check.trustBucket === "CONFIRMED" : check.confidence === "HIGH";
+    if (check.status === "FAIL" && confirmed && severityFor(check) === "CRITICAL") critical = true;
+  }
+  const fixFirst = [...tierOf.values()].filter((tier) => tier === "P1").length;
+  const fixNext = tierOf.size - fixFirst;
+  const cap = Math.min(
+    critical ? CEILING.withCritical : fixFirst > 0 ? CEILING.withFixFirst : 100,
+    Math.round(100 * CEILING.fixFirst ** fixFirst * CEILING.fixNext ** fixNext),
+  );
+  const open = [fixFirst > 0 && `${fixFirst} to fix first`, fixNext > 0 && `${fixNext} to fix next`].filter(Boolean).join(" and ");
+  return { cap, reason: critical ? `${open}, one of them critical` : open, fixFirst, fixNext };
+}
+
+/**
+ * Score v4: an average of every check, held down by what is still open.
+ *
+ * The average: severity, evidence and confidence are symmetric for every outcome; correlated
+ * controls share weight; categories are capped to a fixed contribution; unknown collector states
+ * lower completeness instead of improving product health. The ceiling: see `ceilingFor`.
  */
 export function computeScoreBreakdown(checks: PulseScanCheckInput[]): ScoreBreakdown {
   const eligible = checks.filter((check) =>
@@ -192,6 +223,9 @@ export function computeScoreBreakdown(checks: PulseScanCheckInput[]): ScoreBreak
       && (check.status === "FAIL" || check.status === "INCONCLUSIVE"),
   );
 
+  const ceiling = ceilingFor(eligible);
+  const held = Math.min(rawScore, ceiling.cap);
+
   const knownAndUnknown = observedPossible + unknownWeight;
   const completeness = knownAndUnknown === 0 ? 0 : rounded((observedPossible / knownAndUnknown) * 100);
   const lowerBound = knownAndUnknown === 0 ? 0 : Math.round((observedEarned / knownAndUnknown) * 100);
@@ -199,16 +233,18 @@ export function computeScoreBreakdown(checks: PulseScanCheckInput[]): ScoreBreak
 
   return {
     rawScore,
-    finalScore: targetContentBlocked ? 0 : rawScore,
+    finalScore: targetContentBlocked ? 0 : held,
     totalWeight: observedPossible,
     earnedWeight: observedEarned,
     byCategory: [...byCategoryAcc.values()].sort((a, b) => b.possible - a.possible),
-    capsApplied: targetContentBlocked ? [{ cap: 0, reason: checks.some((c) => c.checkKey === "repo_accessible" && c.status === "FAIL") ? "The repository could not be read" : "Target content was not inspectable" }] : [],
+    capsApplied: targetContentBlocked ? [{ cap: 0, reason: checks.some((c) => c.checkKey === "repo_accessible" && c.status === "FAIL") ? "The repository could not be read" : "Target content was not inspectable" }]
+      : ceiling.cap < rawScore ? [{ cap: ceiling.cap, reason: ceiling.reason }] : [],
+    openIssues: { fixFirst: ceiling.fixFirst, fixNext: ceiling.fixNext },
     scoreVersion: SCORE_VERSION,
     policyVersion: POLICY_VERSION,
     completeness,
-    lowerBound: targetContentBlocked ? 0 : Math.min(lowerBound, rawScore),
-    upperBound: targetContentBlocked ? 0 : Math.max(upperBound, rawScore),
+    lowerBound: targetContentBlocked ? 0 : Math.min(lowerBound, held),
+    upperBound: targetContentBlocked ? 0 : Math.min(ceiling.cap, Math.max(upperBound, rawScore)),
     unknownWeight,
     excludedCount,
   };

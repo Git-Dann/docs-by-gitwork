@@ -4,6 +4,7 @@ import { unstable_cache, revalidateTag } from "next/cache";
 import { normalisePlatformLinks } from "@/lib/platform-links";
 import { Prisma } from "@prisma/client";
 import { getClientLookupKey, normalizeClientName, slugifyClientName } from "@/lib/clients";
+import { realScore, scoreFacts } from "@/server/pulse-score-facts";
 import { prisma } from "@/lib/prisma";
 import { currentPlacementWhere } from "@/lib/staff";
 import { encryptNullable, decryptNullable } from "@/lib/encryption";
@@ -1620,6 +1621,8 @@ export async function getDerivedClientDetail(
       : Promise.resolve([]),
   ]);
 
+  const pulseFacts = await scoreFacts(pulseScans.map((s) => s.id));
+
   const bankSummary: ClientBankSummary | null = bank
     ? {
         onFile: true,
@@ -1747,7 +1750,7 @@ export async function getDerivedClientDetail(
     pulseScans: pulseScans.map((scan) => ({
       id: scan.id,
       projectName: scan.projectName,
-      healthScore: scan.healthScore,
+      healthScore: realScore(scan.healthScore, pulseFacts.get(scan.id)),
       status: scan.status,
       createdAt: scan.createdAt.toISOString(),
     })),

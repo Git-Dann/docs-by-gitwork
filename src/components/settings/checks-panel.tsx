@@ -100,7 +100,7 @@ export function ChecksPanel() {
   return (
     <SettingsCard
       title="Checks"
-      description="A check that's off still runs, but is marked Not tested and left out of the score."
+      description="A check you switch off still runs, but is marked Not tested and left out of the score. Checks marked Off by default are left out of scans unless you switch them on."
     >
       <div className="space-y-5">
         <div className="flex flex-wrap items-center gap-2">
@@ -240,7 +240,9 @@ function CheckRow({ check, stat, onEdit }: { check: CheckConfigRecord; stat?: Ch
             As {SEVERITY_LABELS[check.severityOverride]?.toLowerCase() ?? check.severityOverride}
           </Chip>
         ) : null}
-        {signal ? (
+        {check.defaultOff ? (
+          <Chip title={check.enabled ? "Usually off. You have switched it on." : "Left out of scans unless you switch it on"}>Off by default</Chip>
+        ) : signal ? (
           <Chip tone={signal.tone} title={signal.title}>
             {signal.label}
           </Chip>

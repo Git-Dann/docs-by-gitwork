@@ -30,6 +30,7 @@ export async function GET(
     inputGithubRepo: scan.inputGithubRepo,
     status: scan.status,
     healthScore: scan.healthScore,
+    unread: scan.unread ?? null,
     techStack: scan.techStack,
     completedAt: scan.completedAt,
     browserInsights: scan.browserInsights,

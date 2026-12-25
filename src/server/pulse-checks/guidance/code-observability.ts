@@ -5,13 +5,13 @@ export const CODE_OBSERVABILITY_GUIDANCE: GuidanceTable = {
   obs_x_log_levels: {
     problem: "Log messages do not say how serious they are",
     why: "When something breaks, the one line that explains it is buried among thousands of routine ones. Finding the cause takes longer while customers wait.",
-    fix: "Use a logger with levels in place of bare prints: `pino` or `winston` in Node, `logging` or `structlog` in Python, `log/slog` in Go. Write JSON to standard output, set the level from `LOG_LEVEL`, and keep `error` for things a person should look at. You should then be able to filter to errors only in your host's log viewer.",
+    fix: "Use a logger with levels in place of bare prints. Write JSON to standard output, set the level from `LOG_LEVEL`, and keep `error` for things a person should look at. You should then be able to filter to errors only in your host's log viewer.",
     effort: "M",
   },
   obs_x_no_secrets_in_logs: {
     problem: "A password, token or key looks like it is written to the logs",
     why: "Logs are copied to other services and read by more people than the database is. A login or key in there can be used by anyone who can see them.",
-    fix: "Remove the value from that log call and record an identifier instead, such as the user's ID. As a safety net, set redaction in the logger, for example `pino({ redact: [\"req.headers.authorization\", \"*.password\", \"*.token\"] })`. If real values were logged, delete those logs where you can and change the credentials.",
+    fix: "Remove the value from that log call and record an identifier instead, such as the user's ID. As a safety net, have the logger hide any field named `password`, `token` or `authorization`. If real values were logged, delete those logs where you can and change the credentials.",
     effort: "S",
   },
   obs_x_uncaught_handler: {
@@ -23,25 +23,25 @@ export const CODE_OBSERVABILITY_GUIDANCE: GuidanceTable = {
   obs_x_tracing: {
     problem: "Requests cannot be followed from one part of the system to the next",
     why: "When a page is slow, nobody can say whether the database, an outside service or your own code is to blame. Fixing it becomes guesswork.",
-    fix: "Add OpenTelemetry: `@opentelemetry/sdk-node` with `@opentelemetry/auto-instrumentations-node`, loaded before the app, or `@vercel/otel` in Next.js `instrumentation.ts`. Send traces by OTLP to a tool you already pay for. Sentry and Datadog tracing do the same job. Confirm that one request shows its database calls beneath it. For a single small service this can wait.",
+    fix: "Add OpenTelemetry's library for your language, started before the app, with its automatic instrumentation for your framework and database. Send traces by OTLP to a tool you already pay for. Sentry and Datadog tracing do the same job. Confirm that one request shows its database calls beneath it. For a single small service this can wait.",
     effort: "M",
   },
   obs_x_metrics_endpoint: {
     problem: "The service was not seen reporting any measurements of itself",
     why: "You cannot see traffic, errors or slowness building up, so the first sign of trouble is a complaint.",
-    fix: "Record request count, error count and duration per route, plus one or two figures for your own business. In Node use `prom-client` with `collectDefaultMetrics()` and serve `/metrics` on a private port, or send OpenTelemetry metrics by OTLP. Do not leave `/metrics` open to the internet. If your host already charts these figures, that may be enough.",
+    fix: "Record request count, error count and duration per route, plus one or two figures for your own business. Use the Prometheus client for your language and serve `/metrics` on a private port, or send OpenTelemetry metrics by OTLP. Do not leave `/metrics` open to the internet. If your host already charts these figures, that may be enough.",
     effort: "M",
   },
   obs_x_log_retention_config: {
     problem: "Log files can grow until the disk is full",
     why: "A full disk stops the whole service, often including the database. It tends to happen without warning, months after launch.",
-    fix: "Preferably write logs to standard output and let the platform store them. If files are needed, cap them: `winston-daily-rotate-file` with `maxSize: \"20m\"` and `maxFiles: \"14d\"`, Python's `RotatingFileHandler`, or `logrotate`. For Docker, set `logging: { options: { max-size: \"10m\", max-file: \"5\" } }`, because the default driver has no limit.",
+    fix: "Preferably write logs to standard output and let the platform store them. If files are needed, cap them by size and age, with your logger's own rotation or `logrotate`. For Docker, set `logging: { options: { max-size: \"10m\", max-file: \"5\" } }`, because the default driver has no limit.",
     effort: "S",
   },
   obs_x_startup_config_validation: {
     problem: "The service can start with settings missing",
     why: "A forgotten setting shows up only when a customer reaches the feature that needs it, such as payments or email, perhaps days after release.",
-    fix: "Check every required variable once when the service starts and stop with a clear message if one is missing. In Node, `z.object({ DATABASE_URL: z.url(), STRIPE_SECRET_KEY: z.string().min(1) }).parse(process.env)` using Zod 4; in Python, `pydantic-settings`. Remove one variable locally and confirm the service refuses to start and names it.",
+    fix: "Check every required variable once when the service starts and stop with a clear message if one is missing. Remove one variable locally and confirm the service refuses to start and names it.",
     effort: "S",
   },
   obs_x_dependency_health: {
@@ -53,7 +53,7 @@ export const CODE_OBSERVABILITY_GUIDANCE: GuidanceTable = {
   obs_depth_structured_redaction: {
     problem: "Nothing was found that strips personal data and secrets from logs",
     why: "Sooner or later someone logs a whole request or user record. Passwords, addresses or tokens then sit in a log service that many people can read.",
-    fix: "Set redaction once, where the logger is created: `pino({ redact: { paths: [\"req.headers.authorization\", \"req.headers.cookie\", \"*.password\", \"*.email\"], censor: \"[redacted]\" } })`, or a processor in Python's `structlog`. Remove any log call that passes a password or token directly. Add a test that logs a fake password and checks the output does not contain it.",
+    fix: "Set it once, where the logger is created: hide `authorization`, `cookie`, `password`, `token` and `email` wherever they appear. Remove any log call that passes a password or token directly. Add a test that logs a fake password and checks the output does not contain it.",
     effort: "S",
   },
   obs_depth_trace_sampling: {
@@ -65,7 +65,7 @@ export const CODE_OBSERVABILITY_GUIDANCE: GuidanceTable = {
   obs_depth_latency_histogram: {
     problem: "Response times do not appear to be recorded as a spread",
     why: "An average hides the people having a bad time. One in twenty customers could be waiting ten seconds while the average looks healthy.",
-    fix: "Record duration in a histogram, not a gauge or running average: `new client.Histogram({ name: \"http_request_duration_seconds\", labelNames: [\"method\", \"route\", \"status\"], buckets: [0.05, 0.1, 0.25, 0.5, 1, 2.5, 5] })`. Label with the route pattern, never the full URL. Then chart the 95th percentile with `histogram_quantile(0.95, ...)`.",
+    fix: "Record duration in a histogram, not a gauge or running average, named for example `http_request_duration_seconds`, with labels for method, route and status and buckets from 0.05 to 5 seconds. Label with the route pattern, never the full URL. Then chart the 95th percentile with `histogram_quantile(0.95, ...)`.",
     effort: "S",
   },
   obs_depth_slo_versioned: {
@@ -77,25 +77,25 @@ export const CODE_OBSERVABILITY_GUIDANCE: GuidanceTable = {
   obs_depth_release_markers: {
     problem: "Errors are not marked with the version that caused them",
     why: "When errors start, you cannot tell quickly which release to undo. That lengthens the outage.",
-    fix: "Pass the commit to your tools at build time: `Sentry.init({ release: process.env.GIT_SHA })`, or `OTEL_RESOURCE_ATTRIBUTES=service.version=$GIT_SHA` for OpenTelemetry. Send a deploy event from the release workflow so charts show a line at each release. Trigger a test error and check it names the current commit.",
+    fix: "Pass the commit to your tools at build time: the `release` option in Sentry's set-up, or `OTEL_RESOURCE_ATTRIBUTES=service.version=$GIT_SHA` for OpenTelemetry. Send a deploy event from the release workflow so charts show a line at each release. Trigger a test error and check it names the current commit.",
     effort: "S",
   },
   obs_depth_queue_metrics: {
     problem: "Nothing was found watching for background jobs piling up",
     why: "Emails, payments or exports can fall hours behind with no error shown anywhere. Customers notice first.",
-    fix: "Measure how many jobs are waiting and how old the oldest one is, and alert on the age. In BullMQ use `queue.getJobCounts()` and the timestamp of the first waiting job; for SQS use CloudWatch's `ApproximateAgeOfOldestMessage`. Alert on failed jobs too. Pause a worker in staging to prove the alert fires.",
+    fix: "Measure how many jobs are waiting and how old the oldest one is, and alert on the age. Most queue libraries can report both; for SQS use CloudWatch's `ApproximateAgeOfOldestMessage`. Alert on failed jobs too. Pause a worker in staging to prove the alert fires.",
     effort: "S",
   },
   obs_depth_slow_query_visibility: {
     problem: "Slow database queries do not appear to be recorded",
     why: "One slow query can make the whole product feel slow as your data grows. Without a record, nobody knows which one.",
-    fix: "In Postgres enable `pg_stat_statements` and set `log_min_duration_statement = 500`, which logs anything over half a second. In Prisma, use `log: [{ emit: \"event\", level: \"query\" }]` and log events whose `duration` is above your limit. Many managed databases already show this in their dashboard, in which case look at it weekly.",
+    fix: "In Postgres enable `pg_stat_statements` and set `log_min_duration_statement = 500`, which logs anything over half a second. In MySQL turn on the slow query log. Many managed databases already show this in their dashboard, in which case look at it weekly.",
     effort: "S",
   },
   obs_depth_utc_timestamps: {
     problem: "Times may be recorded in local time, not one shared standard",
     why: "When servers, databases and people are in different time zones, events appear in the wrong order. Clocks changing in spring and autumn can also shift bookings or reports by an hour.",
-    fix: "Record and store times in UTC: `new Date().toISOString()` in JavaScript, `datetime.now(timezone.utc)` in Python, and `timestamptz` columns in Postgres. Set `TZ=UTC` on servers. Convert to the person's own time zone only when showing it. For future appointments, also store the named zone, such as `Europe/London`.",
+    fix: "Record and store times in UTC, with `timestamptz` columns in Postgres and an ISO 8601 text such as `2026-05-02T09:30:00Z` in logs and replies. Set `TZ=UTC` on servers. Convert to the person's own time zone only when showing it. For future appointments, also store the named zone, such as `Europe/London`.",
     effort: "M",
   },
   error_monitoring: {
@@ -155,7 +155,7 @@ export const CODE_OBSERVABILITY_GUIDANCE: GuidanceTable = {
   synthetic_monitoring: {
     problem: "No automatic test of the live product was found",
     why: "The home page can load perfectly while sign-in or checkout is broken. A plain uptime check would not notice.",
-    fix: "Run one or two short Playwright scripts against the live site every few minutes, using Checkly, Datadog Synthetics or a scheduled GitHub Actions workflow. Sign in with a test account and go as far through checkout as you can without charging anyone. Alert after two failures in a row. Tests set up in a vendor's dashboard are not visible here.",
+    fix: "Run one or two short browser tests against the live site every few minutes, using Checkly, Datadog Synthetics or a scheduled GitHub Actions workflow. Sign in with a test account and go as far through checkout as you can without charging anyone. Alert after two failures in a row. Tests set up in a vendor's dashboard are not visible here.",
     effort: "M",
   },
   log_retention_policy: {

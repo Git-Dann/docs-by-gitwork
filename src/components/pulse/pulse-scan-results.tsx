@@ -113,7 +113,7 @@ export function PulseScanResults({ scan }: { scan: PulseScanRecord }) {
 
       {renderPlanOpportunitiesAndStack(v)}
 
-      {inTechnical && scan.competitorData && scan.healthScore !== null && (
+      {inTechnical && scan.competitorData && (
         <CompetitorsTab data={scan.competitorData} mainScore={scan.healthScore} />
       )}
 

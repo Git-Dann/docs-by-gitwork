@@ -5,6 +5,7 @@
 import { SIGN_OFF_QUESTIONS, latestSignOffs, signOffWords, type SignOff } from "@/lib/pulse-signoff";
 import { dataDiagram, systemDiagram } from "./diagram";
 import { guardWords } from "./routes";
+import { pageWord, unmappedWords } from "./unmapped";
 import { findingTaskHref } from "@/lib/pulse-findings";
 import { EFFORT_WORDS, TIER_WORDS, type PulseIssue } from "@/lib/pulse-issues";
 import type { CodeHealthReport } from "@/types/code-health";
@@ -58,7 +59,7 @@ const code = (s: string) => `\`${s.replace(/`/g, "'").replace(/\s+/g, " ")}\``;
 function areas(list: MapArea[]): string[] {
   return list.flatMap((a) => [
     `**${line(a.name)}** (${a.routes.length + a.more})`, "",
-    ...a.routes.map((r) => `- ${code(r.path)}${r.methods ? ` ${r.methods.join(", ")}` : ""} in ${code(r.file)}${r.guard ? `. ${line(guardWords(r.guard))}` : ""}`),
+    ...a.routes.map((r) => `- ${code(r.path)}${r.methods ? ` ${r.methods.join(", ")}` : ""} in ${code(r.file)}${r.note ? `. ${line(r.note)}` : ""}${r.guard ? `. ${line(guardWords(r.guard))}` : ""}`),
     ...(a.more ? [`- and ${a.more} more`] : []), "",
   ]);
 }
@@ -73,6 +74,7 @@ export function handoverMarkdown(h: HandoverInput): string {
     h.repo && `- **Code:** https://github.com/${h.repo}`,
     h.score !== null && `- **Pulse score:** ${h.score} out of 100${h.scannedAt ? `, scanned ${h.scannedAt.slice(0, 10)}` : ""}`,
     map && map.stack.length > 0 && `- **Built with:** ${map.stack.map((s) => `${s.name}${s.version ? ` ${s.version}` : ""}`).join(", ")}`,
+    map?.permissions?.length && `- **Asks its user for:** ${map.permissions.map((p) => p.name.toLowerCase()).join(", ")}`,
     `- **Full scan:** ${h.origin}/app/pulse/${h.scanId}`,
   ].filter(Boolean) as string[];
   out.push(...facts, "");
@@ -104,12 +106,16 @@ export function handoverMarkdown(h: HandoverInput): string {
 
   if (!map) return `${out.join("\n").trim()}\n`;
 
-  out.push("## How it fits together", "", "```mermaid", systemDiagram(map), "```", "");
+  const cannot = unmappedWords(map);
+  if (cannot) out.push(`## ${cannot.title}`, "", line(cannot.body), "");
+  // A drawing of a project Pulse could not read would be one box, and look like the answer.
+  if (!cannot?.all) out.push("## How it fits together", "", "```mermaid", systemDiagram(map), "```", "");
 
-  out.push("## Run it", "");
+  if (!cannot?.all || map.run.steps.length) out.push("## Run it", "");
   if (map.run.needs.length) out.push(`You need: ${map.run.needs.map(line).join(", ")}.`, "");
   map.run.steps.forEach((s, i) => out.push(`${i + 1}. ${code(s.command)}: ${s.what}`));
   if (map.run.other.length) out.push("", "Other commands:", "", ...map.run.other.map((s) => `- ${code(s.command)}: ${s.what}`));
+  if (map.run.files?.length) out.push("", "Not in the repository, so ask for them:", "", ...map.run.files.map((f) => `- ${code(f.path)}: ${line(f.what)}`));
   out.push("");
 
   if (map.gaps.length) out.push("## Not written down yet", "", ...map.gaps.map((g) => `- **${own(g.title)}.** ${own(g.fix)}`), "");
@@ -121,7 +127,7 @@ export function handoverMarkdown(h: HandoverInput): string {
   if (map.services.length) out.push("## Outside services", "", "Ask for access to each of these.", "", ...map.services.map((s) => `- **${line(s.name)}**: ${s.what} (${code(s.because)})`), "");
   if (map.settings.length) {
     out.push("## Settings", "", "Names only. Ask for the values; never put them in this file.", "", "| Setting | Used in | In the example file |", "| --- | --- | --- |",
-      ...map.settings.map((s) => `| ${code(s.name)} | ${s.files.map(code).join(", ") || "not found in the code"} | ${s.documented ? "Yes" : "No"} |`), "");
+      ...map.settings.map((s) => `| ${code(s.name)} | ${s.files.map(code).join(", ") || "not found in the code"}${s.how ? `, from ${line(s.how)}` : ""} | ${s.documented ? "Yes" : "No"} |`), "");
   }
   const people = map.models.filter((m) => m.personal?.length);
   if (people.length) {
@@ -135,7 +141,7 @@ export function handoverMarkdown(h: HandoverInput): string {
       ...(map.modelCount > 60 ? [`- and ${map.modelCount - 60} more in ${code(map.models[0].file)}`] : []), "");
   }
   if (map.jobs.length) out.push("## Runs on a schedule", "", ...map.jobs.map((j) => `- **${line(j.name)}**: ${line(j.when)} (${code(j.file)})`), "");
-  if (map.pages.length) out.push(`## Pages (${map.pageCount})`, "", ...areas(map.pages));
+  if (map.pages.length) out.push(`## ${pageWord(map)} (${map.pageCount})`, "", ...areas(map.pages));
   if (map.api.length) {
     out.push(`## API (${map.apiCount})`, "");
     if (map.openWrites?.length) {
@@ -145,6 +151,7 @@ export function handoverMarkdown(h: HandoverInput): string {
     out.push(...areas(map.api));
   }
   if (map.apps.length) out.push("## Apps and packages", "", ...map.apps.map((a) => `- ${code(a.path)}: ${line(a.name)}${a.what !== "App" && a.what !== "Package" ? `. ${line(a.what)}` : ""}`), "");
+  if (map.unread) out.push(`_Pulse does not read ${line(map.unread)} yet, so those are not listed here._`, "");
   if (!map.routesComplete || map.read.truncated) out.push(`_Pulse read ${map.read.files} of ${map.read.of} files this time, so something missing here may still exist._`, "");
   return `${out.join("\n").replace(/\n{3,}/g, "\n\n").trim()}\n`;
 }

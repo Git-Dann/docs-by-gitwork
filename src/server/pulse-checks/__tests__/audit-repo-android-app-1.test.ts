@@ -305,7 +305,7 @@ describe("android_metered_network — CONNECTED is not a metered gate; PASS is n
   it("does not accept setRequiredNetworkType(NetworkType.CONNECTED) (kickstarter WorkUtils.kt)", () => {
     const out = evaluateAndroidChecks(snapshot({
       "app/src/main/java/com/kickstarter/libs/utils/WorkUtils.kt":
-        `val baseConstraints = Constraints.Builder()\n        .setRequiredNetworkType(NetworkType.CONNECTED)\n        .build()`,
+        `val downloads = getSystemService(DownloadManager::class.java)\nval baseConstraints = Constraints.Builder()\n        .setRequiredNetworkType(NetworkType.CONNECTED)\n        .build()`,
     }));
     expect(find(out, "android_metered_network")?.status).toBe("WARN");
   });
@@ -333,7 +333,7 @@ describe("android_metered_network — CONNECTED is not a metered gate; PASS is n
 
   it("does not accept NetworkType.NOT_ROAMING (still allows cellular)", () => {
     const out = evaluateAndroidChecks(snapshot({
-      "app/src/main/java/Sync.kt": `val c = Constraints.Builder()\n        .setRequiredNetworkType(NetworkType.NOT_ROAMING)\n        .build()`,
+      "app/src/main/java/Sync.kt": `val player = ExoPlayer.Builder(ctx).build()\nval c = Constraints.Builder()\n        .setRequiredNetworkType(NetworkType.NOT_ROAMING)\n        .build()`,
     }));
     expect(find(out, "android_metered_network")?.status).toBe("WARN");
   });
@@ -356,7 +356,7 @@ describe("android_metered_network — CONNECTED is not a metered gate; PASS is n
 
   it("a WARN on the same thin sample stays LOW and inconclusive", () => {
     const out = evaluateAndroidChecks(snapshot(
-      { "app/src/main/java/org/schabi/newpipe/util/Other.java": `class Other { void go() { start(); } }` },
+      { "app/src/main/java/org/schabi/newpipe/util/Other.java": `class Other { ExoPlayer player; void go() { start(); } }` },
       thinPaths,
     ));
     const c = find(out, "android_metered_network");

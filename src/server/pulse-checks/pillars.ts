@@ -26,7 +26,8 @@
 //
 //   3. IT REUSES SCORE V3 DIRECTLY. Severity, evidence, confidence, correlation,
 //      unknown states and score eligibility are evaluated by computeScoreBreakdown,
-//      so the pillar and headline cannot apply different trust rules.
+//      so the pillar and headline cannot apply different trust rules. Each is held
+//      down by its own open issues; the headline by all of them, so it can be the lowest.
 //
 // The pillar weights are published in the report and in docs/pulse-pillars.md.
 // They are a JUDGEMENT — an agency shipping client software cares more about a
@@ -192,7 +193,13 @@ export interface PillarBreakdown {
  * Each pillar delegates to computeScoreBreakdown. Do not reimplement the formula
  * here: a pillar total that disagrees with the headline is worse than no rollup.
  */
-export function computePillarBreakdown(checks: PulseScanCheckInput[]): PillarBreakdown {
+export function computePillarBreakdown(
+  checks: PulseScanCheckInput[],
+  /** The version of the headline these sit beside. Before v4 it was the plain average, so they are too. */
+  headlineVersion: string = "pulse-score-v4",
+): PillarBreakdown {
+  const plainAverage = headlineVersion !== "pulse-score-v4";
+  const shown = (b: ReturnType<typeof computeScoreBreakdown>) => (plainAverage && b.finalScore > 0 ? b.rawScore : b.finalScore);
   const acc = new Map<PillarKey, { earned: number; possible: number; pass: number; warn: number; fail: number; excluded: number; score: number | null }>();
   for (const p of PILLARS) {
     const pillarChecks = checks.filter((check) => PILLAR_BY_CATEGORY.get(check.category)?.key === p.key);
@@ -204,7 +211,7 @@ export function computePillarBreakdown(checks: PulseScanCheckInput[]): PillarBre
       warn: pillarChecks.filter((check) => check.status === "WARN").length,
       fail: pillarChecks.filter((check) => check.status === "FAIL").length,
       excluded: pillarChecks.filter((check) => !["PASS", "WARN", "FAIL"].includes(check.status) || check.scoreEligible === false).length,
-      score: breakdown.totalWeight > 0 ? breakdown.finalScore : null,
+      score: breakdown.totalWeight > 0 ? shown(breakdown) : null,
     });
   }
 
@@ -239,7 +246,7 @@ export function computePillarBreakdown(checks: PulseScanCheckInput[]): PillarBre
     };
   });
 
-  const overall = applicableWeight === 0 ? null : computeScoreBreakdown(checks).finalScore;
+  const overall = applicableWeight === 0 ? null : shown(computeScoreBreakdown(checks));
 
   return {
     pillars,

@@ -1,5 +1,6 @@
 /** Fixes for a repository: containers, GitHub Actions, dependency updates and what is kept out of git. */
 
+import { ecosystemOf, type Ecosystem } from "@/server/pulse-checks/ecosystem";
 import type { RepoFacts, RepoFile } from "./facts";
 import { PLACEHOLDER, type EditPart, type FixDraft, type FixFile, type Generator, type KitContext, type Part } from "./types";
 
@@ -181,6 +182,11 @@ const BUILT: Record<string, string[]> = {
   composer: ["vendor"],
   cargo: ["target"],
   gomod: [],
+  gradle: [".gradle", "build"],
+  maven: ["target"],
+  nuget: ["bin", "obj"],
+  pub: [".dart_tool", "build"],
+  swift: [".build"],
 };
 
 function dockerignore(ctx: KitContext): FixDraft | null {
@@ -337,52 +343,108 @@ function pinned(repo: RepoFacts, action: string): string {
 
 const newWorkflow = (path: string, content: string): FixFile => ({ path: `.github/workflows/${path}`, language: "yaml", mode: "create", content });
 
+/** The steps that check one language, or null when the repository doesn't show how it is checked. */
+type CiSteps = { steps: string[]; must: string[] } | null;
+
+const atRoot = (repo: RepoFacts, ecosystem: string) => repo.ecosystems.some((x) => x.ecosystem === ecosystem && x.directory === "/");
+
+function nodeSteps(repo: RepoFacts): CiSteps {
+  const pm = repo.packageManager;
+  if (!pm || !(atRoot(repo, "npm") || atRoot(repo, "bun"))) return null;
+  const steps: string[] = [];
+  const must: string[] = [];
+  if (pm === "bun") steps.push(`      - uses: ${pinned(repo, "oven-sh/setup-bun")}`);
+  else {
+    if (pm === "pnpm") {
+      steps.push(`      - uses: ${pinned(repo, "pnpm/action-setup")}`);
+      if (!repo.nodeVersionFile || !/"packageManager"/.test(repo.files.find((f) => f.path === "package.json")?.text ?? "")) must.push('pnpm/action-setup reads the pnpm version from "packageManager" in package.json. Add that, or a version under with:.');
+    }
+    steps.push(`      - uses: ${pinned(repo, "actions/setup-node")}`, "        with:");
+    steps.push(repo.nodeVersionFile ? `          node-version-file: ${repo.nodeVersionFile}` : `          node-version: ${repo.nodeVersion ? `"${repo.nodeVersion}"` : "lts/*"}`);
+    if (repo.hasLockfile) steps.push(`          cache: ${pm}`);
+    if (!repo.nodeVersion && !repo.nodeVersionFile) must.push("The repository does not say which Node it needs, so this uses the current long-term one. Use the version you run in production.");
+  }
+  const install = { npm: repo.hasLockfile ? "npm ci" : "npm install", pnpm: "pnpm install --frozen-lockfile", yarn: "yarn install --immutable", bun: "bun install --frozen-lockfile" }[pm];
+  if (pm === "yarn") must.push("Yarn 1 wants --frozen-lockfile where this says --immutable.");
+  steps.push(`      - run: ${install}`);
+  const run = (s: string) => (s === "test" ? (pm === "bun" ? "bun run test" : `${pm} test`) : `${pm} run ${s}`);
+  const wanted = [["lint"], ["typecheck", "type-check", "check-types", "tsc"], ["test"], ["build"]].map((names) => names.find((n) => repo.scripts.includes(n))).filter((x): x is string => Boolean(x));
+  if (wanted.length === 0) return null;
+  steps.push(...wanted.map((s) => `      - run: ${run(s)}`));
+  const build = /"build"\s*:\s*"([^"]*)"/.exec(repo.files.find((f) => f.path === "package.json")?.text ?? "")?.[1] ?? "";
+  if (/prisma\s+(?:db\s+push|migrate)|migrate|deploy/i.test(build)) { steps.splice(steps.findIndex((s) => s.endsWith(run("build"))), 1); must.push(`Your build script also runs "${build.length > 80 ? `${build.slice(0, 80)}…` : build}", which changes a database or a server, so the build step is left out. Add one that only builds.`); }
+  else if (wanted.includes("build")) must.push("If the build or tests need environment variables, add made-up values under env:. Never use live keys here.");
+  return { steps, must };
+}
+
+function pythonSteps(repo: RepoFacts): CiSteps {
+  if (!atRoot(repo, "pip")) return null;
+  const files = repo.files.map((f) => f.path).concat(repo.otherFiles);
+  const pytest = repo.files.some((f) => /pytest/.test(f.text) && /requirements|pyproject|setup\.cfg|tox/.test(f.path));
+  if (!files.includes("requirements.txt") || (!pytest && !files.includes("manage.py"))) return null;
+  return {
+    steps: [`      - uses: ${pinned(repo, "actions/setup-python")}`, "        with:", '          python-version: "3.x"', "          cache: pip", "      - run: pip install -r requirements.txt", `      - run: ${pytest ? "python -m pytest" : "python manage.py test"}`],
+    must: ["Set python-version to the one you run in production."],
+  };
+}
+
+/** Laravel only: its test command is always the same. Any other PHP project's is not in the files Pulse keeps. */
+function laravelSteps(repo: RepoFacts): CiSteps {
+  if (!atRoot(repo, "composer") || !repo.frameworks.includes("Laravel")) return null;
+  return {
+    steps: [
+      `      - uses: ${pinned(repo, "shivammathur/setup-php")}`, "        with:", '          php-version: "8.4"', "          coverage: none",
+      "      - run: composer install --no-interaction --prefer-dist", "      - run: cp .env.example .env", "      - run: php artisan key:generate", "      - run: php artisan test",
+    ],
+    must: ["Set php-version to the one you run in production.", "The tests use the database in phpunit.xml. If that is not SQLite in memory, add the database under services: or the run fails."],
+  };
+}
+
+function goSteps(repo: RepoFacts): CiSteps {
+  return atRoot(repo, "gomod") ? { steps: [`      - uses: ${pinned(repo, "actions/setup-go")}`, "        with:", "          go-version-file: go.mod", "      - run: go vet ./...", "      - run: go test ./..."], must: [] } : null;
+}
+
+function rustSteps(repo: RepoFacts): CiSteps {
+  return atRoot(repo, "cargo") ? { steps: ["      - run: cargo test --locked"], must: [] } : null;
+}
+
+function rubySteps(repo: RepoFacts): CiSteps {
+  if (!atRoot(repo, "bundler")) return null;
+  const rspec = repo.files.some((f) => /Gemfile/.test(f.path) && /rspec/.test(f.text));
+  return {
+    steps: [`      - uses: ${pinned(repo, "ruby/setup-ruby")}`, "        with:", "          bundler-cache: true", `      - run: ${rspec ? "bundle exec rspec" : "bundle exec rake test"}`],
+    must: ["ruby/setup-ruby reads the version from .ruby-version. Add that file if there is none."],
+  };
+}
+
+/** Node first: a Laravel, Rails or Django page often needs the built scripts before its tests can load it. */
+const CI_STEPS: [Ecosystem, (repo: RepoFacts) => CiSteps][] = [
+  ["js", nodeSteps], ["python", pythonSteps], ["php", laravelSteps], ["go", goSteps], ["rust", rustSteps], ["ruby", rubySteps],
+];
+
+/** The language each package manager is for, and what to call it. */
+const MANAGERS: Record<string, [Ecosystem, string]> = {
+  npm: ["js", "JavaScript"], pip: ["python", "Python"], composer: ["php", "PHP"], bundler: ["ruby", "Ruby"],
+  gomod: ["go", "Go"], cargo: ["rust", "Rust"], maven: ["java", "Java"], gradle: ["java", "Java"], nuget: ["dotnet", ".NET"], pub: ["dart", "Dart"],
+};
+
 function ciFix(ctx: KitContext): FixDraft | null {
   const repo = ctx.facts?.repo;
   if (!repo || workflows(ctx).length > 0 || repo.otherFiles.some(isWorkflow)) return null;
   if (repo.otherFiles.concat(repo.files.map((f) => f.path)).some((p) => /^(?:\.gitlab-ci\.yml|\.circleci\/|azure-pipelines\.yml|bitbucket-pipelines\.yml|Jenkinsfile|\.travis\.yml)/.test(p))) return null;
-  const steps: string[] = [`      - uses: ${pinned(repo, "actions/checkout")}`, "        with:", "          persist-credentials: false"];
-  const must: string[] = [];
-  const root = (e: string) => repo.ecosystems.some((x) => x.ecosystem === e && x.directory === "/");
-  if (repo.packageManager && root("npm")) {
-    const pm = repo.packageManager;
-    if (pm === "bun") steps.push(`      - uses: ${pinned(repo, "oven-sh/setup-bun")}`);
-    else {
-      if (pm === "pnpm") {
-        steps.push(`      - uses: ${pinned(repo, "pnpm/action-setup")}`);
-        if (!repo.nodeVersionFile || !/"packageManager"/.test(repo.files.find((f) => f.path === "package.json")?.text ?? "")) must.push('pnpm/action-setup reads the pnpm version from "packageManager" in package.json. Add that, or a version under with:.');
-      }
-      steps.push(`      - uses: ${pinned(repo, "actions/setup-node")}`, "        with:");
-      steps.push(repo.nodeVersionFile ? `          node-version-file: ${repo.nodeVersionFile}` : `          node-version: ${repo.nodeVersion ? `"${repo.nodeVersion}"` : "lts/*"}`);
-      if (repo.hasLockfile) steps.push(`          cache: ${pm}`);
-      if (!repo.nodeVersion && !repo.nodeVersionFile) must.push("The repository does not say which Node it needs, so this uses the current long-term one. Use the version you run in production.");
-    }
-    const install = { npm: repo.hasLockfile ? "npm ci" : "npm install", pnpm: "pnpm install --frozen-lockfile", yarn: "yarn install --immutable", bun: "bun install --frozen-lockfile" }[pm];
-    if (pm === "yarn") must.push("Yarn 1 wants --frozen-lockfile where this says --immutable.");
-    steps.push(`      - run: ${install}`);
-    const run = (s: string) => (s === "test" ? (pm === "bun" ? "bun run test" : `${pm} test`) : `${pm} run ${s}`);
-    const wanted = [["lint"], ["typecheck", "type-check", "check-types", "tsc"], ["test"], ["build"]].map((names) => names.find((n) => repo.scripts.includes(n))).filter((x): x is string => Boolean(x));
-    if (wanted.length === 0) return null;
-    steps.push(...wanted.map((s) => `      - run: ${run(s)}`));
-    const build = /"build"\s*:\s*"([^"]*)"/.exec(repo.files.find((f) => f.path === "package.json")?.text ?? "")?.[1] ?? "";
-    if (/prisma\s+(?:db\s+push|migrate)|migrate|deploy/i.test(build)) { steps.splice(steps.findIndex((s) => s.endsWith(run("build"))), 1); must.push(`Your build script also runs "${build.length > 80 ? `${build.slice(0, 80)}…` : build}", which changes a database or a server, so the build step is left out. Add one that only builds.`); }
-    else if (wanted.includes("build")) must.push("If the build or tests need environment variables, add made-up values under env:. Never use live keys here.");
-  } else if (root("pip")) {
-    const files = repo.files.map((f) => f.path).concat(repo.otherFiles);
-    const req = files.includes("requirements.txt");
-    const pytest = repo.files.some((f) => /pytest/.test(f.text) && /requirements|pyproject|setup\.cfg|tox/.test(f.path));
-    if (!req || (!pytest && !files.includes("manage.py"))) return null;
-    steps.push(`      - uses: ${pinned(repo, "actions/setup-python")}`, "        with:", '          python-version: "3.x"', "          cache: pip", "      - run: pip install -r requirements.txt", `      - run: ${pytest ? "python -m pytest" : "python manage.py test"}`);
-    must.push("Set python-version to the one you run in production.");
-  } else if (root("gomod")) {
-    steps.push(`      - uses: ${pinned(repo, "actions/setup-go")}`, "        with:", "          go-version-file: go.mod", "      - run: go vet ./...", "      - run: go test ./...");
-  } else if (root("cargo")) {
-    steps.push("      - run: cargo test --locked");
-  } else if (root("bundler")) {
-    const rspec = repo.files.some((f) => /Gemfile/.test(f.path) && /rspec/.test(f.text));
-    steps.push(`      - uses: ${pinned(repo, "ruby/setup-ruby")}`, "        with:", "          bundler-cache: true", `      - run: ${rspec ? "bundle exec rspec" : "bundle exec rake test"}`);
-    must.push("ruby/setup-ruby reads the version from .ruby-version. Add that file if there is none.");
-  } else return null;
+  const main = ecosystemOf({ techStack: ctx.scan.techStack });
+  const found = CI_STEPS.flatMap(([ecosystem, write]) => { const w = write(repo); return w ? [{ ecosystem, ...w }] : []; })
+    .filter((w) => !main || w.ecosystem === main || w.ecosystem === "js");
+  // A Swift or PHP project with a package.json for its tooling needs its own tests run. A file
+  // that only checks the tooling would turn the finding green and test nothing.
+  if (found.length === 0 || (main && !found.some((w) => w.ecosystem === main))) return null;
+  const steps = [`      - uses: ${pinned(repo, "actions/checkout")}`, "        with:", "          persist-credentials: false", ...found.flatMap((w) => w.steps)];
+  const done = new Set(found.map((w) => w.ecosystem));
+  const left = Object.entries(MANAGERS).filter(([e, [ecosystem]]) => atRoot(repo, e) && !done.has(ecosystem)).map(([, [, name]]) => name);
+  const must = [
+    ...(left.length > 0 ? [`It does not run your ${list(left)} tests, because Pulse could not tell how they are run. Add that step.`] : []),
+    ...found.flatMap((w) => w.must),
+  ];
   return {
     title: "Run your checks on every pull request",
     why: "Nothing runs your tests or checks before a change is merged, so a mistake is found after release.",
@@ -435,6 +497,14 @@ function dependabot(ctx: KitContext): FixDraft | null {
   const all = repo ? repo.files.map((f) => f.path).concat(repo.otherFiles) : [];
   if (!repo || all.some((p) => /^\.github\/dependabot\.ya?ml$|(^|\/)renovate\.json5?$|^\.renovaterc/.test(p))) return null;
   const found = repo.ecosystems.filter((e) => DEPENDABOT.has(e.ecosystem));
+  const tech = (ctx.scan.techStack ?? []).join(" | ");
+  const must: string[] = [];
+  // Swift packages usually live inside the Xcode project, so there is no manifest among the files Pulse keeps.
+  if (/Swift Package Manager/.test(tech) && !found.some((e) => e.ecosystem === "swift")) {
+    found.push({ ecosystem: "swift", directory: "/" });
+    must.push("Under swift, set directory to the folder that holds your .xcodeproj, .xcworkspace or Package.swift, if it is not the top one.");
+  }
+  if (/CocoaPods/.test(tech)) must.push("Dependabot does not read a Podfile. For those libraries use Renovate, which does, or run pod outdated once a month.");
   if (all.some(isWorkflow) && !found.some((e) => e.ecosystem === "github-actions")) found.push({ ecosystem: "github-actions", directory: "/" });
   if (found.length === 0) return null;
   const byEco = new Map<string, string[]>();
@@ -454,8 +524,8 @@ function dependabot(ctx: KitContext): FixDraft | null {
       ]),
       "",
     ].join("\n") } }],
-    confidence: "ready",
-    mustCheck: [`It covers what Pulse found: ${names.join(", ")}. Small updates arrive together in one pull request; major ones come one at a time.`, "Also turn on Dependabot security updates in the repository's settings: those do not wait for the weekly run."],
+    confidence: must.length > 0 ? "check first" : "ready",
+    mustCheck: [...must, `It covers what Pulse found: ${names.join(", ")}. Small updates arrive together in one pull request; major ones come one at a time.`, "Also turn on Dependabot security updates in the repository's settings: those do not wait for the weekly run."],
     verify: ["On GitHub, open Insights, Dependency graph, Dependabot. Each entry should have run."],
   };
 }

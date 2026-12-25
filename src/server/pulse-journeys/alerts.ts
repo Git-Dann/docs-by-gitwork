@@ -24,13 +24,28 @@ export async function announceRecovery(journeyId: string, runId: string): Promis
   return tell(journeyId, runId, "recovered");
 }
 
-async function tell(journeyId: string, runId: string, what: "broke" | "recovered"): Promise<boolean> {
+/** Runs that couldn't be done, in a row, before anyone is told. One is a busy server or a restart. */
+const STUCK_AFTER = 3;
+
+/**
+ * "Sign in hasn't been able to run". A journey that never runs finds nothing, which looks the same
+ * as one that finds nothing wrong. Said once, and again only after it has run properly (store.ts).
+ */
+export async function announceStuck(journeyId: string): Promise<boolean> {
+  const runs = await prisma.pulseJourneyRun.findMany({ where: { journeyId, status: { not: "RUNNING" } }, orderBy: { startedAt: "desc" }, take: STUCK_AFTER, select: { id: true, status: true } });
+  if (runs.length < STUCK_AFTER || runs.some((r) => r.status !== "COULD_NOT_RUN")) return false;
+  const { count } = await prisma.pulseJourney.updateMany({ where: { id: journeyId, stuckAlertedAt: null }, data: { stuckAlertedAt: new Date() } });
+  if (count !== 1) return false;
+  return tell(journeyId, runs[0].id, "stuck");
+}
+
+async function tell(journeyId: string, runId: string, what: "broke" | "recovered" | "stuck"): Promise<boolean> {
   const journey = await prisma.pulseJourney.findUnique({ where: { id: journeyId } });
-  if (!journey || (what === "broke" ? !journey.notifyOnBreak : !journey.notifyOnRecovery)) return false;
+  if (!journey || (what === "recovered" ? !journey.notifyOnRecovery : !journey.notifyOnBreak)) return false;
   const run = await prisma.pulseJourneyRun.findUnique({ where: { id: runId }, select: { message: true } });
   const host = new URL(journey.baseUrl).host;
-  const title = what === "broke" ? `"${journey.name}" stopped working on ${host}` : `"${journey.name}" works again on ${host}`;
-  const body = what === "broke" ? `${run?.message ?? "A step failed."} It was tried twice.` : "Pulse walked through it and every step passed.";
+  const title = what === "stuck" ? `"${journey.name}" can't be checked on ${host}` : what === "broke" ? `"${journey.name}" stopped working on ${host}` : `"${journey.name}" works again on ${host}`;
+  const body = what === "stuck" ? `${run?.message ?? "Pulse couldn't run it."} That is ${STUCK_AFTER} times in a row, so nobody knows whether it still works. You won't be told again until it has run.` : what === "broke" ? `${run?.message ?? "A step failed."} It was tried twice.` : "Pulse walked through it and every step passed.";
   const path = `/app/pulse/projects/${encodeTargetKey(journey.targetKey)}?journey=${journey.id}`;
   const appUrl = process.env.NEXTAUTH_URL ?? "";
   const link = appUrl ? `${appUrl}${path}` : null;

@@ -57,8 +57,8 @@ export function categoryScore(checks: PulseScanCheckRecord[]): number {
  * snapshot would be correct exactly once. (Opposite call from Countermark, which
  * freezes because it records what was true at a moment.)
  */
-export function PillarStrip({ checks, num }: { checks: PulseScanCheckRecord[]; num: string }) {
-  const { pillars, dropped } = computePillarBreakdown(checks as unknown as PulseScanCheckInput[]);
+export function PillarStrip({ checks, headline, scoreVersion, num }: { checks: PulseScanCheckRecord[]; headline: number | null; scoreVersion?: string; num: string }) {
+  const { pillars, dropped } = computePillarBreakdown(checks as unknown as PulseScanCheckInput[], scoreVersion ?? "older");
   const scored = pillars.filter((pillar) => pillar.score !== null);
   if (scored.length === 0) return null;
 
@@ -67,20 +67,19 @@ export function PillarStrip({ checks, num }: { checks: PulseScanCheckRecord[]; n
       <div className="widget-header">
         <span className="widget-header-label">{`${num} // WHERE IT STANDS`}</span>
         <span className="widget-header-right">
-          {dropped.length > 0 ? `${scored.length} of ${pillars.length} apply` : "published weights"}
+          {dropped.length > 0 ? `${scored.length} of ${pillars.length} apply` : "each out of 100"}
         </span>
       </div>
       <div className="widget-body">
+        {/* Six areas in the 80s over a 50 looks like a mistake unless something says why. */}
+        {headline !== null && scored.every((pillar) => pillar.score! > headline) && (
+          <p className="mb-4 text-xs leading-5 text-[var(--text-3)]">Each area is held down only by its own open problems. The overall score is held down by all of them, so it is lower.</p>
+        )}
         <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 lg:grid-cols-3">
           {scored.map((pillar) => (
             <div key={pillar.key}>
-              <div className="flex items-baseline justify-between gap-2">
-                <p className="widget-data-label truncate" title={pillar.question}>{pillar.label}</p>
-                {/* The weight it ACTUALLY carried, after dropped pillars were
-                    redistributed — not the published one, which would be a
-                    different number from the one that produced this score. */}
-                <span className="shrink-0 font-mono text-[10px] text-[var(--text-4)]">{pillar.effectiveWeight}%</span>
-              </div>
+              {/* No weights: a share beside each of these read as if they added up to the score. */}
+              <p className="widget-data-label truncate" title={pillar.question}>{pillar.label}</p>
               <div className="mt-1 flex items-baseline gap-2">
                 <span className="font-serif text-2xl font-bold leading-none tabular-nums text-[var(--text-1)]">{pillar.score}</span>
                 <span className="font-mono text-[10px] text-[var(--text-4)]">
@@ -109,7 +108,7 @@ export function PillarStrip({ checks, num }: { checks: PulseScanCheckRecord[]; n
           <p className="mt-4 border-t border-[var(--border-2)] pt-3 text-xs text-[var(--text-3)]">
             <span className="widget-data-label">Not assessed</span>{" "}
             {pillars.filter((pillar) => pillar.score === null).map((pillar) => pillar.label).join(" · ")}
-            {" — nothing applicable to this project type ran, so their points were shared across the pillars that did apply rather than counting against the score."}
+            {": nothing here applies to this project, so it does not count against the score."}
           </p>
         )}
       </div>

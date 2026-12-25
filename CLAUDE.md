@@ -214,6 +214,8 @@ API_KEY=""             # never NEXT_PUBLIC_API_KEY: no longer accepted (§353). 
 # GitHub — required for Pulse repo scans. Read only: Pulse never writes to a repo (§470)
 GITHUB_TOKEN=""        # PAT with repo + metadata read permissions
 
+HEADLESS_BROWSER_LIMIT="" # optional: how many browsers may run at once in one process. Default 6 (§500)
+
 # Encryption — used by the client onboarding flow to encrypt bank details
 # at rest (AES-256-GCM via src/lib/encryption.ts). Generate with:
 #   openssl rand -base64 32
@@ -1294,3 +1296,4 @@ be resolved by reading. Do not renumber either one.
 - **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
 - **§498** — Next.js 16, built with Turbopack
 - **§499** — Pulse's typing check types a field again when a pop-up swallowed letters
+- **§500** — Pulse: a stricter score, leaked keys first, handovers for apps and Laravel, advice in the project's language, and guests kept out of the team's decisions

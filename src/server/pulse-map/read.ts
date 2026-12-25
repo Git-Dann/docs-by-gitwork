@@ -4,6 +4,8 @@ import { buildIssues } from "@/lib/pulse-issues";
 import { parseGithubRepo, safeGithubRequest } from "@/lib/github";
 import { withWorkspaceGithub } from "@/server/github-scope";
 import { getSignOffs } from "@/server/pulse-signoff";
+import { projectViewer } from "@/server/pulse-project-access";
+import type { EffectiveUser } from "@/server/auth/effective-user";
 import { handoverMarkdown } from "@/lib/pulse-map/handover";
 import { isExternalRole } from "@/types/auth";
 import type { PulseScanRecord } from "@/types/pulse";
@@ -37,10 +39,10 @@ export async function commitsSinceScan(scanId: string, workspaceId: string): Pro
 }
 
 /** The document the Handover tab downloads, for a tool that reads it instead (the MCP). */
-export async function scanHandover(scan: PulseScanRecord, found: { states: FindingState[]; tasks: FindingTask[] }, workspaceId: string, role: string): Promise<string> {
+export async function scanHandover(scan: PulseScanRecord, found: { states: FindingState[]; tasks: FindingTask[] }, user: EffectiveUser): Promise<string> {
   return handoverMarkdown({
     projectName: scan.projectName, url: scan.inputUrl, repo: scan.inputGithubRepo, score: scan.healthScore, scannedAt: scan.completedAt,
-    issues: buildIssues(scan.checks, found.states, found.tasks), map: await scanProductMap(scan.id, workspaceId, role),
-    health: scan.codeHealth ?? null, origin: (process.env.NEXTAUTH_URL ?? "https://foundry.gitwork.co.uk").replace(/\/$/, ""), scanId: scan.id, signOffs: await getSignOffs(scan.id),
+    issues: buildIssues(scan.checks, found.states, found.tasks), map: await scanProductMap(scan.id, user.workspaceId, user.role),
+    health: scan.codeHealth ?? null, origin: (process.env.NEXTAUTH_URL ?? "https://foundry.gitwork.co.uk").replace(/\/$/, ""), scanId: scan.id, signOffs: await getSignOffs(scan.id, await projectViewer(user)),
   });
 }

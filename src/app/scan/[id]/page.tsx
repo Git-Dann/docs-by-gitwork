@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { UNREAD_WHY, UNREAD_WORDS } from "@/lib/pulse-unread";
 import { getPublicReport, renderReportMarkdown } from "@/server/pulse-lite/public-report";
 import { getPulseEmbedWorkspaceConfig } from "@/server/pulse-embed-workspace";
 import { ScanEnquiry } from "./enquiry";
@@ -35,8 +36,8 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const report = await getPublicReport(id);
   if (!report) return { title: "Report not found · Gitwork Pulse", robots: { index: false, follow: false } };
   return {
-    title: `${report.targetHost} scored ${report.score ?? "—"}/100 · Gitwork Pulse`,
-    description:
+    title: report.unread ? `${report.targetHost} could not be opened · Gitwork Pulse` : `${report.targetHost} scored ${report.score ?? "—"}/100 · Gitwork Pulse`,
+    description: report.unread ? UNREAD_WHY.site :
       `A free Pulse scan of ${report.targetHost}: ${report.measured} checks measured, `
       + `${report.triage.actionable.length} to fix, ${report.triage.notEstablished.length} that could not be established.`,
     robots: { index: false, follow: false },
@@ -93,6 +94,9 @@ export default async function PublicScanPage({ params }: { params: Promise<{ id:
       </p>
 
       {/* Score — plain text in the server-rendered HTML, no JS required to read it. */}
+      {report.unread ? (
+        <p style={{ fontFamily: SERIF, fontSize: 28, lineHeight: 1.2, margin: 0 }}>{UNREAD_WORDS.site}</p>
+      ) : (
       <div style={{ display: "flex", alignItems: "baseline", gap: 12, flexWrap: "wrap" }}>
         <span style={{ fontFamily: SERIF, fontSize: 56, lineHeight: 1, color: colour, fontVariantNumeric: "tabular-nums" }}>
           {report.score ?? "—"}
@@ -102,7 +106,13 @@ export default async function PublicScanPage({ params }: { params: Promise<{ id:
           {report.band}
         </span>
       </div>
+      )}
 
+      {report.unread && (
+        <p style={{ fontSize: 14, color: "#374151", margin: "12px 0 0", lineHeight: 1.6 }}>
+          {UNREAD_WHY.site} It may be blocking automated visitors, or have been down at the time.
+        </p>
+      )}
       <p style={{ fontSize: 14, color: "#374151", margin: "16px 0 0", lineHeight: 1.6 }}>
         <strong>{report.measured}</strong> checks measured — {report.pass} passed, {report.warn} warnings,{" "}
         {report.fail} failures{report.inconclusive > 0 && <> , {report.inconclusive} inconclusive</>}.{" "}

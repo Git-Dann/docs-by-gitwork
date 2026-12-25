@@ -6,19 +6,19 @@ export const PLATFORM_API_GUIDANCE: GuidanceTable = {
   "api_x_input_validation_schema": {
     problem: "Data sent to the server is not visibly checked against set rules",
     why: "Unexpected input can crash a page, save broken records, or change a field the person should not control, such as their own role.",
-    fix: "Describe each request with a schema and reject anything that does not fit: `const data = schema.parse(await req.json())` with Zod in Next.js, `zValidator` in Hono, or a Pydantic model in FastAPI. Return 400 with the field at fault, and pass only the parsed data to the database, never the raw body. Start with routes that change accounts, money or permissions.",
+    fix: "Describe each request with a schema and reject anything that does not fit, using your framework's own validation. Return 400 with the field at fault, and pass only the checked data to the database, never the raw body. Start with routes that change accounts, money or permissions.",
     effort: "M",
   },
   "api_x_pagination": {
     problem: "Lists appear to be returned in full, without pages",
     why: "This works with test data and slows down as customers add more. Eventually a busy customer's page times out, and it is usually your largest customer.",
-    fix: "Return a limited number of rows with a way to ask for more: in Prisma `findMany({ take: 50, cursor: { id }, skip: 1, orderBy: { id: \"asc\" } })`, or `.range(0, 49)` in Supabase. Include a `nextCursor` in the reply. Load a list with 10,000 test rows to confirm it stays quick. Lists that are always short need no change.",
+    fix: "Return a limited number of rows with a way to ask for more: order by a stable column, take 50, and accept the last row's id as the starting point for the next page. Include a `nextCursor` in the reply. Load a list with 10,000 test rows to confirm it stays quick. Lists that are always short need no change.",
     effort: "M",
   },
   "api_x_idempotency": {
     problem: "Repeating a request may carry out the action twice",
     why: "When a phone loses signal, apps try again. Without a safeguard the customer can be charged twice or end up with two orders.",
-    fix: "Accept an `Idempotency-Key` header on requests that create or charge, and return the first result when the same key arrives again. Pass one to Stripe too: `stripe.paymentIntents.create(params, { idempotencyKey: order.id })`. Have the client create the key once per attempt by the person, not once per retry. Send the same request twice and confirm one record exists.",
+    fix: "Accept an `Idempotency-Key` header on requests that create or charge, and return the first result when the same key arrives again. Pass one to your payment provider too, made from the order's id. Have the client create the key once per attempt by the person, not once per retry. Send the same request twice and confirm one record exists.",
     effort: "M",
   },
   "api_x_versioning": {
@@ -30,25 +30,25 @@ export const PLATFORM_API_GUIDANCE: GuidanceTable = {
   "api_x_timeout_on_outbound": {
     problem: "Calls to other services have no visible time limit",
     why: "If a service you rely on hangs, your customers' pages hang with it, and enough stuck requests can bring down the whole site.",
-    fix: "Give every outside call a limit: `fetch(url, { signal: AbortSignal.timeout(10_000) })`, `axios.create({ timeout: 10_000 })`, or `requests.get(url, timeout=10)` in Python. Decide what the customer sees when it is reached. Test by pointing the call at an address that never answers and checking your page still responds.",
+    fix: "Give every outside call a limit, such as 10 seconds, in the options of your HTTP client. Decide what the customer sees when it is reached. Test by pointing the call at an address that never answers and checking your page still responds.",
     effort: "S",
   },
   "api_x_retry_backoff": {
     problem: "Failed calls appear to be retried straight away",
     why: "Repeating at once hits a struggling service harder and can keep it down for longer. It can also use up your own allowance with that provider.",
-    fix: "Wait longer after each failure, with some randomness, and stop after about 3 to 5 tries: `await sleep(Math.random() * Math.min(30_000, 500 * 2 ** attempt))`. Libraries such as `p-retry` or Python's `tenacity` do it for you. Retry only timeouts, 429 and 5xx, honour `Retry-After`, and never blindly repeat a payment.",
+    fix: "Wait longer after each failure, with some randomness, and stop after about 3 to 5 tries. Many HTTP clients have this as an option. Retry only timeouts, 429 and 5xx, honour `Retry-After`, and never blindly repeat a payment.",
     effort: "S",
   },
   "api_depth_response_schema": {
     problem: "API responses are not visibly checked before they are sent",
     why: "Private fields can slip into a reply when a new column is added to the database, and nobody notices because the page still looks right.",
-    fix: "Choose the fields you return rather than sending the whole record: a Prisma `select`, or `publicUserSchema.parse(user)`, since a Zod object drops keys it does not list. FastAPI does this with `response_model`. Start with anything returning users or accounts, and test that `passwordHash` and internal notes never appear.",
+    fix: "Choose the fields you return rather than sending the whole record: select only those columns, or pass the result through a response type that drops everything else. Start with anything returning users or accounts, and test that password hashes and internal notes never appear.",
     effort: "M",
   },
   "api_depth_page_size_cap": {
     problem: "No upper limit was found on how many records can be requested",
     why: "Someone could ask for a million rows at once, slowing the service for everyone, or copy your whole catalogue in one go.",
-    fix: "Limit the size on the server whatever is asked for: `const limit = Math.min(Math.max(Number(query.limit) || 50, 1), 100)`, or `z.coerce.number().int().min(1).max(100).default(50)`. Note the maximum in your API docs. Test with `?limit=1000000`: you should get 100 rows or a clear 400.",
+    fix: "Limit the size on the server whatever is asked for: at least 1, at most 100, and 50 when nothing is given. Note the maximum in your API docs. Test with `?limit=1000000`: you should get 100 rows or a clear 400.",
     effort: "S",
   },
   "api_depth_cursor_validation": {
@@ -60,19 +60,19 @@ export const PLATFORM_API_GUIDANCE: GuidanceTable = {
   "api_depth_conditional_requests": {
     problem: "The code does not show a way to skip sending unchanged data",
     why: "Nice to have: when nothing has changed, the server can say so instead of sending everything again. That saves time and data for people on phones.",
-    fix: "Send an `ETag` header on large or often repeated reads, and answer 304 with no body when `If-None-Match` matches. Express already does this for `res.json` and `res.send`, so check a live response first. Use `Cache-Control: private, no-cache` for signed-in data so it is always checked again. Confirm a repeat request returns 304.",
+    fix: "Send an `ETag` header on large or often repeated reads, and answer 304 with no body when `If-None-Match` matches. Some frameworks already do this, so check a live response first. Use `Cache-Control: private, no-cache` for signed-in data so it is always checked again. Confirm a repeat request returns 304.",
     effort: "M",
   },
   "api_depth_request_deadline": {
     problem: "Requests to the server have no visible overall time limit",
     why: "A few very slow requests can use up every available connection, so all your customers wait even though only one page is at fault.",
-    fix: "Set a limit where requests arrive: `export const maxDuration = 30` on Vercel, `proxy_read_timeout 30s` in nginx, or `connect-timeout` middleware in Express. Give the database one as well, such as `statement_timeout = '15s'` in Postgres. Move longer work to a background job. If your host already enforces a limit, note its value.",
+    fix: "Set a limit where requests arrive, such as `proxy_read_timeout 30s` in nginx or your app server's own timeout. Give the database one as well, such as `statement_timeout = '15s'` in Postgres. Move longer work to a background job. If your host already enforces a limit, note its value.",
     effort: "S",
   },
   "api_depth_webhook_replay_window": {
     problem: "Old webhook messages may be accepted again",
     why: "Someone who gets hold of one genuine message could send it again later, repeating a payment or an update. Checking its age closes that gap.",
-    fix: "Use the provider's own verifier, which checks age as well as signature: `stripe.webhooks.constructEvent` allows 5 minutes by default, and Svix's `wh.verify` does the same. For your own webhooks, sign the timestamp together with the body and reject anything older than 5 minutes. Store the event ID too, so a quick repeat is ignored.",
+    fix: "Use the provider's own library to verify webhooks, because it checks age as well as signature: Stripe's allows 5 minutes by default, and Svix's does the same. For your own webhooks, sign the timestamp together with the body and reject anything older than 5 minutes. Store the event ID too, so a quick repeat is ignored.",
     effort: "S",
   },
   "api_depth_idempotency_persisted": {
@@ -84,13 +84,13 @@ export const PLATFORM_API_GUIDANCE: GuidanceTable = {
   "api_depth_contract_validation_ci": {
     problem: "The API description is not visibly checked for breaking changes",
     why: "A renamed field can break a customer's integration or your own mobile app without any test failing. An automatic comparison catches it before release.",
-    fix: "Keep an OpenAPI or GraphQL schema in the repository and add a CI step: `oasdiff breaking base.yaml openapi.yaml --fail-on ERR` for REST, or `graphql-inspector diff` for GraphQL, and `spectral lint openapi.yaml` for mistakes. If only your own website uses the API and both ship together, shared TypeScript types may be enough.",
+    fix: "Keep an OpenAPI or GraphQL schema in the repository and add a CI step that compares it with the last release: `oasdiff breaking base.yaml openapi.yaml --fail-on ERR` for REST, or `graphql-inspector diff` for GraphQL. If only your own website uses the API and both ship together, you can leave this.",
     effort: "M",
   },
   "pulse_request_body_limit": {
     problem: "No size limit was found on data sent to the server",
     why: "Someone could send a very large request to fill the server's memory and slow or stop the site for everyone.",
-    fix: "Set one limit for ordinary requests, for example `express.json({ limit: \"100kb\" })`, `bodyLimit: 1048576` in Fastify, or `client_max_body_size 1m;` in nginx. Allow more only on upload routes, or send files straight to storage with a signed link. Your host may already cap it; Vercel Functions stop at 4.5 MB. Post a file over the limit and expect 413.",
+    fix: "Set one limit for ordinary requests, such as 1 MB, in your framework, or with `client_max_body_size 1m;` in nginx. Allow more only on upload routes, or send files straight to storage with a signed link. Your host may already cap it. Post a file over the limit and expect 413.",
     effort: "S",
   },
   // ── Read from live responses ─────────────────────────────────────────────

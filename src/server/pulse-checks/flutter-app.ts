@@ -22,6 +22,7 @@ import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import { playTargetFloor, PLAY_TARGET_SDK_FLOOR } from "./android-app";
 import { isVendoredPath, stripCStyleComments, type RepoSnapshot } from "./native-mobile";
+import { loadsRemoteImages, movesLargeFiles, NO_LARGE_TRANSFERS, NO_REMOTE_IMAGES } from "./heavy-use";
 
 const SOUND_ABSENCE_COVERAGE = 0.3;
 const INCONCLUSIVE_NOTE =
@@ -418,14 +419,17 @@ function performanceChecks(ctx: FlutterContext): PulseScanCheckInput[] {
   const imageCache = /cached_network_image|CachedNetworkImage|flutter_cache_manager/i.test(
     `${ctx.dart}\n${ctx.pubspec}`,
   );
+  const remoteImages = loadsRemoteImages(ctx.dart);
   checks.push(
     absence(ctx, {
       category: C,
       checkKey: "flutter_image_cache",
       label: "Image caching in place",
-      status: imageCache ? "PASS" : "WARN",
+      status: imageCache ? "PASS" : remoteImages ? "WARN" : "SKIPPED",
       detail: imageCache
         ? "A caching image loader is in use, so images are not refetched on every appearance."
+        : !remoteImages
+        ? NO_REMOTE_IMAGES
         : "No image caching detected. Flutter's `Image.network` caches only in memory, so scrolling back through a feed refetches full-size images — expensive on a metered connection. Use `cached_network_image`.",
     }),
   );
@@ -464,13 +468,16 @@ function performanceChecks(ctx: FlutterContext): PulseScanCheckInput[] {
     ctx.dartRaw,
     /^\s*\/\/[^\n]*(ConnectivityResult\.mobile|isMobileData|MobileData)/im,
   );
+  const largeFiles = movesLargeFiles(ctx.dart, ctx.pubspec);
   const status = commentedGuards > 0 && !guardsCellular
     ? "FAIL"
     : commentedGuards > 0
       ? "WARN"
       : guardsCellular
         ? "PASS"
-        : "WARN";
+        : largeFiles
+          ? "WARN"
+          : "SKIPPED";
   checks.push(
     absence(ctx, {
       category: C,
@@ -484,6 +491,8 @@ function performanceChecks(ctx: FlutterContext): PulseScanCheckInput[] {
             ? `Cellular/metered guards are present in some paths but COMMENTED OUT in others (${commentedGuards} commented line${commentedGuards !== 1 ? "s" : ""}). Metered-data handling is therefore partial: whichever path had its guard disabled — typically downloads — now transfers on cellular regardless of the user's setting, while other screens still respect it. Inconsistent is worse than either, because the setting appears to work.`
             : guardsCellular
               ? "Cellular/metered connections are detected and gated on before heavy transfers."
+              : !largeFiles
+              ? NO_LARGE_TRANSFERS
               : checksConnectivity
                 ? "Connectivity is checked, but only for online/offline — nothing distinguishes a metered cellular link from wifi, so large downloads and high-bitrate playback proceed identically on both."
                 : "No connectivity or metered-network handling detected. Large transfers will behave identically on wifi and cellular.",

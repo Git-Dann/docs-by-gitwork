@@ -29,6 +29,8 @@ function matches(row: Row, where: Row): boolean {
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // The stored score breakdowns (pulse-score-facts.ts): all scored by the current rules.
+    $queryRaw: vi.fn(async () => db.scans.map((s) => ({ id: s.id, healthScore: s.healthScore, inputType: "URL", scoreVersion: computeScoreBreakdown([]).scoreVersion, capsApplied: [] }))),
     pulseScan: {
       findUnique: vi.fn(async () => db.scan),
       findFirst: vi.fn(async ({ where }: { where: Row }) => (matches(db.scan, where) ? db.scan : null)),
@@ -69,6 +71,7 @@ vi.mock("@/server/pulse-lite/run-lite-scan", () => ({
 }));
 
 import { createPulseScanRecord, getPulsePortfolio, runAnalysis } from "@/server/pulse";
+import { computeScoreBreakdown } from "@/server/pulse-checks/score-breakdown";
 
 beforeEach(() => {
   db.checks = [];
@@ -105,6 +108,20 @@ describe("Pulse overview", () => {
     db.monitors = [{ inputUrl: "https://example.com", inputGithubRepo: null, isActive: true, lastHealthScore: 40, alertThreshold: 10 }];
     const [entry] = await getPulsePortfolio("ws1");
     expect(entry.monitor).toEqual({ active: true, alerting: true });
+  });
+});
+
+describe("an address with tracking tags", () => {
+  const tagged = "https://example.com/p?id=12&utm_source=ad&srsltid=x";
+  it("is stored and scanned without them, whoever starts the scan", async () => {
+    await expect(createPulseScanRecord({ projectName: "E", inputType: "URL", inputUrl: tagged, workspaceId: "ws1" })).rejects.toThrow("stop-after-create");
+    expect(db.created?.inputUrl).toBe("https://example.com/p?id=12");
+
+    const { runLiteScan } = await import("@/server/pulse-lite/run-lite-scan");
+    vi.mocked(runLiteScan).mockClear();
+    db.scan = { id: "s1", workspaceId: "ws1", status: "RUNNING", startedAt: new Date(), targetMarkets: null, projectName: "P" };
+    await runAnalysis("s1", { inputType: "URL", inputUrl: tagged, projectName: "P" }, { provider: "ANTHROPIC", apiKey: null, model: "m", baseUrl: null });
+    expect(vi.mocked(runLiteScan).mock.calls[0][0]).toMatchObject({ url: "https://example.com/p?id=12" });
   });
 });
 

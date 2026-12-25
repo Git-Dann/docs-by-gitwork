@@ -93,6 +93,7 @@ class PredownloaderCubit {
 class Player {
   void play() {
     final c = VideoPlayerController.networkUrl(Uri.parse('https://cdn.acme.com/play_720p.mp4'));
+    final poster = Image.network(video.posterUrl);
   }
 }
 

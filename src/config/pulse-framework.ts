@@ -4,7 +4,8 @@
 // DERIVED, not hand-maintained: one entry per runtime category from the single
 // source of truth (src/server/pulse-checks/categories.ts), with the check count
 // read straight from the registry (checks-registry.ts). Add a category or a check
-// there and the counts + totals here update automatically — no drift.
+// there and the counts + totals here update automatically — no drift. Checks that are off
+// unless a business switches them on are not counted.
 
 import { CATEGORY_META } from "@/server/pulse-checks/categories";
 import { CHECKS_REGISTRY, getChecksByCategory } from "@/server/checks-registry";
@@ -23,13 +24,13 @@ export interface PulseFrameworkCategory {
 
 export const PULSE_FRAMEWORK: PulseFrameworkCategory[] = CATEGORY_META.map((m) => ({
   name: m.name,
-  count: getChecksByCategory(m.name).length,
+  count: getChecksByCategory(m.name).filter((check) => !check.defaultOff).length,
   blurb: m.blurb,
   aiEra: m.aiEra,
 }));
 
 /** Checks backed by executable URL/repository/source collectors today. */
-export const PULSE_EXECUTABLE_CHECK_TOTAL = CHECKS_REGISTRY.filter((check) => !check.key.startsWith("standards_")).length;
+export const PULSE_EXECUTABLE_CHECK_TOTAL = CHECKS_REGISTRY.filter((check) => !check.key.startsWith("standards_") && !check.defaultOff).length;
 /**
  * Evidence requirements awaiting authenticated, device, CI-artifact, or release proof.
  *

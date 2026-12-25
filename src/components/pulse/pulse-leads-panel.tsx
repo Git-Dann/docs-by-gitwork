@@ -273,11 +273,11 @@ function LeadModal({ lead, initialMode, onClose }: { lead: PulseLeadView | null;
           {/* Who they are, and everything you can do about them. */}
           <aside className="flex min-h-0 flex-col border-b border-[var(--border-2)] bg-[var(--surface-1)] md:overflow-y-auto md:border-b-0 md:border-r">
             <div className="flex items-center gap-4 px-5 pb-4 pt-5">
-              <ScoreRing score={lead.healthScore ?? 0} size={68} />
+              {lead.healthScore !== null ? <ScoreRing score={lead.healthScore} size={68} /> : <span className="font-display text-3xl text-[var(--text-4)]" aria-hidden>–</span>}
               <div className="min-w-0">
                 <p className="truncate font-display text-2xl leading-tight text-[var(--text-1)]" title={displayName(lead)}>{displayName(lead)}</p>
                 {lead.business && <p className="truncate text-sm text-[var(--text-3)]" title={lead.business}>{lead.business}</p>}
-                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">Free scan score</p>
+                <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">{lead.healthScore !== null ? "Free scan score" : "No free scan score"}</p>
               </div>
             </div>
 

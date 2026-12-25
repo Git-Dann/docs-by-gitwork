@@ -5,7 +5,7 @@ export const REACH_PAGES_GUIDANCE: GuidanceTable = {
   pages_depth_accessibility_route: {
     problem: "No accessibility statement page was found in the code",
     why: "Nice to have for most sites: disabled customers use it to see what works and who to ask for help. It may already be published by a CMS outside this repository.",
-    fix: "Add a static route such as `app/accessibility/page.tsx` stating your target standard (WCAG 2.2 AA), known gaps, a contact address and the review date, and link it from the shared footer. UK and EU public bodies must have one, so treat it as required if that is you.",
+    fix: "Add a page such as `/accessibility` stating your target standard (WCAG 2.2 AA), known gaps, a contact address and the review date, and link it from the shared footer. UK and EU public bodies must have one, so treat it as required if that is you.",
     effort: "S",
   },
   pages_depth_privacy_request_route: {
@@ -35,13 +35,13 @@ export const REACH_PAGES_GUIDANCE: GuidanceTable = {
   pages_depth_security_disclosure_route: {
     problem: "No route for reporting security problems was found in the code",
     why: "A well-meaning researcher who finds a hole needs somewhere to send it. Without that, they may post it publicly or give up.",
-    fix: "Serve `/.well-known/security.txt` with `Contact: mailto:security@yourdomain.com` and an `Expires:` date less than a year ahead (RFC 9116). Add a short page saying what may be tested, how fast you reply and that you will not pursue good-faith reports. In Next.js, put the file in `public/.well-known/`.",
+    fix: "Serve `/.well-known/security.txt` with `Contact: mailto:security@yourdomain.com` and an `Expires:` date less than a year ahead (RFC 9116). Add a short page saying what may be tested, how fast you reply and that you will not pursue good-faith reports.",
     effort: "S",
   },
   pages_depth_supported_platforms_route: {
     problem: "No list of supported browsers or devices was found in the code",
     why: "Nice to have: it answers a common support question and tells IT teams whether the product will work for them.",
-    fix: "Add a help page listing the browsers, versions and operating systems you test, and what happens on older ones. Keep it in step with the `browserslist` setting in `package.json` and the browsers in your end-to-end tests, so it describes what you really check.",
+    fix: "Add a help page listing the browsers, versions and operating systems you test, and what happens on older ones. Keep it in step with the browsers in your end-to-end tests, so it describes what you really check.",
     effort: "S",
   },
   pages_depth_onboarding_guide_route: {

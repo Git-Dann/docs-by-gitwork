@@ -2569,6 +2569,15 @@ export function hasMixedContent(html: string): boolean {
 }
 
 /**
+ * A page served in the clear is a failure, not advice. An answer that isn't a page (a 4xx or 5xx
+ * on port 80) gives nobody the site unencrypted, so that stays a warning.
+ */
+export function httpRedirectStatus(enforcesHttps: boolean, httpStatus: number): "PASS" | "WARN" | "FAIL" {
+  if (enforcesHttps) return "PASS";
+  return httpStatus >= 200 && httpStatus < 400 ? "FAIL" : "WARN";
+}
+
+/**
  * §430: `http_redirect` looked at one hop, so `http://example.com` → 301
  * `http://www.example.com` → 301 `https://www.example.com` was WARNed "redirects, but
  * not to HTTPS". Follows up to 5 http: hops, each through `inspect` (the guarded,
@@ -3588,7 +3597,7 @@ export async function runUrlChecks(
       category: CATEGORIES.INFRASTRUCTURE,
       checkKey: "http_redirect",
       label: "HTTP → HTTPS redirect",
-      status: enforcesHttps ? "PASS" : "WARN",
+      status: httpRedirectStatus(enforcesHttps, redir.status),
       detail: redirectsToHttps
         ? redir.hops.length > 1
           ? `HTTP redirects to HTTPS after ${redir.hops.length} hops.`

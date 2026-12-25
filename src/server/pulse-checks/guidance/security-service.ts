@@ -124,19 +124,19 @@ export const SECURITY_SERVICE_GUIDANCE: GuidanceTable = {
   svc_cors_wildcard: {
     problem: "Cross-site rules accept any website together with sign-in cookies",
     why: "If the server echoes back whichever site is asking, any page your customer visits can read their account data. If it sends a plain `*`, browsers block the request, so signed-in calls from your own front end fail.",
-    fix: "Give an exact list of sites: `cors({ origin: [\"https://app.example.com\"], credentials: true })`. Do not use `origin: true` or return the request's `Origin` unchecked. If the API needs no cookies, keep `*` and remove the credentials setting. Test with `curl -I -H \"Origin: https://evil.test\"`; that address must not come back in `Access-Control-Allow-Origin`.",
+    fix: "Give an exact list of sites, such as `https://app.example.com`, wherever the cross-site rules are set. Do not return the request's `Origin` unchecked. If the API needs no cookies, keep `*` and remove the credentials setting. Test with `curl -I -H \"Origin: https://evil.test\"`; that address must not come back in `Access-Control-Allow-Origin`.",
     effort: "S",
   },
   svc_session_cookie_flags: {
     problem: "The session cookie does not set all its protective flags",
     why: "Without them, a script injected into the page can copy the cookie, or another site can make requests as the signed-in customer.",
-    fix: "Set all three where the session is configured: `cookie: { httpOnly: true, secure: process.env.NODE_ENV === \"production\", sameSite: \"lax\" }`. Use `sameSite: \"none\"` only if another site must embed your app, and then add CSRF tokens. Check the `Set-Cookie` header after signing in.",
+    fix: "Set all three where the session is configured: `HttpOnly`, `Secure` in production, and `SameSite=Lax`. Use `SameSite=None` only if another site must embed your app, and then add CSRF tokens. Check the `Set-Cookie` header after signing in.",
     effort: "S",
   },
   svc_graceful_shutdown: {
     problem: "The service stops at once when it is restarted or redeployed",
     why: "Anyone mid-request during a release gets an error, and a payment or saved form can be left half done.",
-    fix: "In Node, handle the signal: `process.on(\"SIGTERM\", () => server.close(() => process.exit(0)))`, close database connections in the same place, and force an exit after about 25 seconds. In Spring Boot set `server.shutdown=graceful`. Make sure the platform waits longer than your timeout before killing the process.",
+    fix: "Handle the `SIGTERM` signal: stop taking new requests, let the current ones finish, close database connections, and force an exit after about 25 seconds. Many app servers do this once you set a timeout. Make sure the platform waits longer than your timeout before killing the process.",
     effort: "S",
   },
   svc_health_endpoint: {
@@ -148,19 +148,19 @@ export const SECURITY_SERVICE_GUIDANCE: GuidanceTable = {
   svc_structured_logging: {
     problem: "No structured logging was found in the code read",
     why: "When a customer reports a problem, plain text logs are slow to search. You cannot easily filter by customer, request or error type.",
-    fix: "Use a logger that writes one JSON object per line, such as `pino` in Node, `structlog` in Python or Logback's JSON encoder in Java. Log fields, for example `log.info({ orderId, userId }, \"order placed\")`. Turn on its redaction option for passwords, tokens and authorisation headers.",
+    fix: "Use a logger that writes one JSON object per line; every common language has one. Log named fields, such as the order and user ids beside the message, not a sentence with values joined into it. Turn on its option for hiding passwords, tokens and authorisation headers.",
     effort: "M",
   },
   svc_request_id: {
     problem: "Requests are not given an ID that can be followed through the logs",
     why: "When something fails, you cannot tie the customer's error to the matching log lines, so support takes longer.",
-    fix: "In the first middleware, accept a valid incoming `X-Request-Id` or make one with `crypto.randomUUID()`. Attach it to the request logger, return it as a response header, pass it on to services you call, and show it on error pages. Accept only short alphanumeric values so nobody can write their own text into your logs.",
+    fix: "Early in each request, accept a valid incoming `X-Request-Id` or make a random one. Attach it to every log line, return it as a response header, pass it on to services you call, and show it on error pages. Accept only short alphanumeric values so nobody can write their own text into your logs.",
     effort: "S",
   },
   svc_db_connection_pool: {
     problem: "No database connection pool was found in the configuration read",
     why: "Opening a connection for each request is slow, and under load the database runs out and starts refusing everyone.",
-    fix: "Create one shared pool when the app starts, for example `new Pool({ max: 10 })` with `pg`, and reuse it. Keep `max` times the number of instances below the database's `max_connections`. On serverless hosting, connect through a pooler such as PgBouncer or your provider's pooled address. Most ORMs pool already; if yours does, set the size on purpose.",
+    fix: "Create one shared pool of about 10 connections when the app starts, and reuse it. Keep the pool size times the number of instances below the database's `max_connections`. On serverless hosting, connect through a pooler such as PgBouncer or your provider's pooled address. Most database libraries pool already; if yours does, set the size on purpose.",
     effort: "M",
   },
   svc_db_migrations_versioned: {
@@ -178,7 +178,7 @@ export const SECURITY_SERVICE_GUIDANCE: GuidanceTable = {
   svc_dependency_lockfile: {
     problem: "No lockfile records the exact library versions the service uses",
     why: "Each install can pick up different versions, so a deploy can break or bring in a compromised release without anyone changing the code.",
-    fix: "Commit the lockfile your package manager makes: `package-lock.json`, `pnpm-lock.yaml`, `poetry.lock`, `uv.lock`, `Gemfile.lock`, `composer.lock` or `go.sum`. Install from it in CI, for example with `npm ci`. Maven has no lockfile, so give every dependency an exact version in `pom.xml` instead.",
+    fix: "Commit the lockfile your package manager makes, and have CI and deployment install from it exactly, not work out versions afresh. If your build tool has no lockfile, as with Maven, give every dependency an exact version instead.",
     effort: "S",
   },
   svc_error_tracking: {
@@ -190,7 +190,7 @@ export const SECURITY_SERVICE_GUIDANCE: GuidanceTable = {
   svc_stack_trace_leak: {
     problem: "The code sends raw error details back to whoever made the request",
     why: "Raw errors can show file paths, queries and library names, which help an attacker plan the next attempt. They also mean nothing to a customer.",
-    fix: "Log the full error on the server and return something plain: `res.status(500).json({ error: \"Something went wrong\", requestId })`. Do it once in a final error handler, `app.use((err, req, res, next) => ...)`, and remove each `res.send(err)` and `err.stack` from responses. Force an error on the live service to check.",
+    fix: "Log the full error on the server and return something plain: status 500, \"Something went wrong\" and a request ID. Do it once, in your framework's error handler, and remove every place that puts an exception or stack trace into a response. Force an error on the live service to check.",
     effort: "S",
   },
 

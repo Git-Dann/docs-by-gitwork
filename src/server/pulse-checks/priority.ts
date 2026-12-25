@@ -3,7 +3,7 @@
 // how sure we are (confidence/trustBucket), category weight, and a hard-critical set.
 
 import type { PulseScanCheckInput, PulseScanCheckRecord } from "@/types/pulse";
-import { WEIGHTED_CATEGORIES } from "./categories";
+import { CATEGORIES, WEIGHTED_CATEGORIES } from "./categories";
 import { CRITICAL_KEYS } from "./confidence";
 import { isDerivedRestatement } from "./standards-derived";
 import { NICE_TO_HAVE } from "./nice-to-have";
@@ -40,7 +40,22 @@ type AnyCheck = PulseScanCheckInput | PulseScanCheckRecord;
  * the score's severity weight — which is why this set adds to the ranking and never writes back.
  */
 const LAUNCH_BLOCKING_ONLY = ["privacy_policy", "terms_of_service"] as const;
-const HARD_CRITICAL = new Set<string>([...CRITICAL_KEYS, ...LAUNCH_BLOCKING_ONLY]);
+/**
+ * A key left in the repository's history leads the list, but is not CRITICAL: whoever has the
+ * repository has the key, yet it may already have been replaced, which Pulse cannot see. So it
+ * is the first thing to sort out and does not block a release by itself.
+ */
+const FIRST_BUT_NOT_BLOCKING = ["secrets_in_git_history"] as const;
+const HARD_CRITICAL = new Set<string>([...CRITICAL_KEYS, ...LAUNCH_BLOCKING_ONLY, ...FIRST_BUT_NOT_BLOCKING]);
+
+/**
+ * Categories where a FAILURE means someone gets in, gets out with a key, or a payment goes
+ * wrong. A failure here counts double in the ranking, as it does in Security. A warning does
+ * not: most warnings in them are about a feature the product may not need.
+ */
+const FAILURE_COUNTS_DOUBLE: ReadonlySet<string> = new Set([
+  CATEGORIES.SECRETS_KEYS, CATEGORIES.AUTHENTICATION, CATEGORIES.ROLES, CATEGORIES.PAYMENTS,
+]);
 
 /**
  * TIDINESS findings — the mirror of HARD_CRITICAL. Real, worth fixing, and never a
@@ -80,10 +95,13 @@ export function computePriority(check: AnyCheck): CheckPriority {
     : check.confidence === "HIGH" ? 1
     : check.confidence === "LOW" ? 0.3
     : 0.6;
-  const categoryWeight = WEIGHTED_CATEGORIES.has(check.category) ? 2 : 1;
+  const failed = check.status === "FAIL";
+  const categoryWeight = WEIGHTED_CATEGORIES.has(check.category) || (failed && FAILURE_COUNTS_DOUBLE.has(check.category)) ? 2 : 1;
 
   let score = base * certainty * categoryWeight;
-  if (check.status === "FAIL" && HARD_CRITICAL.has(check.checkKey)) score += 4; // launch gate
+  // `severity` as well as the list: a check that calls its own failure critical (the release
+  // verdict blocks on it) must not sit lower down the list than a missing policy page.
+  if (failed && (HARD_CRITICAL.has(check.checkKey) || check.severity === "CRITICAL")) score += 4; // launch gate
   if (COSMETIC.has(check.checkKey)) score *= COSMETIC_DAMPING; // nice-to-have, never P1/P2
   // Being certain that something optional is missing does not make it urgent.
   if (NICE_TO_HAVE.has(check.checkKey)) score = Math.min(score, NICE_TO_HAVE_CEILING);

@@ -90,7 +90,7 @@ const besideARoute = (text: string, at: number) => /\b(?:element|component|Compo
 const NODE_ROUTE = /\b(?:app|router|server|api|fastify|routes?|\w+Router|\w+Routes)\.(get|post|put|patch|delete)\(\s*["'`](\/[^"'`\s]*)["'`]/g;
 const PY_ROUTE = /@(?:\w+)\.(get|post|put|patch|delete|route)\(\s*["']([^"']*)["'](?:[^)\n]{0,200}?methods\s*=\s*\[([^\]\n]{0,100})\])?/g;
 const DJANGO_ROUTE = /\b(?:re_)?path\(\s*r?["']([^"']*)["']\s*,\s*(?!include)/g;
-const LARAVEL_ROUTE = /\bRoute::(get|post|put|patch|delete)\(\s*["']([^"']+)["']/g;
+export const LARAVEL_ROUTE = /\bRoute::(get|post|put|patch|delete)\(\s*["']([^"']+)["']/g;
 
 function fromCode(path: string, text: string, kit: Kit): { pages: MapRoute[]; api: MapRoute[] } {
   const pages: MapRoute[] = [];
@@ -156,7 +156,7 @@ const PER_AREA = 25;
 
 /** Grouped by the first part of the address that says something, biggest area first. */
 export function areasOf(routes: MapRoute[]): MapArea[] {
-  const plain = (r: MapRoute) => r.path.split("/").filter((s) => s && s !== "api" && !/^v\d+$/.test(s) && !/^[:*]/.test(s));
+  const plain = (r: MapRoute) => r.path.split("/").filter((s) => s && s !== "api" && !/^v\d+$/.test(s) && !/^[:*{]/.test(s));
   // Everything under /app is one area until you look inside it, so a dominant first part is stepped past.
   const firsts = routes.map((r) => plain(r)[0]).filter(Boolean);
   const top = [...new Set(firsts)].map((f) => [f, firsts.filter((x) => x === f).length] as const).sort((a, b) => b[1] - a[1])[0];
@@ -167,8 +167,16 @@ export function areasOf(routes: MapRoute[]): MapArea[] {
     const name = (wrap && parts[0] === wrap ? parts[1] ?? wrap : parts[0]) ?? "home";
     by.set(name, [...(by.get(name) ?? []), r]);
   }
-  return [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
-    .map(([name, list]) => shown(name, list));
+  return biggestFirst(by);
+}
+
+const biggestFirst = (by: Map<string, MapRoute[]>) => [...by].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0])).map(([name, list]) => shown(name, list));
+
+/** The same for screens, which have a name and no address, so something else has to say what belongs together. */
+export function namedAreas(routes: MapRoute[], area: (r: MapRoute) => string): MapArea[] {
+  const by = new Map<string, MapRoute[]>();
+  for (const r of routes) { const name = area(r); by.set(name, [...(by.get(name) ?? []), r]); }
+  return biggestFirst(by);
 }
 
 /** The ones that change data with no check seen come first, so a long area never hides them. */

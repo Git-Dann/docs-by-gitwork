@@ -5,19 +5,19 @@ export const PLATFORM_AI_GUIDANCE: GuidanceTable = {
   "ai_safety_output_not_executed": {
     problem: "The AI's reply may be used without being checked, or run as code",
     why: "People can steer what an AI writes, sometimes through a web page or file it reads. If your server runs or trusts that text, a stranger could end up running commands on it.",
-    fix: "Remove any `eval(output)` or `new Function(output)`. Ask the model for structured data, parse it with a strict schema such as `schema.safeParse(JSON.parse(text))`, and act only on fields you expect. If the product really must run generated code, do it in an isolated sandbox with no secrets and no network.",
+    fix: "Never run the model's reply as code. Ask the model for structured data, check it against a strict schema, and act only on fields you expect. If the product really must run generated code, do it in an isolated sandbox with no secrets and no network.",
     effort: "M",
   },
   "ai_safety_tool_allowlist": {
     problem: "The AI's tools are not visibly limited to a fixed list",
     why: "If the model, or the person talking to it, can name any tool, it may reach actions you never meant to expose, such as deleting records.",
-    fix: "Define the tools on the server and look up each call in that list: `const tool = allowedTools.get(name); if (!tool) throw new Error(\"Unknown tool\")`. Never accept tool definitions from the request body. Choose the list by the signed-in user's role, so a tool they may not use is never offered to the model.",
+    fix: "Define the tools on the server in one fixed list, look each call up in it, and refuse any name that isn't there. Never accept tool definitions from the request body. Choose the list by the signed-in user's role, so a tool they may not use is never offered to the model.",
     effort: "S",
   },
   "ai_safety_tool_iteration_cap": {
     problem: "No limit was found on how many steps the AI can take",
     why: "An AI that keeps calling tools in a loop can run for hours and leave you with a large bill from the model provider. This matters only if your AI uses tools.",
-    fix: "Cap the loop at a small number, for example 8 steps, and stop at a time limit too. In the AI SDK use `stopWhen: stepCountIs(8)`; in your own code, a `for` loop to a fixed maximum rather than `while (toolCall)`. Return a polite message when the cap is reached, and log it.",
+    fix: "Cap the loop at a small number, for example 8 steps, and stop at a time limit too. Use a loop with a fixed maximum rather than one that runs for as long as the model asks for tools. Return a polite message when the cap is reached, and log it.",
     effort: "S",
   },
   "ai_safety_remote_content_boundary": {
@@ -35,13 +35,13 @@ export const PLATFORM_AI_GUIDANCE: GuidanceTable = {
   "ai_safety_sensitive_telemetry": {
     problem: "AI conversations may be written to logs in full",
     why: "People type personal and confidential things into AI features. Logs are kept for a long time and read by more people than your database, so this can become a privacy problem.",
-    fix: "Log the model, duration, token counts and outcome, and leave out the prompt and reply. Remove calls such as `logger.info({ prompt, completion })`, and turn content capture off in your tracing tool; in the AI SDK's telemetry settings use `recordInputs: false` and `recordOutputs: false`. If you need samples, redact them and delete them after a set number of days.",
+    fix: "Log the model, duration, token counts and outcome, and leave out the prompt and reply. Remove any log call that includes them, and turn content capture off in your tracing tool. If you need samples, redact them and delete them after a set number of days.",
     effort: "S",
   },
   "ai_safety_code_execution_sandbox": {
     problem: "Code written by the AI may run without being isolated",
     why: "If that code runs on your own server, it can read your passwords, your database and other customers' files.",
-    fix: "Run it in a throwaway sandbox such as E2B, Vercel Sandbox or a locked-down container: no secrets, no network by default, a read-only file system, memory and CPU limits, and a timeout of a few seconds. Node's `vm` module is not a security barrier. Prove it by asking the AI to print `process.env` and open a web page: both should fail.",
+    fix: "Run it in a throwaway sandbox such as E2B or a locked-down container: no secrets, no network by default, a read-only file system, memory and CPU limits, and a timeout of a few seconds. Restricting the language from inside the same process is not a security barrier. Prove it by asking the AI to print the environment variables and open a web page: both should fail.",
     effort: "L",
   },
   "ai_safety_refusal_regression": {
@@ -65,7 +65,7 @@ export const PLATFORM_AI_GUIDANCE: GuidanceTable = {
   "pulse_ai_unsafe_tool": {
     problem: "An AI tool can run commands on the server",
     why: "If someone tricks the AI, through a message or a document it reads, it could run commands that read or delete your data.",
-    fix: "Replace the general shell call with small functions that each do one job. Where a command is unavoidable, use `execFile(\"git\", [\"log\", \"--\", path])` with fixed arguments rather than `exec` with a string, and validate every value against a schema and an allow-list first. Never pass model text to `eval`. Test with an argument containing `; whoami`.",
+    fix: "Replace the general shell call with small functions that each do one job. Where a command is unavoidable, start the program directly with a fixed list of arguments, not through a shell, and check every value against an allow-list first. Never run model text as code. Test with an argument containing `; whoami`.",
     effort: "M",
   },
   "pulse_ai_unscoped_retrieval": {
@@ -77,19 +77,19 @@ export const PLATFORM_AI_GUIDANCE: GuidanceTable = {
   "pulse_ai_tool_confirmation": {
     problem: "The AI may act without asking the person first",
     why: "An AI can misunderstand. If it can send emails, spend money or delete things on its own, a wrong guess becomes a real mistake for a customer.",
-    fix: "Split tools into those that read and those that change something. For the second kind, have the tool create a pending action, show the person exactly what will happen, and run it only after they confirm. The AI SDK has `needsApproval` on tools for this. Check on the server that the confirmed action matches the one that was shown.",
+    fix: "Split tools into those that read and those that change something. For the second kind, have the tool create a pending action, show the person exactly what will happen, and run it only after they confirm. Check on the server that the confirmed action matches the one that was shown.",
     effort: "M",
   },
   "pulse_ai_output_schema": {
     problem: "The AI's replies are not visibly checked before being used",
     why: "A model sometimes returns missing fields, wrong types or made-up values. If your code trusts them, customers see broken screens or wrong records are saved.",
-    fix: "Where code reads the reply, ask for structured output with a schema: `response_format: { type: \"json_schema\", ... }` in OpenAI's chat API, or `Output.object({ schema })` in the AI SDK. Then parse it with Zod's `safeParse`, retry once, and show a clear error if it still fails. Plain chat text only needs safe rendering, so never insert it as raw HTML.",
+    fix: "Where code reads the reply, use the provider's structured output mode with a schema. Then check the reply against the same schema in your own code, retry once, and show a clear error if it still fails. Plain chat text only needs safe rendering, so never insert it as raw HTML.",
     effort: "M",
   },
   "pulse_ai_budget_timeout": {
     problem: "AI requests have no visible limit on length, time or cost",
     why: "A single long or stuck request can keep a customer waiting and cost far more than expected. One person sending many can use up your whole allowance.",
-    fix: "Set a maximum reply length on every call (`max_tokens` for Anthropic, `max_completion_tokens` for OpenAI's chat API, `maxOutputTokens` in the AI SDK) and a time limit with `AbortSignal.timeout(30_000)`. Add a daily allowance per user, and a monthly spend limit in the provider's console as a backstop.",
+    fix: "Set a maximum reply length on every call (`max_tokens` for Anthropic, `max_completion_tokens` for OpenAI's chat API) and a time limit of about 30 seconds in the client. Add a daily allowance per user, and a monthly spend limit in the provider's console as a backstop.",
     effort: "S",
   },
   "pulse_ai_audit_log": {
@@ -101,7 +101,7 @@ export const PLATFORM_AI_GUIDANCE: GuidanceTable = {
   "ai_endpoint_rate_limited": {
     problem: "The AI feature has no visible limit on how often it can be called",
     why: "Every request costs you money. One script could run up a large bill overnight, or use up your allowance so that paying customers get errors.",
-    fix: "Add a limit per user, and per IP address for visitors who are not signed in, before the model is called: `@upstash/ratelimit` in Next.js, `express-rate-limit` in Express or `slowapi` in FastAPI, with counters in Redis. Return 429 with `Retry-After`. If a gateway or firewall already limits the route, confirm the rule covers it. Test by sending 50 quick requests.",
+    fix: "Add a limit per user, and per IP address for visitors who are not signed in, before the model is called, with counters in Redis or your database. Return 429 with `Retry-After`. If a gateway or firewall already limits the route, confirm the rule covers it. Test by sending 50 quick requests.",
     effort: "S",
   },
   "ai_llm_key_not_client_exposed": {

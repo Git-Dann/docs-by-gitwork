@@ -99,6 +99,8 @@ describe("a guest cannot act AS Gitwork", () => {
     // Counted as places the flag GATES something (`canActAsAgency &&` / `canActAsAgency ?`),
     // since the page is split across files and the name is also declared, returned and read.
     const guarded = results.match(/canActAsAgency\s*(&&|\?)/g) ?? [];
-    expect(guarded.length, "the flag should gate exactly two places").toBe(2);
+    // The third is setting up a monitor: its emails and nightly scans are the business's own, and
+    // POST /api/pulse/monitors refuses a guest.
+    expect(guarded.length, "the flag should gate exactly three places").toBe(3);
   });
 });

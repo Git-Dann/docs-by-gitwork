@@ -105,6 +105,7 @@ Future<bool> canBackup(Settings s, Set<NetworkCapability> caps) async {
         ...MAIN,
         "lib/services/net.dart": `final r = await Connectivity().checkConnectivity();
 if (r == ConnectivityResult.none) showOffline();
+await dio.download(url, path);
 `,
       },
       "flutter_metered_network",

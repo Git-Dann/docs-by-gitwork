@@ -47,7 +47,7 @@ describe("collector completeness", () => {
   });
 });
 
-describe("Pulse score v3 trust model", () => {
+describe("Pulse score trust model", () => {
   it("cannot award a product score when the target content was never inspectable", () => {
     const breakdown = computeScoreBreakdown([
       check({ category: "Infrastructure", checkKey: "ssl_valid", status: "PASS", confidence: "HIGH" }),
@@ -67,16 +67,17 @@ describe("Pulse score v3 trust model", () => {
     expect(breakdown.finalScore).toBe(50);
   });
 
-  it("publishes completeness and uncertainty without legacy legal or TLS caps", () => {
+  it("publishes completeness and uncertainty, and says what held the score", () => {
     const breakdown = computeScoreBreakdown([
       ...Array.from({ length: 9 }, (_, i) => check({ checkKey: `pass_${i}` })),
       check({ checkKey: "ssl_valid", status: "FAIL" }),
       check({ checkKey: "collector_unknown", status: "ERROR" }),
     ]);
 
-    expect(breakdown.scoreVersion).toBe("pulse-score-v3");
+    expect(breakdown.scoreVersion).toBe("pulse-score-v4");
     expect(breakdown.policyVersion).toBe("pulse-policy-v3");
-    expect(breakdown.capsApplied).toEqual([]);
+    // One failure, held in the amber: not the fixed legal and TLS caps this replaced in v3.
+    expect(breakdown.capsApplied).toEqual([{ cap: 74, reason: "1 to fix first" }]);
     expect(breakdown.finalScore).toBeGreaterThan(50);
     expect(breakdown.completeness).toBeLessThan(100);
     expect(breakdown.lowerBound).toBeLessThanOrEqual(breakdown.finalScore);

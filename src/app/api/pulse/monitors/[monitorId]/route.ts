@@ -3,7 +3,7 @@ import { z } from "zod";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { deleteMonitor, updateMonitor } from "@/server/pulse-agents/monitor";
 import { MAX_DIGEST_RECIPIENTS } from "@/server/pulse-agents/monitor-digest";
-import { assertCan, assertInternal, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, assertInternal, canGenerateAi, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
@@ -32,6 +32,8 @@ export async function PATCH(
     assertCan(user, canManagePulse, "update Pulse monitors");
     const { monitorId } = await params;
     const body = patchSchema.parse(await request.json());
+    // Turning one on, or changing how often it runs, needs what setting one up does. Turning it off never does.
+    if (body.isActive === true || (body.frequency && body.frequency !== "OFF")) assertCan(user, canGenerateAi, "set up scans that run on a schedule");
     const monitor = await updateMonitor(await workspaceIdForRequest(request), monitorId, body, appUrl(request));
     if (!monitor) return apiError("Monitor not found.", 404);
     return apiOk({ monitor });

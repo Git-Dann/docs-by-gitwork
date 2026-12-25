@@ -8,6 +8,7 @@
  * de-duplicated, ordered set.
  */
 
+import { unreadFromChecks } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { runLiteScan } from "./run-lite-scan";
 import { notifyLeadOfScanResult } from "./leads";
@@ -39,6 +40,8 @@ export interface PublicScanView {
   status: string;
   targetUrl: string;
   healthScore: number | null;
+  /** True when the site couldn't be opened, so there is nothing to score. */
+  unread?: boolean;
   techStack: string[];
   totalChecks: number;
   pass: number;
@@ -195,7 +198,7 @@ export interface PublicTriage {
  * what makes gating the interpretation fair rather than mean.
  */
 function plainWords(check: PulseScanCheckInput): { problem?: string; why?: string } {
-  const g = guidanceFor(check);
+  const g = guidanceFor(check, null); // only the words that don't depend on the language
   return g ? { problem: g.problem, why: g.why } : {};
 }
 
@@ -302,6 +305,7 @@ export async function runPublicLiteScan(liteScanId: string, url: string): Promis
       onChecks: (batch) => { acc.push(...batch); dirty = true; },
     });
     await stopFlushing();
+    const unread = unreadFromChecks(result.checks);
     const updated = await prisma.pulseLiteScan.update({
       where: { id: liteScanId },
       data: {
@@ -309,7 +313,8 @@ export async function runPublicLiteScan(liteScanId: string, url: string): Promis
         checks: result.checks as unknown as object,
         // The cautious free-scan score (half marks for what it couldn't judge), so the
         // lead, the list and our email all carry the same number the widget showed.
-        healthScore: freeScanScore(result.checks).score,
+        // A site that couldn't be opened has none.
+        healthScore: unread ? null : freeScanScore(result.checks).score,
         techStack: result.techStack as unknown as object,
       },
       select: { leadId: true },
@@ -324,7 +329,7 @@ export async function runPublicLiteScan(liteScanId: string, url: string): Promis
     // recording none — a percentile is only meaningful if the cohort is real. The
     // column and the widening logic are in place for when the shape is threaded
     // through; until then every scan lands in the honest cross-segment bucket.
-    void recordScanInCorpus({ score: result.healthScore, segment: null }).catch(() => {});
+    if (!unread) void recordScanInCorpus({ score: result.healthScore, segment: null }).catch(() => {});
 
     // Email is now OPTIONAL, so a lead exists only when the visitor asked for the
     // in-depth review — either up front or later via the enquiry endpoint. This is

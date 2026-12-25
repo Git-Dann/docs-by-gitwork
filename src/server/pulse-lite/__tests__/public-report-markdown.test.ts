@@ -150,4 +150,10 @@ describe("degenerate input", () => {
   it("never emits three consecutive newlines", () => {
     expect(renderReportMarkdown(report())).not.toMatch(/\n{3}/);
   });
+
+  it("says it couldn't open the site, with no score, when there is nothing to score", () => {
+    const md = renderReportMarkdown(report({ score: null, unread: true, band: "COULDN'T OPEN IT" }));
+    expect(md).toContain("Score: none. Pulse couldn't open this site");
+    expect(md).not.toMatch(/\/100/);
+  });
 });

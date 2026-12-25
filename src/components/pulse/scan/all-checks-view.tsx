@@ -1,5 +1,6 @@
 "use client";
 
+import { MARKET_CAVEAT, marketResult, marketTone } from "@/lib/pulse-market";
 import { PulseFindings } from "@/components/pulse/pulse-findings";
 import { STATUS_WORDS } from "@/lib/pulse-status-words";
 import { cn } from "@/lib/format";
@@ -336,7 +337,7 @@ export function renderComplianceScorecard(v: ScanView) {
         <div className="space-y-4" id="compliance">
           <p className="widget-data-label">By market</p>
           <p className="text-sm text-[var(--text-3)]">
-            What each market this product serves legally requires — and what&apos;s missing.{" "}
+            What Pulse checked for each market this product serves, and what is missing. {MARKET_CAVEAT}{" "}
             {scan.targetMarkets && scan.targetMarkets.length > 0
               ? "Markets you selected for this scan."
               : "Auto-detected from the site — declare target markets when scanning for a precise view."}
@@ -347,21 +348,21 @@ export function renderComplianceScorecard(v: ScanView) {
             </div>
           ) : (
             scorecard.map((entry) => {
-              const tone = entry.compliancePct >= 80 ? "text-emerald-600" : entry.compliancePct >= 50 ? "text-amber-600" : "text-red-600";
+              const tone = { good: "text-emerald-600", fair: "text-amber-600", poor: "text-red-600" }[marketTone(entry)];
               return (
                 <div key={entry.jurisdiction} className="widget-card">
                   <div className="widget-header">
                     <span className="widget-header-label">{entry.label} · {entry.primaryLaw}</span>
                     <span className={cn("widget-header-right tabular-nums", tone)}>
-                      {entry.compliancePct}% · {entry.passing}/{entry.requiredChecks}
+                      {marketResult(entry)}
                     </span>
                   </div>
                   <div className="widget-body space-y-2">
                     {entry.missing.length === 0 ? (
-                      <p className="text-sm font-medium text-emerald-600">All {entry.requiredChecks} requirements satisfied.</p>
+                      <p className="text-sm font-medium text-emerald-600">Nothing missing in the {entry.requiredChecks} {entry.requiredChecks === 1 ? "point" : "points"} Pulse checked.</p>
                     ) : (
                       <>
-                        <p className="widget-data-label">{entry.failing} requirement{entry.failing !== 1 ? "s" : ""} missing</p>
+                        <p className="widget-data-label">{entry.failing} missing</p>
                         {entry.missing.map((m) => (
                           <div key={m.checkKey} className="rounded-[8px] border border-[var(--border-2)] p-3">
                             <p className="text-sm font-medium text-[var(--text-1)]">{m.label}</p>

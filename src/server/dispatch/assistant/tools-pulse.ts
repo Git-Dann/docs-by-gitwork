@@ -8,10 +8,12 @@
  */
 
 import { z } from "zod";
+import { unreadFromChecks, UNREAD_WHY } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { asSource } from "@/lib/dispatch/prompt";
 import { EFFORT_WORDS, TIERS, TIER_WORDS, buildIssues, countIssuesByView } from "@/lib/pulse-issues";
 import { hasModuleAccess } from "@/server/auth/module-gate";
+import { ecosystemOf } from "@/server/pulse-checks/ecosystem";
 import { withGuidance } from "@/server/pulse-checks/guidance";
 import { targetKey } from "@/lib/pulse-projects";
 import type { DispatchTool } from "./tools";
@@ -54,18 +56,19 @@ const pulseFindings = tool({
     const names = projects.map((s) => s.projectName).join(", ");
     if (!pick) return { text: `No scanned project of ${scope.client.name}'s matches that. Scanned: ${names}.` };
 
-    const { getFindingStates } = await import("@/server/pulse-findings");
+    const [{ getFindingStates }, { projectViewer }] = await Promise.all([import("@/server/pulse-findings"), import("@/server/pulse-project-access")]);
     const [scan, found] = await Promise.all([
       prisma.pulseScan.findUniqueOrThrow({
         where: { id: pick.id },
         select: {
-          healthScore: true, scoreBreakdown: true,
+          healthScore: true, scoreBreakdown: true, techStack: true, platform: true,
           checks: { select: { checkKey: true, label: true, category: true, status: true, detail: true, evidence: true, confidence: true, trustBucket: true } },
         },
       }),
-      getFindingStates(pick.id),
+      getFindingStates(pick.id, await projectViewer(scope.user)),
     ]);
-    const issues = buildIssues(withGuidance(scan.checks), found.states, found.tasks);
+    const unread = unreadFromChecks(scan.checks);
+    const issues = buildIssues(withGuidance(scan.checks, ecosystemOf(scan)), found.states, found.tasks);
     const open = issues.filter((i) => i.view === "open");
     const counts = countIssuesByView(issues);
     const gate = (scan.scoreBreakdown as { gate?: { decision?: string } } | null)?.gate?.decision;
@@ -89,7 +92,7 @@ const pulseFindings = tool({
 
     const href = `/app/pulse/${pick.id}`;
     const text = [
-      `Pulse scan of ${pick.projectName}, ${pick.createdAt.toISOString().slice(0, 10)}. Score ${scan.healthScore ?? "not set"}/100.${gate ? ` Release decision: ${gate}.` : ""}`,
+      `Pulse scan of ${pick.projectName}, ${pick.createdAt.toISOString().slice(0, 10)}. ${unread ? UNREAD_WHY[unread] : `Score ${scan.healthScore ?? "not set"}/100.`}${gate ? ` Release decision: ${gate}.` : ""}`,
       `Open ${counts.open}, on the board ${counts.in_progress}, dismissed ${counts.dismissed}, couldn't be checked ${counts.unchecked}.`,
       ...sections,
       projects.length > 1 ? `Other scanned projects: ${projects.filter((p) => p.id !== pick.id).map((p) => p.projectName).join(", ")}.` : "",

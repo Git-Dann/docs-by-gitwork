@@ -3621,6 +3621,10 @@ model PulseMonitor {
   digestEmails     Json? // string[]
   lastDigestAt     DateTime?
   lastDigestScanId String?
+  /// The rules `lastHealthScore` was worked out by, so a change of rules isn't alerted as a fall.
+  lastScoreVersion String?
+  /// When Pulse first couldn't open the target. Null while it can. Claimed by the one alert sent.
+  blockedSince     DateTime?
   createdAt        DateTime           @default(now())
   updatedAt        DateTime           @updatedAt
 
@@ -3659,6 +3663,8 @@ model PulseJourney {
   lastPassedAt     DateTime?
   /// When the "stopped working" alert went. Null once it recovers.
   alertedAt        DateTime?
+  /// When people were told it keeps not running. Null once it has run properly.
+  stuckAlertedAt   DateTime?
   /// Stamped by whichever scheduler tick takes the run, so two ticks can't both run it.
   claimedAt        DateTime?
   runs             PulseJourneyRun[]
@@ -3761,6 +3767,8 @@ model PulseScanCheck {
 
   @@index([scanId, category])
   @@index([scanId, sortOrder])
+  // "Has this check passed since the decision?" (pulse-findings.ts) looks a check up across scans.
+  @@index([checkKey, status])
 }
 
 // ─── Pulse Lite (public embeddable scanner) ───────────────────────────────────

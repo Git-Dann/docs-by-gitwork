@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { UNREAD_WHY } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { createPulseScanRecord, pulseInclude, runAnalysis, serializePulseScan } from "@/server/pulse";
 import { computeScoreBreakdown } from "@/server/pulse-checks/score-breakdown";
@@ -35,6 +36,9 @@ export async function deliverFullReport(input: {
   if (scan.status !== "COMPLETED") {
     return { ok: false, error: `Full scan ${scanId} ended ${scan.status}${scan.errorMessage ? `: ${scan.errorMessage}` : ""}` };
   }
+
+  // Nothing was read, so there is no report worth sending. The lead shows why.
+  if (scan.unread) return { ok: false, error: `${UNREAD_WHY[scan.unread]} No report was sent.` };
 
   let token = record.isShared ? record.shareToken : null;
   if (!token) {

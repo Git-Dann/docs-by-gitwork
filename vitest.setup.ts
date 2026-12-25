@@ -63,3 +63,38 @@ vi.mock("@/server/pulse-checks/early-hints", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/pulse-checks/early-hints")>()),
   probeEarlyHints: async () => ({ outcome: "error" as const, links: [], reason: "network probes are off in tests" }),
 }));
+
+/**
+ * The full URL checks also look the scanned host up (the address guard, and the TLS probe behind
+ * `negotiateAlpn`), and the tests scan made-up `.test` addresses. Those lookups went to whatever
+ * DNS server the machine has: milliseconds normally, over 5 seconds on a CI runner in Dec 2026,
+ * which timed a test out. `.test` is reserved (RFC 2606) and never exists, so the answer is the
+ * real one, given at once. Every other name still resolves as usual.
+ */
+import dns from "node:dns";
+import { syncBuiltinESMExports } from "node:module";
+
+const reserved = (host: unknown): host is string => typeof host === "string" && /\.test\.?$/i.test(host);
+const notFound = (host: string) =>
+  Object.assign(new Error(`getaddrinfo ENOTFOUND ${host}`), { code: "ENOTFOUND", errno: -3008, syscall: "getaddrinfo", hostname: host });
+
+const realLookup = dns.lookup;
+const realPromisedLookup = dns.promises.lookup;
+if (!("answersReservedNames" in realLookup)) {
+  const lookup = (host: string, ...rest: unknown[]) => {
+    const callback = rest[rest.length - 1];
+    if (reserved(host) && typeof callback === "function") {
+      process.nextTick(() => callback(notFound(host)));
+      return {};
+    }
+    return Reflect.apply(realLookup, dns, [host, ...rest]);
+  };
+  // Descriptors, not Object.assign: what `util.promisify` reads off `dns.lookup` isn't enumerable.
+  Object.defineProperties(lookup, Object.getOwnPropertyDescriptors(realLookup));
+  dns.lookup = Object.assign(lookup, { answersReservedNames: true }) as unknown as typeof dns.lookup;
+  dns.promises.lookup = (async (host: string, ...rest: unknown[]) => {
+    if (reserved(host)) throw notFound(host);
+    return Reflect.apply(realPromisedLookup, dns.promises, [host, ...rest]);
+  }) as unknown as typeof dns.promises.lookup;
+  syncBuiltinESMExports();
+}

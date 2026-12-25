@@ -34,6 +34,7 @@
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
+import { movesLargeFiles, NO_LARGE_TRANSFERS } from "./heavy-use";
 import { isExampleOrFixturePath, isVendoredPath, stripCStyleComments, sampleCoverage } from "./native-mobile";
 import { allDependencies, anyDependency, parsePackageManifest, type PackageManifest } from "./project-shape";
 
@@ -799,13 +800,17 @@ function performanceChecks(ctx: RnContext): PulseScanCheckInput[] {
   }));
 
   // Metered / cellular awareness for large transfers.
+  const meteredGate = /isConnectionExpensive|\btype\s*[!=]==?\s*['"](?:cellular|wifi)['"]|\bcase\s+['"](?:cellular|wifi)['"]|NetInfoStateType\.(?:cellular|wifi)/i.test(ctx.source);
+  const largeFiles = movesLargeFiles(ctx.source, JSON.stringify(allDependencies(ctx.pkg)));
   checks.push(absence(ctx, {
     category: CATEGORIES.PERFORMANCE,
     checkKey: "rn_metered_network",
     label: "Large transfers respect metered connections",
-    status: /isConnectionExpensive|\btype\s*[!=]==?\s*['"](?:cellular|wifi)['"]|\bcase\s+['"](?:cellular|wifi)['"]|NetInfoStateType\.(?:cellular|wifi)/i.test(ctx.source) ? "PASS" : "WARN",
-    detail: /isConnectionExpensive|\btype\s*[!=]==?\s*['"](?:cellular|wifi)['"]|\bcase\s+['"](?:cellular|wifi)['"]|NetInfoStateType\.(?:cellular|wifi)/i.test(ctx.source)
+    status: meteredGate ? "PASS" : largeFiles ? "WARN" : "SKIPPED",
+    detail: meteredGate
       ? `A connection-type check (cellular / Wi-Fi / isConnectionExpensive) is present.`
+      : !largeFiles
+      ? NO_LARGE_TRANSFERS
       : `No NetInfo connection-type check found. Downloads, media prefetch and background sync then behave identically ` +
         `on Wi-Fi and on cellular, which is what turns into "the app used all my data". Gate large transfers on ` +
         `\`useNetInfo().type\` or \`isConnectionExpensive\`, and offer a Wi-Fi-only setting for anything bulky.`,

@@ -16,7 +16,8 @@
  *      word and picture that is kept (scrub.ts, maskScript).
  */
 import type { Browser, CDPSession, ElementHandle, Frame, HTTPRequest, HTTPResponse, Page } from "puppeteer-core";
-import { launchHeadlessBrowser } from "@/server/headless-browser";
+import { BrowserBusyError, launchHeadlessBrowser } from "@/server/headless-browser";
+import { NO_TURN } from "./due";
 import { assertScannableUrl, fetchScannableUrl, guardBrowserRequests } from "@/server/pulse-lite/url-guard";
 import {
   DEFAULT_STEP_SECONDS,
@@ -45,6 +46,8 @@ export const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1 } as con
 /** The whole walk, whatever the steps ask for. */
 export const TOTAL_MS = 150_000;
 const POLL_MS = 150;
+/** Nothing here gives up while it waits, so a journey can wait longer than a scan's agents do. */
+const LAUNCH_WAIT_MS = 60_000;
 const MAX_LOG = 25;
 
 export interface JourneyInput {
@@ -147,7 +150,7 @@ class Walk {
   private readonly results: JourneyStepResult[];
   private readonly consoleErrors: JourneyConsoleError[] = [];
   private readonly failedRequests: JourneyFailedRequest[] = [];
-  private readonly deadline: number;
+  private deadline: number;
   private current = 0;
   private opened = false;
   private crashed = false;
@@ -193,7 +196,7 @@ class Walk {
       await this.launch();
     } catch (e) {
       console.warn("[pulse-journeys] browser did not start:", this.scrub((e as Error).message).slice(0, 200));
-      return this.outcome("COULD_NOT_RUN", null, "Pulse's browser did not start, so nothing was checked. Try again in a minute.");
+      return this.outcome("COULD_NOT_RUN", null, e instanceof BrowserBusyError ? NO_TURN : "Pulse's browser did not start, so nothing was checked. Try again in a minute.");
     }
 
     for (let i = 0; i < this.input.steps.length; i++) {
@@ -373,10 +376,14 @@ class Walk {
 
   private async launch(): Promise<void> {
     const size = this.input.viewport === "PHONE" ? PHONE : DESKTOP;
+    const asked = Date.now();
     this.browser = await (this.options.launch ?? launchHeadlessBrowser)({
+      maxWaitMs: LAUNCH_WAIT_MS,
       defaultViewport: { ...size },
       extraArgs: ["--block-new-web-contents", "--disable-features=PasswordManagerOnboarding,Translate", "--mute-audio"],
     });
+    // Waiting for a browser is Pulse's time, not the site's: it must not make a journey "too slow".
+    this.deadline += Date.now() - asked;
     const page = await this.browser.newPage();
     this.page = page;
     page.setDefaultTimeout(DEFAULT_STEP_SECONDS * 1_000);

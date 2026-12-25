@@ -1,4 +1,6 @@
+import { MARKET_CAVEAT, marketResult, marketTone } from "@/lib/pulse-market";
 import { SpeedReportCard } from "@/components/pulse/scan/speed-card";
+import { UNREAD_WHY } from "@/lib/pulse-unread";
 import Link from "next/link";
 import { TIER_WORDS, countIssuesByTier } from "@/lib/pulse-issues";
 import { reportIssues, type ReportDecisions } from "@/lib/pulse-report-issues";
@@ -266,7 +268,8 @@ export function PulseReportView({
   const subject = describeScanSubject(scan.inputUrl, scan.platform);
   if (subject) meta.push({ label: "Platform", value: subject });
   const gate = scan.scoreBreakdown?.gate;
-  if (gate) {
+  // No verdict on something Pulse never saw.
+  if (gate && !scan.unread) {
     const decision = GATE_LABEL[gate.decision];
     meta.push({ label: "Release", value: `${decision} · ${gate.policy.label}` });
   }
@@ -294,8 +297,11 @@ export function PulseReportView({
           title={scan.projectName}
           subtitle={inputRef ?? undefined}
           meta={meta}
-          rightSlot={<HealthScoreRing score={scan.healthScore ?? 0} />}
-          stats={coverStats}
+          rightSlot={scan.healthScore !== null ? <HealthScoreRing score={scan.healthScore} /> : scan.unread ? (
+            // White on the navy cover, where the ring would be.
+            <p className="max-w-[8.5rem] text-right text-sm font-medium leading-5 text-white">{UNREAD_WHY[scan.unread]}</p>
+          ) : undefined}
+          stats={scan.unread ? undefined : coverStats}
           executiveSummary={llm?.executiveSummary ?? undefined}
           callout={llm?.proposalHook ? { text: llm.proposalHook, tone: "blue" } : undefined}
           dated={scan.completedAt ? `Scanned ${formatDate(scan.completedAt)}` : "Recent"}
@@ -308,7 +314,7 @@ export function PulseReportView({
       <div className="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6">
 
         {/* Before any detail: the decision with its reasons, then every problem in plain words. */}
-        {scan.scoreBreakdown?.gate && <ReleaseGateBanner gate={scan.scoreBreakdown.gate} />}
+        {!scan.unread && scan.scoreBreakdown?.gate && <ReleaseGateBanner gate={scan.scoreBreakdown.gate} />}
         {scan.checks.some((c) => c.status === "FAIL" || c.status === "WARN") && <ReportIssues checks={scan.checks} num={num()} decided={decided} evidence={scan.evidence} imageBase={imageBase} />}
 
         {/* Tech stack */}
@@ -339,17 +345,18 @@ export function PulseReportView({
             <div className="widget-header">
               <span className="widget-header-label">{`${num()} // COMPLIANCE BY MARKET`}</span>
               <span className="widget-header-right">
-                {scan.complianceScorecard.reduce((n, e) => n + e.failing, 0)} requirements outstanding
+                {scan.complianceScorecard.reduce((n, e) => n + e.failing, 0)} to sort out
               </span>
             </div>
             <div className="widget-body space-y-4">
+              <p className="text-xs leading-5 text-[var(--text-3)]">{MARKET_CAVEAT}</p>
               {scan.complianceScorecard.map((entry) => {
-                const tone = entry.compliancePct >= 80 ? "text-emerald-600" : entry.compliancePct >= 50 ? "text-amber-600" : "text-red-600";
+                const tone = { good: "text-emerald-600", fair: "text-amber-600", poor: "text-red-600" }[marketTone(entry)];
                 return (
                   <div key={entry.jurisdiction}>
                     <div className="flex items-baseline justify-between gap-2">
                       <span className="text-sm font-semibold text-[var(--text-1)]">{entry.label} · {entry.primaryLaw}</span>
-                      <span className={cn("text-xs font-bold tabular-nums", tone)}>{entry.compliancePct}% · {entry.passing}/{entry.requiredChecks}</span>
+                      <span className={cn("text-xs font-bold tabular-nums", tone)}>{marketResult(entry)}</span>
                     </div>
                     {entry.missing.length > 0 && (
                       <ul className="mt-1.5 space-y-1">

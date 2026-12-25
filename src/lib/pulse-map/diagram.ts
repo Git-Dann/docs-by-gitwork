@@ -7,7 +7,7 @@ import type { MapModel, ProductMap } from "@/types/pulse-map";
 
 const MAX_MODELS = 20;
 const id = (s: string) => s.replace(/\W+/g, "_").slice(0, 60) || "x";
-const label = (s: string) => s.replace(/[^\p{L}\p{N} .,/&()+-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "unnamed";
+const label = (s: string) => s.replace(/[^\p{L}\p{N} .,'/&()+-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 60) || "unnamed";
 
 /** The models everything else hangs off, and how they join. Null when nothing is linked. */
 export function dataDiagram(models: readonly MapModel[]): string | null {

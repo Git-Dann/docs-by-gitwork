@@ -5,37 +5,37 @@ export const CODE_CONTAINERS_GUIDANCE: GuidanceTable = {
   docker_nonroot_user: {
     problem: "The container runs your app as root",
     why: "If someone finds a way to run code through your app, they start with full control of the container instead of a limited account. That makes it much easier to read secrets, change files or reach other systems.",
-    fix: "In the final stage, give the app's files to an unprivileged account and switch to it after the install steps: `USER node` on the official Node image, or `RUN useradd --system app` then `USER app` on Debian-based ones. Listen on a port above 1023. Prove it with `docker run --rm --entrypoint id <image>`, which should not print `uid=0`.",
+    fix: "In the final stage, give the app's files to an unprivileged account and switch to it after the install steps. On Debian-based images that is `RUN useradd --system app` then `USER app`; some official images already come with an account to use. Listen on a port above 1023. Prove it with `docker run --rm --entrypoint id <image>`, which should not print `uid=0`.",
     effort: "S",
   },
   docker_base_image_pinned: {
     problem: "A base image has no version, so each build can start from a different one",
     why: "The same code can build into a different product next week because the image underneath it moved. When that breaks something, nothing in your own history explains why.",
-    fix: "Give every external `FROM` a version and ideally a digest, for example `FROM node:24-bookworm-slim@sha256:<digest>`. Get the digest with `docker buildx imagetools inspect node:24-bookworm-slim`. Let Renovate or Dependabot (`package-ecosystem: docker`) raise the updates, so pinning does not mean falling behind on security patches.",
+    fix: "Give every external `FROM` a version and ideally a digest, for example `FROM debian:trixie-slim@sha256:<digest>`. Get the digest with `docker buildx imagetools inspect debian:trixie-slim`. Let Renovate or Dependabot (`package-ecosystem: docker`) raise the updates, so pinning does not mean falling behind on security patches.",
     effort: "S",
   },
   docker_base_image_latest: {
     problem: "The Dockerfile builds on a `latest` or untagged image",
     why: "`latest` can jump a whole major version overnight, so a routine deploy can fail or behave differently with no change from your team.",
-    fix: "Replace `:latest`, or the missing tag, with the version you run today, such as `python:3.13-slim` or `nginx:1.28`. Find it by running the current image with `--version`. Move to the next major on purpose, in its own pull request.",
+    fix: "Replace `:latest`, or the missing tag, with the version you run today, such as `nginx:1.28`. Find it by running the current image with `--version`. Move to the next major on purpose, in its own pull request.",
     effort: "S",
   },
   docker_multistage_build: {
     problem: "The image you ship still contains the tools used to build it",
     why: "Compilers, package managers and source files make the image larger and slower to deploy, and they hand useful tools to anyone who breaks in.",
-    fix: "Split the Dockerfile in two: `FROM node:24 AS build` installs and builds, then a second `FROM node:24-slim` copies only the output with `COPY --from=build /app/dist ./dist` plus production dependencies. In Next.js set `output: \"standalone\"` and copy `.next/standalone`, `.next/static` and `public`. Compare sizes before and after with `docker image ls`.",
+    fix: "Split the Dockerfile in two: a first stage, `FROM <image> AS build`, installs the tools and builds, then a second `FROM` on a smaller image copies only the result with `COPY --from=build` plus what the app needs to run. Compare sizes before and after with `docker image ls`.",
     effort: "M",
   },
   docker_dockerignore: {
     problem: "`COPY . .` can pull secrets and git history into the image",
     why: "Anyone who can download the image can read whatever was copied in, including a local `.env` file or every past version of your code. It also slows down every build.",
-    fix: "Add a `.dockerignore` beside the Dockerfile listing at least `.git`, `.env*`, `node_modules`, `dist` and `coverage`, with `!.env.example` if you need the template. Check the result with `docker run --rm --entrypoint ls <image> -la`. If a real `.env` has already been in a pushed image, change those credentials.",
+    fix: "Add a `.dockerignore` beside the Dockerfile listing at least `.git`, `.env*`, downloaded libraries and build output, with `!.env.example` if you need the template. Check the result with `docker run --rm --entrypoint ls <image> -la`. If a real `.env` has already been in a pushed image, change those credentials.",
     effort: "S",
   },
   docker_no_secrets_in_env: {
     problem: "A credential is written into the Dockerfile",
     why: "Values set with `ENV` or `ARG` stay in the image and its history, so everyone who can pull the image or read the repository has the credential.",
-    fix: "Delete the literal value and change the credential at its provider, because it counts as exposed. Pass runtime secrets when the container starts, from your host's secret store. For a secret needed only while building, use `RUN --mount=type=secret,id=npm_token ...` with `docker build --secret id=npm_token,src=./token`. `docker history --no-trunc <image>` should show nothing sensitive.",
+    fix: "Delete the literal value and change the credential at its provider, because it counts as exposed. Pass runtime secrets when the container starts, from your host's secret store. For a secret needed only while building, use `RUN --mount=type=secret,id=registry_token ...` with `docker build --secret id=registry_token,src=./token`. `docker history --no-trunc <image>` should show nothing sensitive.",
     effort: "M",
   },
   docker_no_copy_env_file: {
@@ -83,7 +83,7 @@ export const CODE_CONTAINERS_GUIDANCE: GuidanceTable = {
   docker_exec_form_entrypoint: {
     problem: "The app is started through a shell, so it may miss the signal to stop",
     why: "On a deploy, the app may be killed abruptly instead of finishing what it was doing. Customers in the middle of a request or payment can get an error.",
-    fix: "Use the JSON form: `CMD [\"node\", \"server.js\"]`, not `CMD node server.js`. If a start script is needed, end it with `exec node server.js`. Time `docker stop <container>`: it should finish in a second or two, not after the 10 second limit.",
+    fix: "Use the JSON form, with each word on its own: `CMD [\"./server\", \"--port\", \"3000\"]`, not `CMD ./server --port 3000`. If a start script is needed, begin its last line with `exec`. Time `docker stop <container>`: it should finish in a second or two, not after the 10 second limit.",
     effort: "S",
   },
   docker_no_sudo: {
@@ -113,7 +113,7 @@ export const CODE_CONTAINERS_GUIDANCE: GuidanceTable = {
   docker_slim_base: {
     problem: "The Dockerfile uses a full-size base image",
     why: "Extra system packages mean slower deploys and more security alerts for software you never use.",
-    fix: "Move the final stage to the smaller variant of the same image, such as `node:24-bookworm-slim` or `python:3.13-slim`, or a distroless image for compiled programs. Add back only the libraries the app needs. Alpine uses a different C library (musl), so test native modules before choosing it. A full image in a build-only stage is fine.",
+    fix: "Move the final stage to the smaller variant of the same image, usually tagged `-slim`, or a distroless image for compiled programs. Add back only the libraries the app needs. Alpine uses a different C library (musl), so test native modules before choosing it. A full image in a build-only stage is fine.",
     effort: "S",
   },
   compose_no_privileged: {

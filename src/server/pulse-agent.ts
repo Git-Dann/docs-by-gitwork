@@ -1,3 +1,6 @@
+import { withoutTracking } from "@/lib/pulse-clean-url";
+import { SCORING_CHANGED, scoringChanged, unreadFromChecks, UNREAD_WHY } from "@/lib/pulse-unread";
+import type { ProjectViewer } from "@/server/pulse-project-access";
 import type { CodeHealthReport } from "@/types/code-health";
 // Pulse as an agent-callable service — runs a scan and returns a COMPACT verdict
 // for AI coding tools (via the MCP server) or any authenticated HTTP agent.
@@ -14,6 +17,7 @@ import { computeComplianceScorecard } from "@/server/pulse-checks/compliance-sco
 import { resolveTargetMarkets, isJurisdictionCode, type JurisdictionCode } from "@/server/pulse-checks/jurisdictions";
 import { calculateHealthScore } from "@/server/pulse-scan";
 import { rankFindings } from "@/server/pulse-checks/priority";
+import { ecosystemOf, type Ecosystem } from "@/server/pulse-checks/ecosystem";
 import { guidanceFor } from "@/server/pulse-checks/guidance";
 import type { FindingState } from "@/lib/pulse-findings";
 import { compareScans, gatingIssues } from "@/lib/pulse-compare";
@@ -47,7 +51,8 @@ export interface AgentVerdict {
     name: string | null;
   };
   status: "COMPLETED" | "FAILED";
-  healthScore: number;
+  /** Null when Pulse could not open it, or the scan did not finish. Never read that as 0. */
+  healthScore: number | null;
   summary: string;
   /**
    * What the relevance gate left out, and why. Only checks about THIS product are in the
@@ -80,7 +85,7 @@ export interface AgentVerdict {
    */
   warnings: { checkKey: string; label: string; category: string; detail: string }[];
   rls: { applicable: boolean; enforced: boolean | null; detail: string };
-  compliance: { jurisdiction: string; label: string; compliancePct: number; missing: string[] }[];
+  compliance: { jurisdiction: string; label: string; passed: number; checked: number; compliancePct: number; missing: string[] }[];
   /**
    * ⚠️ Registry labels are ASSERTIONS OF THE DESIRED STATE ("Database queries are
    * parameterised", "WebView JavaScript is not enabled for remote content"). This
@@ -208,20 +213,20 @@ function toAgentIssue(i: PulseIssue): AgentIssue {
   };
 }
 
-const asIssueChecks = (checks: PulseScanCheckInput[]): IssueCheck[] => checks
+const asIssueChecks = (checks: PulseScanCheckInput[], ecosystem: Ecosystem | null): IssueCheck[] => checks
   .filter((c) => c.trustBucket !== "INCONCLUSIVE")
-  .map((c) => ({ ...c, detail: c.detail ?? null, evidence: c.evidence ?? null, guidance: guidanceFor(c) }));
+  .map((c) => ({ ...c, detail: c.detail ?? null, evidence: c.evidence ?? null, guidance: guidanceFor(c, ecosystem) }));
 
 /** The comparison a deploy gate reads, from a finished scan and the stored one. */
 const answered = (status: string) => status === "PASS" || status === "FAIL" || status === "WARN" || status === "NOT_APPLICABLE" || status === "SKIPPED";
 
-export function agentComparison(checks: PulseScanCheckInput[], found: Awaited<ReturnType<typeof loadBaseline>>, blocking: readonly string[] = []): AgentComparison {
+export function agentComparison(checks: PulseScanCheckInput[], found: Awaited<ReturnType<typeof loadBaseline>>, blocking: readonly string[] = [], ecosystem: Ecosystem | null = null): AgentComparison {
   if (!found.baseline) return { comparedWith: null, reason: found.reason, newIssues: [], newGating: 0, fixed: [], stillOpen: 0, notCheckedBefore: 0, setAside: 0, nowUnknown: [] };
   const { baseline } = found;
-  const c = compareScans(baseline.checks, asIssueChecks(checks), baseline.states);
+  const c = compareScans(baseline.checks, asIssueChecks(checks, ecosystem), baseline.states);
   return {
     comparedWith: { scanId: baseline.scanId, scannedAt: baseline.scannedAt, healthScore: baseline.healthScore },
-    reason: found.note,
+    reason: [found.note, baseline.healthScore !== null && scoringChanged(baseline.scoreVersion, computeScoreBreakdown([]).scoreVersion) ? `${SCORING_CHANGED}, so the two health scores can't be compared. The problems can.` : null].filter(Boolean).join(" ") || null,
     newIssues: c.newIssues.slice(0, MAX_AGENT_ISSUES).map(toAgentIssue),
     newGating: gatingIssues(c).length,
     fixed: c.fixed.map((i) => i.title).slice(0, MAX_AGENT_ISSUES),
@@ -236,7 +241,7 @@ export function agentComparison(checks: PulseScanCheckInput[], found: Awaited<Re
 export function buildAgentVerdict(args: {
   url: string;
   status: "COMPLETED" | "FAILED";
-  healthScore: number;
+  healthScore: number | null;
   techStack: string[];
   checks: PulseScanCheckInput[];
   targetMarkets?: string[];
@@ -273,6 +278,7 @@ export function buildAgentVerdict(args: {
   fixFacts?: FixFacts | null;
 }): AgentVerdict {
   const { checks } = args;
+  const unread = unreadFromChecks(checks);
   const bucket = (b: string) => checks.filter((c) => c.trustBucket === b);
   const confirmed = bucket("CONFIRMED");
 
@@ -325,7 +331,7 @@ export function buildAgentVerdict(args: {
   // returns something rather than an empty list.
   const topFindings = [...confirmedIssues, ...warnings].slice(0, 5);
 
-  const issues = openIssues(buildIssues(asIssueChecks(checks), args.states));
+  const issues = openIssues(buildIssues(asIssueChecks(checks, ecosystemOf(args)), args.states));
   const tiers = countIssuesByTier(issues);
 
   const store = detectStoreTarget(args.url);
@@ -339,7 +345,7 @@ export function buildAgentVerdict(args: {
   const summaryParts = [
     // Lead with what it is, for an app: a bare score reads as a website's.
     ...(subject.label ? [subject.name ? `${subject.name} (${subject.label})` : subject.label] : []),
-    args.failureReason ?? `${args.healthScore}/100`,
+    args.failureReason ?? (unread ? UNREAD_WHY[unread] : `${args.healthScore}/100`),
     `${confirmedIssues.length} confirmed issue${confirmedIssues.length !== 1 ? "s" : ""}`,
   ];
   if (warnings.length > 0) summaryParts.push(`${warnings.length} warning${warnings.length !== 1 ? "s" : ""}`);
@@ -374,7 +380,7 @@ export function buildAgentVerdict(args: {
     subject,
     scope: args.relevance ?? null,
     status: args.status,
-    healthScore: args.healthScore,
+    healthScore: unread ? null : args.healthScore,
     summary: summaryParts.join(" · "),
     grades: computeGrades(checks),
     techStack: args.techStack,
@@ -389,7 +395,7 @@ export function buildAgentVerdict(args: {
     confirmedIssues: confirmedIssues.slice(0, 15),
     warnings: warnings.slice(0, 15),
     rls,
-    compliance: scorecard.map((e) => ({ jurisdiction: e.jurisdiction, label: e.label, compliancePct: e.compliancePct, missing: e.missing.map((m) => m.label).slice(0, 8) })),
+    compliance: scorecard.map((e) => ({ jurisdiction: e.jurisdiction, label: e.label, passed: e.passing, checked: e.requiredChecks, compliancePct: e.compliancePct, missing: e.missing.map((m) => m.label).slice(0, 8) })),
     // `detail`, never `label` — see the AgentVerdict.topFixes doc comment. A label
     // asserts the state we WANT, so emitting it for a failing check told the caller
     // the opposite of what was found.
@@ -448,17 +454,18 @@ export async function runAgentScan(input: {
   /** The calling business's own check settings (§368), so its verdict matches its in-app scans. */
   checkPolicy?: CheckPolicy;
   /** Say what changed since the last stored scan of `target`, in the caller's own business. */
-  compare?: { workspaceId: string; target: string; canSee?: (scanId: string) => Promise<boolean> };
+  compare?: { workspaceId: string; target: string; canSee?: (scanId: string) => Promise<boolean>; viewer?: ProjectViewer };
 }): Promise<AgentVerdict> {
   const markets = (input.targetMarkets ?? []).filter(isJurisdictionCode) as JurisdictionCode[];
-  const inputType = input.url ? "URL" : "GITHUB_REPO";
-  const subjectRef = input.url ?? input.githubRepo ?? "";
+  const url = input.url && withoutTracking(input.url);
+  const inputType = url ? "URL" : "GITHUB_REPO";
+  const subjectRef = url || input.githubRepo || "";
   try {
     // Loaded only when asked for: it brings in the database and the task board.
-    const earlier = input.compare ? await (await import("@/server/pulse-baseline")).loadBaseline(input.compare.workspaceId, input.compare.target, Boolean(input.githubRepo), input.compare.canSee) : null;
+    const earlier = input.compare ? await (await import("@/server/pulse-baseline")).loadBaseline(input.compare.workspaceId, input.compare.target, Boolean(input.githubRepo), input.compare.canSee, input.compare.viewer) : null;
     const lite = await runScan({
       inputType,
-      url: input.url,
+      url,
       githubRepo: input.githubRepo,
       platform: input.platform,
       // Stored scans read the page in a browser. Read without one, an app drawn by JavaScript looks
@@ -474,7 +481,7 @@ export async function runAgentScan(input: {
     const verdict = buildAgentVerdict({
       url: subjectRef,
       inputType,
-      withSource: Boolean(input.url && input.githubRepo),
+      withSource: Boolean(url && input.githubRepo),
       status: "COMPLETED",
       healthScore: lite.healthScore || calculateHealthScore(lite.checks),
       techStack: lite.techStack,
@@ -493,7 +500,7 @@ export async function runAgentScan(input: {
     return {
       ...verdict,
       ...(lite.codeHealth ? { codeHealth: summariseCodeHealth(lite.codeHealth) } : {}),
-      ...(earlier ? { comparison: agentComparison(lite.checks, earlier, resolveGatePolicy({ policyId: verdict.gate.policy.id }).blockingKeys) } : {}),
+      ...(earlier ? { comparison: agentComparison(lite.checks, earlier, resolveGatePolicy({ policyId: verdict.gate.policy.id }).blockingKeys, ecosystemOf({ techStack: lite.techStack, platform: lite.executionPlatform })) } : {}),
     };
   } catch (error) {
     const reason = error instanceof Error ? error.message : "Scan failed.";
@@ -505,7 +512,7 @@ export async function runAgentScan(input: {
       url: subjectRef,
       inputType,
       status: "FAILED",
-      healthScore: 0,
+      healthScore: null,
       techStack: [],
       checks: [],
       gatePolicyId: input.gatePolicyId,

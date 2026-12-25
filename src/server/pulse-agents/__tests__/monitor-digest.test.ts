@@ -76,6 +76,12 @@ describe("the email", () => {
     expect(html).toContain(input.reportPdfUrl);
   });
 
+  it("gives no movement when the scoring changed, and says why", () => {
+    const moved = renderWeeklyDigestEmail({ ...input, scoreDelta: null, scoringChanged: true });
+    expect(moved.subject).toBe("Weekly Pulse: Cadenza <script> 71/100");
+    expect(moved.html).toContain("scoring changed since the last email");
+  });
+
   it("does not say free", () => {
     expect(html.replace(/<[^>]+>/g, " ")).not.toMatch(/\bfree\b/i);
   });

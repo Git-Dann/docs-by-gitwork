@@ -63,6 +63,7 @@ export function ScoreExplainer({
   }, [open]);
 
   const capped = breakdown.capsApplied.length > 0;
+  const isV4 = breakdown.scoreVersion === "pulse-score-v4";
   const isV3 = breakdown.scoreVersion === "pulse-score-v3";
   const delta = previousScore !== null ? score - previousScore : null;
 
@@ -96,7 +97,14 @@ export function ScoreExplainer({
           className="z-[9999] rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-3.5 text-left shadow-xl"
         >
           <p className="text-sm font-semibold text-[var(--text-1)]">How this score works</p>
-          {isV3 ? (
+          {isV4 ? (
+            <p className="mt-1.5 text-xs leading-5 text-[var(--text-2)]">
+              Every check that applies averages out at{" "}
+              <span className="font-semibold tabular-nums text-[var(--text-1)]">{breakdown.rawScore}</span>. What is still open then sets the most it can
+              be: each thing to fix next takes about 5% off, and each thing to fix first takes about 12% and keeps it below 75. Nice to haves
+              never hold it down. Pulse could judge {breakdown.completeness}% of what it set out to check.
+            </p>
+          ) : isV3 ? (
             <p className="mt-1.5 text-xs leading-5 text-[var(--text-2)]">
               Score v3 weights each applicable control by impact, evidence strength and confidence. Correlated controls share weight,
               and every category has a fixed contribution so adding weak checks cannot dilute a material failure. The result is{" "}
@@ -113,10 +121,10 @@ export function ScoreExplainer({
           )}
 
           {capped && (
-            <div className="mt-2 space-y-1 rounded-[6px] bg-red-50 p-2">
+            <div className={cn("mt-2 space-y-1 rounded-[6px] p-2", breakdown.finalScore < 50 ? "bg-red-50 text-red-700" : "bg-amber-50 text-amber-700")}>
               {breakdown.capsApplied.map((c) => (
-                <p key={c.cap} className="text-[11px] leading-4 text-red-700">
-                  Held at {breakdown.finalScore}: {c.reason}
+                <p key={c.cap} className="text-[11px] leading-4">
+                  {isV4 && c.cap > 0 ? `Held at ${breakdown.finalScore} by ${c.reason}.` : `Held at ${breakdown.finalScore}: ${c.reason}`}
                 </p>
               ))}
             </div>

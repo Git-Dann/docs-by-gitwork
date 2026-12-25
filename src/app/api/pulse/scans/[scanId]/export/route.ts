@@ -10,8 +10,10 @@ import { CloneError } from "@/server/code-health/clone";
 import { createSbom } from "@/server/code-health/sbom";
 import { withWorkspaceGithub } from "@/server/github-scope";
 import { requireScanAccess } from "@/server/pulse";
+import { ecosystemOf } from "@/server/pulse-checks/ecosystem";
 import { withGuidance } from "@/server/pulse-checks/guidance";
 import { getFindingStates } from "@/server/pulse-findings";
+import { projectViewer } from "@/server/pulse-project-access";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
@@ -23,14 +25,15 @@ const querySchema = z.object({ format: z.enum(["csv", "sarif", "sbom"]) });
 export async function GET(request: NextRequest, { params }: { params: Promise<{ scanId: string }> }) {
   try {
     const { scanId } = await params;
-    assertCan(await getEffectiveUserOrNull(request), canManagePulse, "export Pulse findings");
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canManagePulse, "export Pulse findings");
     await requireScanAccess(request, scanId);
     const { format } = querySchema.parse({ format: request.nextUrl.searchParams.get("format") });
     const workspaceId = await workspaceIdForRequest(request);
     const scan = await prisma.pulseScan.findFirst({
       where: { id: scanId, workspaceId },
       select: {
-        projectName: true, status: true, inputGithubRepo: true, agentData: true,
+        projectName: true, status: true, inputGithubRepo: true, agentData: true, techStack: true, platform: true,
         checks: { select: { checkKey: true, label: true, category: true, status: true, detail: true, evidence: true, confidence: true, trustBucket: true } },
       },
     });
@@ -57,8 +60,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       }
     }
 
-    const { states } = await getFindingStates(scanId);
-    const checks = withGuidance(scan.checks);
+    const { states } = await getFindingStates(scanId, await projectViewer(user));
+    const checks = withGuidance(scan.checks, ecosystemOf(scan));
     if (format === "csv") return file(issuesCsv(checks, states), "text/csv", "findings.csv");
     const commit = (scan.agentData as { codeHealth?: { commit?: string | null } } | null)?.codeHealth?.commit ?? null;
     const sarif = issuesSarif(checks, states, { url: `${originFrom(request)}/app/pulse/${scanId}`, commit, repo });

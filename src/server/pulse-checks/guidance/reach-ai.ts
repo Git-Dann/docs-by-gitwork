@@ -5,13 +5,13 @@ export const REACH_AI_GUIDANCE: GuidanceTable = {
   pulse_ai_tool_controls: {
     problem: "AI can take actions without all the expected limits in place",
     why: "A model that is misled by a document or a user can send, delete or buy things on your behalf. Without limits and a record, you may not know until a customer tells you.",
-    fix: "Give each tool four things: a human approval step for anything that changes data, sends or spends; a cap on steps and tokens per run; a timeout using `AbortSignal.timeout(30_000)`; and an audit row with user, tool, inputs, result and time. Check permissions as the signed-in user, inside the tool. Test by telling the model to delete something and confirming it waits.",
+    fix: "Give each tool four things: a human approval step for anything that changes data, sends or spends; a cap on steps and tokens per run; a timeout of about 30 seconds; and an audit row with user, tool, inputs, result and time. Check permissions as the signed-in user, inside the tool. Test by telling the model to delete something and confirming it waits.",
     effort: "L",
   },
   pulse_ai_retry_policy: {
     problem: "No retry setting was seen around AI calls",
     why: "AI providers are briefly overloaded quite often. Without a retry, the customer sees an error for something that would have worked a second later.",
-    fix: "The official OpenAI and Anthropic SDKs already retry twice, so set it on purpose: `new Anthropic({ maxRetries: 3, timeout: 60_000 })`. If you call the API with `fetch`, retry only 429, 5xx and network errors, up to three times, with growing random delays and respect for `Retry-After`. Never retry a 400 or 401. Test with a mocked 429.",
+    fix: "The official OpenAI and Anthropic libraries already retry twice, so set the number and a timeout on purpose. If you call the API yourself, retry only 429, 5xx and network errors, up to three times, with growing random delays and respect for `Retry-After`. Never retry a 400 or 401. Test with a mocked 429.",
     effort: "S",
   },
   pulse_ai_failure_fallback: {
@@ -53,7 +53,7 @@ export const REACH_AI_GUIDANCE: GuidanceTable = {
   pulse_ai_model_version: {
     problem: "Answers are not stored with the model and prompt that made them",
     why: "When a customer asks why the AI said something, or quality drops, you cannot tell which version was responsible.",
-    fix: "Give each prompt a version constant, such as `const SUMMARY_PROMPT_VERSION = \"2026-05-02\"`, and save it with the model name returned in the response on every stored output. Use dated model names in production where the provider offers them, so that upgrades happen when you choose.",
+    fix: "Give each prompt a version, such as `2026-05-02`, kept beside its text, and save it with the model name returned in the response on every stored output. Use dated model names in production where the provider offers them, so that upgrades happen when you choose.",
     effort: "S",
   },
   ai_ai_act_disclosure: {
@@ -89,7 +89,7 @@ export const REACH_AI_GUIDANCE: GuidanceTable = {
   ai_has_evals: {
     problem: "No tool for testing AI answers was found in the project",
     why: "Ordinary tests cannot tell you whether an answer got worse after a change to the prompt or model.",
-    fix: "Add promptfoo, Braintrust or Vercel's evalite as a dev dependency, or a small script of your own, and point it at a set of real questions. Use exact checks where possible (valid JSON, contains the right figure) and a model as judge only for tone. Run it in CI when files under `prompts/` change.",
+    fix: "Use a tool such as promptfoo or Braintrust, or a small script of your own, and point it at a set of real questions. Use exact checks where possible (valid JSON, contains the right figure) and a model as judge only for tone. Run it in CI when files under `prompts/` change.",
     effort: "M",
   },
   ai_has_monitoring_dep: {
@@ -101,13 +101,13 @@ export const REACH_AI_GUIDANCE: GuidanceTable = {
   ai_has_retry_dep: {
     problem: "No retry library for AI calls was found in the project",
     why: "Short provider outages can reach customers as errors. The main AI SDKs retry by themselves, so this matters mostly if you call the API directly.",
-    fix: "Check how you call the provider. With the OpenAI, Anthropic or AI SDK, set `maxRetries` and a timeout and stop there; adding a library on top multiplies the attempts. With plain `fetch`, use `p-retry` with 3 retries and throw `AbortError` for 4xx answers other than 429.",
+    fix: "Check how you call the provider. The official OpenAI and Anthropic libraries already retry, so set the number of retries and a timeout and stop there; adding a library on top multiplies the attempts. If you call the API yourself, retry only timeouts, 429 and 5xx, up to 3 times, waiting longer each time.",
     effort: "S",
   },
   ai_has_validation_dep: {
     problem: "No library for checking AI output was found in the project",
     why: "Models sometimes return the wrong shape or a made-up value. If your code trusts it, the wrong thing gets saved or shown.",
-    fix: "Define a Zod schema for each structured answer and use the provider's structured output mode with it. Then run `Schema.safeParse()` on what comes back, and on failure ask once more or show a fallback. Also check meaning, such as whether an id really belongs to this customer. Free text shown to people needs no schema.",
+    fix: "Describe each structured answer as a schema and use the provider's structured output mode with it. Then check what comes back against the same schema, and on failure ask once more or show a fallback. Also check meaning, such as whether an id really belongs to this customer. Free text shown to people needs no schema.",
     effort: "M",
   },
   ai_human_review_signal: {
@@ -179,7 +179,7 @@ export const REACH_AI_GUIDANCE: GuidanceTable = {
   aeo_repo_llms_txt: {
     problem: "The repository does not include an llms.txt file",
     why: "Nice to have, mostly for libraries and developer tools whose docs people read through an AI assistant.",
-    fix: "Put `llms.txt` in the folder your site serves from (`public/` in Next.js and Vite), or generate it at build time from your docs index. Limit it to the pages someone needs to use the product. For an internal app, leave it out.",
+    fix: "Put `llms.txt` in the folder your site serves static files from, so it opens at `/llms.txt`, or generate it at build time from your docs index. Limit it to the pages someone needs to use the product. For an internal app, leave it out.",
     effort: "S",
   },
   aeo_canonical: {

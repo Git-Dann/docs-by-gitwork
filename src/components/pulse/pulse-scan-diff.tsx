@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { cn, formatDate } from "@/lib/format";
+import { SCORING_CHANGED } from "@/lib/pulse-unread";
 import type { PulseScanDiff } from "@/types/pulse";
 
 /**
@@ -16,6 +17,14 @@ const GROUPS = [
 
 export function ScoreChange({ diff }: { diff: PulseScanDiff }) {
   const by = diff.scoreChange;
+  if (by === null) {
+    return (
+      <span className="tabular-nums">
+        {diff.previousScore ?? "?"} → {diff.currentScore ?? "?"}
+        {diff.scoringChanged && <span className="normal-case text-[var(--text-3)]"> · {SCORING_CHANGED}</span>}
+      </span>
+    );
+  }
   return (
     <span className="tabular-nums">
       {diff.previousScore ?? "?"} → {diff.currentScore ?? "?"}{" "}

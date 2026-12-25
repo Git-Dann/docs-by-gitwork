@@ -42,6 +42,46 @@ export const SERVICE_RULES: Rule[] = [
   [/^(?:contentful|@sanity\/client|next-sanity|@prismicio\/.*|@storyblok\/.*)$/, "A hosted CMS", "Content"],
   [/^(?:mapbox-gl|@mapbox\/.*|@googlemaps\/.*|@react-google-maps\/.*)$/, "Mapbox or Google Maps", "Maps"],
   [/^(?:launchdarkly-.*|@launchdarkly\/.*)$/, "LaunchDarkly", "Feature flags"],
+  [/^react-native-purchases(?:-ui)?$/, "RevenueCat", "App subscriptions"],
+  [/^react-native-onesignal$/, "OneSignal", "Push notifications"],
+  [/^react-native-google-mobile-ads$/, "Google AdMob", "Adverts"],
+  [/^react-native-appsflyer$/, "AppsFlyer", "Where installs come from"],
+];
+
+/**
+ * The same, for phone apps and Go, whose libraries are named another way: a CocoaPod
+ * (`Firebase/Analytics`), a Swift package (`firebase-ios-sdk`), a Gradle artifact
+ * (`com.google.firebase:firebase-bom`), a Dart package (`firebase_core`) or a Go module.
+ */
+export const APP_SERVICE_RULES: Rule[] = [
+  [/^(?:Firebase(?:$|[/A-Z])|firebase-ios-sdk$|firebase_|cloud_firestore$|cloud_functions$|com\.google\.firebase[:.]|com\.google\.gms\.google-services$|firebase\.google\.com\/go)/, "Firebase", "Google's app backend"],
+  [/^(?:RevenueCat|purchases-ios|purchases_flutter$|purchases_ui_flutter$|com\.revenuecat\.)/, "RevenueCat", "App subscriptions"],
+  [/^(?:Sentry(?:$|\/)|sentry-cocoa|sentry_flutter$|sentry$|io\.sentry[:.]|github\.com\/getsentry\/)/, "Sentry", "Error reports"],
+  [/^(?:Supabase$|supabase-swift$|supabase_flutter$|supabase$|io\.github\.jan-tennert\.supabase:|github\.com\/supabase)/, "Supabase", "Database, sign-in and file storage"],
+  [/^(?:Stripe|stripe-ios|flutter_stripe$|com\.stripe:|github\.com\/stripe\/)/, "Stripe", "Payments"],
+  [/^(?:OneSignal|onesignal|com\.onesignal:)/, "OneSignal", "Push notifications"],
+  [/^(?:Mixpanel|mixpanel|com\.mixpanel\.|Amplitude|amplitude|com\.amplitude:)/, "Mixpanel or Amplitude", "Product analytics"],
+  [/^(?:PostHog$|posthog-ios$|posthog_flutter$|com\.posthog:)/, "PostHog", "Product analytics"],
+  [/^(?:Segment|analytics-swift$|com\.segment\.analytics)/, "Segment", "Analytics routing"],
+  [/^(?:AppsFlyer|appsflyer|com\.appsflyer:)/, "AppsFlyer", "Where installs come from"],
+  [/^(?:FBSDK|FacebookCore|facebook-ios-sdk$|com\.facebook\.android:|flutter_facebook_auth$)/, "Facebook", "Sign-in and adverts"],
+  [/^(?:GoogleSignIn|google_sign_in$|com\.google\.android\.gms:play-services-auth$)/i, "Google sign-in", "Sign-in"],
+  [/^sign_in_with_apple$/, "Sign in with Apple", "Sign-in"],
+  [/^(?:GoogleMaps$|google-maps-ios|ios-maps-sdk$|google_maps_flutter$|com\.google\.android\.gms:play-services-maps$|com\.google\.maps\.android:)/, "Google Maps", "Maps"],
+  [/^(?:Mapbox|mapbox|com\.mapbox\.)/, "Mapbox", "Maps"],
+  [/^wishkit/i, "WishKit", "Feature requests from users"],
+  [/^(?:Google-Mobile-Ads-SDK|swift-package-manager-google-mobile-ads$|google_mobile_ads$|com\.google\.android\.gms:play-services-ads)/, "Google AdMob", "Adverts"],
+  [/^com\.android\.billingclient:/, "Google Play billing", "App subscriptions and purchases"],
+  [/^in_app_purchase$/, "App Store and Google Play purchases", "App subscriptions and purchases"],
+  [/^(?:Auth0(?:$|\.)|auth0_flutter$|com\.auth0\.android:)/i, "Auth0", "Sign-in"],
+  [/^(?:Intercom|intercom|io\.intercom\.android:)/, "Intercom", "Talking to customers"],
+  [/^(?:Datadog|dd-sdk-ios$|datadog_|com\.datadoghq:|github\.com\/DataDog\/)/, "Datadog", "Watching the running app"],
+  [/^(?:Bugsnag|bugsnag|com\.bugsnag:)/, "Bugsnag", "Error reports"],
+  [/^(?:Algolia|algolia|com\.algolia:)/, "Algolia", "Search"],
+  [/^(?:Superwall|superwall|com\.superwall\.)/, "Superwall", "App subscriptions"],
+  [/^(?:Adapty|adapty|io\.adapty:)/, "Adapty", "App subscriptions"],
+  [/^(?:Amplify|amplify|com\.amplifyframework:|github\.com\/aws\/aws-sdk-go)/, "Amazon Web Services", "Cloud services"],
+  [/^(?:MacPaw\/OpenAI|openai$|dart_openai$|com\.aallam\.openai:|github\.com\/(?:sashabaranov\/go-openai|openai\/openai-go))/i, "OpenAI", "AI models"],
 ];
 
 export const STACK_RULES: Rule[] = [

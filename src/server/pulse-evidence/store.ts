@@ -59,6 +59,15 @@ export async function saveScanImages(scanId: string, workspaceId: string, images
   if (prune.length) await prisma.pulseScanImage.deleteMany({ where: { workspaceId, scanId: { in: prune } } });
 }
 
+/**
+ * Drop every picture past the age limit. Saving a scan's pictures tidies that business's old ones,
+ * so one that stopped scanning kept its own for good.
+ */
+export async function pruneOldImages(now: Date = new Date()): Promise<number> {
+  const { count } = await prisma.pulseScanImage.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - KEEP_DAYS * 86_400_000) } } });
+  return count;
+}
+
 /** One picture as a response, or null. The caller has already checked who is asking. */
 export async function scanImageResponse(scanId: string, key: string): Promise<Response | null> {
   if (!/^\d{1,2}-\d{2,4}$/.test(key)) return null;

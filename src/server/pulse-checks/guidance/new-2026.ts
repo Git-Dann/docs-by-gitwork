@@ -11,7 +11,7 @@ export const NEW_2026_GUIDANCE: GuidanceTable = {
   dependency_malicious_packages: {
     problem: "The project installs a package that was published to do harm",
     why: "These packages usually run as soon as they are installed and copy passwords and keys from the developer's computer or build server. Removing the package does not undo that.",
-    fix: "Pin a clean version of the package, or remove it, then delete `node_modules` and the lockfile entry and reinstall with `npm ci --ignore-scripts`. From a different, clean computer, replace every key the affected machines could read: npm, GitHub, cloud, database and `.env` values. Read the linked advisory for files it leaves behind.",
+    fix: "Remove the package or fix it to a clean version, then delete the downloaded libraries and install again from the corrected lockfile. From a different, clean computer, replace every key the affected machines could read: package registry, GitHub, cloud, database and `.env` values. Read the linked advisory for files it leaves behind.",
     effort: "L",
   },
   // ── What the browser reports ──
@@ -61,31 +61,31 @@ export const NEW_2026_GUIDANCE: GuidanceTable = {
   runtime_end_of_life: {
     problem: "The project runs on a version that no longer gets security fixes, or soon won't",
     why: "Once support ends, new security holes in that version are published but never repaired. Hosting companies and libraries drop old versions too, so waiting turns a small upgrade into a large one.",
-    fix: "Move to the newest long-term version, one major version at a time. Change it everywhere it is set: `.nvmrc`, `engines` in `package.json`, the Dockerfile's `FROM` line, the build workflow and your hosting settings. Read the upgrade guide for that version, run the tests, try it on a preview, then deploy.",
+    fix: "Move to a version that is still supported, one major version at a time. Change it everywhere it is set: the version file, the project's manifest, the Dockerfile's `FROM` line, the build workflow and your hosting settings. Read the upgrade guide for that version, run the tests, try it on a test copy, then deploy.",
     effort: "M",
   },
   dependency_undeclared_imports: {
     problem: "The code uses a package that the project never lists",
     why: "The app may work on one computer and fail on the next. If the name isn't on the npm registry at all, which happens when an AI assistant makes one up, a stranger can register it and have their code installed.",
-    fix: "For each package named, check it is the one you meant, on npmjs.com. If it is, run `npm install <name>` and commit `package.json` and the lockfile. If the name doesn't exist, remove the import and use a real library. Don't install a name you haven't checked.",
+    fix: "For each package named, look it up on your language's package registry and check it is the one you meant. If it is, add it with your package manager and commit the manifest and the lockfile. If the name doesn't exist, remove the import and use a real library. Don't install a name you haven't checked.",
     effort: "S",
   },
   dependency_deprecated_packages: {
     problem: "The project uses library versions their makers have retired",
     why: "A retired version gets no more fixes, so a security hole found tomorrow stays open. It is not a hole today.",
-    fix: "Read the note beside each library. If it says to upgrade, install the newest version, for example `npm install next@latest`. If the whole library has been retired, move to the replacement the note suggests. Do one at a time and run the tests after each.",
+    fix: "Read the note beside each library. If it says to upgrade, move to the newest version. If the whole library has been retired, move to the replacement the note suggests. Do one at a time and run the tests after each.",
     effort: "M",
   },
   dependency_registry_sources: {
     problem: "Some libraries are downloaded from outside the package registry",
     why: "A registry keeps every version for good and security warnings are matched against it. A repository or web address can change, disappear or change hands, and nobody will warn you about flaws in what it holds.",
-    fix: "If the library has a published version, install that: `npm install <name>`. If you need your own changes, publish them as a private package under your own name. If it has to stay a repository link, point it at an exact commit, and never at a plain `http://` address.",
+    fix: "If the library has a published version, use that one. If you need your own changes, publish them as a private package under your own name. If it has to stay a repository link, point it at an exact commit, and never at a plain `http://` address.",
     effort: "S",
   },
   route_auth_outliers: {
     problem: "A few routes change data without checking who is calling",
     why: "Almost every other route in the project asks first, so these were probably missed. Anyone who finds the address could change or delete data without signing in.",
-    fix: "Open each file named and add the same check the other routes start with, such as `const user = await requireUser()`. Then call it signed out, for example `curl -X POST https://your-site/api/orders`, and expect a 401. If a route is meant to be open, add a rate limit and a comment that says so, then dismiss this.",
+    fix: "Open each file named and add the same sign-in check the other routes start with. Then call it signed out, for example `curl -X POST https://your-site/api/orders`, and expect a 401. If a route is meant to be open, add a rate limit and a comment that says so, then dismiss this.",
     effort: "S",
   },
   supabase_public_functions: {
@@ -109,7 +109,7 @@ export const NEW_2026_GUIDANCE: GuidanceTable = {
   save_errors_swallowed: {
     problem: "A save can fail without anyone being told",
     why: "The error is caught and thrown away, so the screen says it worked. The customer finds out later that their order, payment or message was never there, and there is nothing in the logs to explain it.",
-    fix: "In each place named, let the error through, or handle it: record it with `console.error` or your error tracker, and return a failure so the screen can say so. If it really does not matter whether this one works, put a short comment in the `catch` that says why. Test by switching off the network or giving it a bad value.",
+    fix: "In each place named, let the error through, or handle it: record it with your logger or error tracker, and return a failure so the screen can say so. If it really does not matter whether this one works, put a short comment there that says why. Test by switching off the network or giving it a bad value.",
     effort: "S",
   },
   code_hidden_characters: {

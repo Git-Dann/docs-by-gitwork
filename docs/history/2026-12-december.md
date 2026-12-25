@@ -10469,3 +10469,75 @@ test, which a real site that opens a window would have got too.
 
 - It now looks at the field before leaving it. If letters are missing it types once more, over what is
   there. A field that empties itself is still reported as one it couldn't type in.
+
+## §500 — Pulse: a stricter score, leaked keys first, and fourteen fixes from a review of what it says
+
+A review ran the shipped engine on real sites and repos and read every answer. Fourteen things were wrong.
+
+### The score (v4)
+
+- **An average can't say "not ready".** About 200 checks pass on almost any working site, so one with no
+  HTTPS redirect, CSP, HSTS or DMARC scored 98 and was called Ready. The score is now the average or what
+  the open issues allow, whichever is lower (`score-breakdown.ts`, `CEILING`): about 12% off for each thing
+  to fix first, which also keeps it below 75; 5% for each to fix next; below 50 with a confirmed critical
+  failure. Counted per **issue**, not per check, and never for a nice-to-have or something Pulse only suspects.
+- **v3 and v4 don't compare.** `scoreVersion` is on every stored breakdown. A monitor doesn't call the
+  difference a drop, and comparisons say the scoring changed. The six areas of an older scan keep the plain
+  average its headline used.
+- **The verdict sees warnings.** An open "fix first" or "fix next" warning makes a scan Conditional; before,
+  only failures did. Policy versions went up.
+- **Severity no longer depends on the answer** (`defaultSeverity`): a pass weighed more than the same
+  control's warning, which is what hid the problem.
+- **Leaked keys lead the list.** `repo_secret_keys` ranked below a missing terms page. Every way of leaking
+  a key is now "fix first"; a key only in git history doesn't block a release, as it may be replaced already.
+- **HTTP that serves the page** is a failure, not a warning.
+- **Areas show no weights**: a share beside each read as if they added up to the score. They never did.
+- **Markets** say "5 of 5 checks passed", not "100%", with a line saying it isn't legal advice (`pulse-market.ts`).
+
+### Findings and advice
+
+- **Builds that run their tests are believed** (`pulse-checks/ci-commands.ts`): the commands a pipeline
+  really runs are read through package and Composer scripts, shell scripts, fastlane lanes, matrix values and
+  the repo's own actions, so Gradle, Artisan, fastlane and the rest count. A part Pulse can't read is
+  INCONCLUSIVE, never "no tests".
+- **Injection rules read the code, not the shape of the line** (`web-injection.ts`): a placeholder built
+  safely is no longer called SQL injection. Existing check keys, no new ones.
+- **Ten checks are off by default** (`defaultOff` in `checks-registry.ts`), such as dark mode, HTTP/3 and Buy Now Pay Later.
+  They leave **no row at all** and count towards nothing until a business switches one on in Settings →
+  Checks. ⚠️ A business that had already renamed one has a saved row, so it stays on there.
+- **Same problem, one finding**: more pairs are grouped in `pulse-issue-groups.ts`. Status page, changelog
+  and similar are for SaaS only.
+- **Advice speaks the project's language** (`ecosystem.ts`, `guidance/fix-*.ts`): JavaScript, Python, PHP,
+  Swift, Android and Dart have their own fixes; anything else, or a mix, gets advice that names no tool.
+  `guidanceFor(check, ecosystem)` requires the language, so a caller can't forget it. ⚠️ After editing
+  guidance or the demo scans, run `npx tsx scripts/pulse-demo-guidance.ts`.
+- **All 66 email and payment checks that had no advice now have it.**
+- **Addresses lose their tracking tags** (`utm_…`, `gclid`, `srsltid`) before a scan (`pulse-clean-url.ts`).
+
+### Handover for apps and other languages
+
+- iOS, Android, Flutter, React Native, Laravel, WordPress, FastAPI, Flask, Rails, Spring and Go get a real
+  map (`src/lib/pulse-map/platforms/`): what it is, how to run it, screens, services, files to ask for.
+- What Pulse can't map says "Pulse can't map this kind of project yet" (`unmapped.ts`), not an empty page.
+
+### Running it
+
+- **A target Pulse can't open has no score** (`src/lib/pulse-unread.ts`), rather than 0, and spends no AI.
+  It reads "Couldn't open it" everywhere, including on old scans stored as 0 (`pulse-score-facts.ts`).
+  Averages, benchmarks and the badge leave it out.
+- **Monitors** keep the last real score and problems through a blocked night and send one message for the
+  whole spell (`PulseMonitor.blockedSince`). A change of scoring starts a new baseline
+  (`lastScoreVersion`) and says "Scoring changed".
+- **A guest can't reach the team's decisions by scanning the same address** (`pulse-project-access.ts`).
+  Someone who can't see every client shares a project's decisions and answers only when they may see every
+  client it was scanned for; otherwise they get a set of their own.
+- **Setting a monitor up, or turning one up, needs AI access and is refused to guests**: it is a paid scan
+  every night. Turning one off never needs it.
+- **Regenerate keeps the old write-up when the new one fails**, and says why.
+- **At most six browsers at once** in one process, with a 20-second wait (`headless-browser.ts`,
+  `HEADLESS_BROWSER_LIMIT`).
+- **The Pulse home reads only the columns it shows**, and the open-findings query has an index
+  (`PulseScanCheck(checkKey, status)`).
+- **A journey that can't run three times in a row says so once** (`PulseJourney.stuckAlertedAt`).
+
+Schema is additive: three nullable columns and one index.

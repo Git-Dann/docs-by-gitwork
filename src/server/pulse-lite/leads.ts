@@ -7,6 +7,7 @@
  * the public scanner the top of the Foundry funnel.
  */
 
+import { unreadFromChecks } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { sendWorkspaceEmail } from "@/server/email";
@@ -116,7 +117,7 @@ async function notifyTeamOfLead(leadId: string): Promise<void> {
     ? await prisma.pulseLiteScan.findUnique({ where: { id: lead.liteScanId }, select: { checks: true } })
     : null;
   const liteChecks = (lite?.checks as PulseScanCheckInput[] | null) ?? [];
-  const free = liteChecks.length > 0 ? freeScanScore(liteChecks) : null;
+  const free = liteChecks.length > 0 && !unreadFromChecks(liteChecks) ? freeScanScore(liteChecks) : null;
   const workspace = await prisma.workspace.findFirst({ where: { slug: DEFAULT_WORKSPACE_SLUG }, select: { id: true } });
   if (!workspace) return;
 

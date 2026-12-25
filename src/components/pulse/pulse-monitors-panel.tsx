@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useMonitors, useUpdateMonitor, useDeleteMonitor } from "@/hooks/use-pulse";
 import type { MonitorRecord } from "@/lib/api";
-import { cn } from "@/lib/format";
+import { cn, formatDate } from "@/lib/format";
 
 function scoreTone(score: number | null): string {
   if (score == null) return "text-[var(--text-4)]";
@@ -68,6 +68,7 @@ export function PulseMonitorsPanel({ number = "01" }: { number?: string }) {
               <div className="min-w-0 flex-1 basis-full sm:basis-0">
                 <p className="truncate text-sm font-medium text-[var(--text-1)]" title={m.projectName}>{m.projectName}</p>
                 <p className="truncate text-xs text-[var(--text-4)]" title={target}>{target} · last run {timeAgo(m.lastRunAt)}</p>
+                {m.blockedSince && <p className="text-xs text-[var(--warning-text)]">Pulse has not been able to open it since {formatDate(m.blockedSince)}. The score is from before that.</p>}
               </div>
               {m.lastScanId ? (
                 <Link href={`/app/pulse/${m.lastScanId}`} className={cn("text-sm font-bold tabular-nums", scoreTone(m.lastHealthScore))}>

@@ -25,6 +25,20 @@ describe("the groups", () => {
   });
 });
 
+describe("pairs that are one problem", () => {
+  it.each([
+    ["has_dependabot", "has_renovate"], ["repo_secret_keys", "secrets_in_git_history"], ["has_tests", "ci_runs_tests"], ["has_linter", "ci_runs_lint"],
+    ["code_health_long_functions", "code_health_complex_functions"], ["clean_duplication_cross_file", "clean_duplication_in_file"],
+    ["ios_encryption_declaration", "ios_x_encryption_declaration"], ["ios_deployment_target", "ios_x_deployment_target"], ["android_external_storage", "android_x_external_storage"],
+    ["svc_structured_logging", "obs_x_log_levels"], ["obs_x_no_secrets_in_logs", "obs_depth_structured_redaction"], ["brute_force_protection", "auth_x_login_rate_limit"],
+  ])("%s and %s show once, and the worse one leads", (first, second) => {
+    const both = buildIssues([check(second, "WARN"), check(first, "WARN")]);
+    expect(both).toHaveLength(1);
+    expect(both[0]!.lead.check.checkKey).toBe(first);
+    expect(buildIssues([check(first, "WARN"), check(second, "FAIL")])[0]).toMatchObject({ status: "FAIL", title: `Label ${second}` });
+  });
+});
+
 describe("issues", () => {
   it("a domain about to lapse comes before anything else of the same urgency", () => {
     const issues = buildIssues([

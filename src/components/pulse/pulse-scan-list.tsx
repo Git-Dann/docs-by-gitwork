@@ -21,7 +21,7 @@ import {
   type ScanSortKey,
 } from "@/lib/pulse-scan-list";
 import type { PulseScanListItem } from "@/types/pulse";
-import { PulseScanStatusBadge, PulseEmptyState, MonitorDot } from "@/components/pulse/pulse-shared";
+import { PulseScanStatusBadge, PulseEmptyState, MonitorDot, ScoreText } from "@/components/pulse/pulse-shared";
 import { SortHeader } from "@/components/pulse/pulse-projects";
 import { githubRepoLabel } from "@/lib/github";
 
@@ -345,7 +345,7 @@ export function PulseScanListView() {
                       <span title={scan.createdAt}>{formatRelative(scan.createdAt)}</span>
                     </p>
                   </div>
-                  <span className={cn("shrink-0 font-serif text-2xl font-bold leading-none tabular-nums", scoreClass(scan.healthScore))}>{scan.healthScore ?? "—"}</span>
+                  <span className={cn("shrink-0 font-serif text-2xl font-bold leading-none tabular-nums", scoreClass(scan.healthScore))}><ScoreText score={scan.healthScore} unread={scan.unread} /></span>
                 </li>
               );
             })}
@@ -388,7 +388,7 @@ export function PulseScanListView() {
                         <span className="block truncate text-[11px] text-[var(--text-4)]" title={subject.title}>{[subject.label, scan.clientName].filter(Boolean).join(" · ")}</span>
                       </td>
                       <td className="whitespace-nowrap text-xs text-[var(--text-3)]">{KIND_LABEL[scanKind(scan)]}</td>
-                      <td className={cn("text-right font-serif text-lg font-bold tabular-nums", scoreClass(scan.healthScore))}>{scan.healthScore ?? "—"}</td>
+                      <td className={cn("text-right font-serif text-lg font-bold tabular-nums", scoreClass(scan.healthScore))}><ScoreText score={scan.healthScore} unread={scan.unread} /></td>
                       <td><ChangeCell by={changes.get(scan.id)} /></td>
                       <td>
                         <span className="inline-flex items-center gap-1.5">

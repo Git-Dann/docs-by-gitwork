@@ -6,14 +6,14 @@ import { AgentPanel } from "./agent-panel";
 import type { ScanView } from "./use-scan-view";
 
 export function renderTechnicalPanels(v: ScanView) {
-  const { creatingMonitor, handleMonitor, inTechnical, monitorWebhookUrl, scan, setActiveTab } = v;
+  const { canActAsAgency, canGenerateAi, canManagePulse, creatingMonitor, handleMonitor, inTechnical, monitorWebhookUrl, scan, setActiveTab } = v;
   return (
     <>
       {/* Agent panel */}
       {inTechnical && scan.status === "COMPLETED" && (
         <AgentPanel
           scan={scan}
-          onMonitor={handleMonitor}
+          onMonitor={canActAsAgency && canManagePulse && canGenerateAi ? handleMonitor : null}
           creatingMonitor={creatingMonitor}
           monitorWebhookUrl={monitorWebhookUrl}
           onDiscoverySuccess={() => setActiveTab("discovery")}
@@ -35,7 +35,7 @@ export function renderAiNotice(v: ScanView) {
             <div className="flex-1 min-w-0">
               {scan.aiError ? (
                 <>
-                  <p className="font-medium text-[var(--text-1)]">No AI write-up for this scan</p>
+                  <p className="font-medium text-[var(--text-1)]">{scan.llmAnalysis ? "The AI write-up could not be regenerated, so the earlier one is still shown" : "No AI write-up for this scan"}</p>
                   <p className="mt-0.5 text-xs leading-5 text-[var(--text-3)]" title={scan.aiError}>{describeAiError(scan.aiError)}</p>
                   <p className="mt-0.5 text-xs leading-5 text-[var(--text-3)]">The findings and the score do not depend on it.</p>
                 </>

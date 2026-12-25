@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { PulseReportView } from "@/components/pulse/pulse-report-view";
 import { examplePulseReportScans } from "@/lib/demo/dev-demo-data";
 import { EXAMPLE_REPORTS, exampleReport } from "@/lib/pulse-example-reports";
+import { ecosystemOf } from "@/server/pulse-checks/ecosystem";
 import { withGuidance } from "@/server/pulse-checks/guidance";
 import type { PulseScanRecord } from "@/types/pulse";
 
@@ -32,5 +33,5 @@ export default async function ExampleReportPage({ params }: { params: Promise<{ 
   if (!exampleReport(id)) notFound();
   const scan = examplePulseReportScans()[id] as PulseScanRecord | undefined;
   if (!scan) notFound();
-  return <PulseReportView scan={{ ...scan, checks: withGuidance(scan.checks) }} example />;
+  return <PulseReportView scan={{ ...scan, checks: withGuidance(scan.checks, ecosystemOf(scan)) }} example />;
 }

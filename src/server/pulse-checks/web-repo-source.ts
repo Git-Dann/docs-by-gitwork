@@ -32,6 +32,7 @@
 // code, and that bug has now shipped three times in this codebase (§34.3, §34.6).
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { inputReaches, sqlFromValues, trustsUncheckedToken, vueHtmlSites, type Sink } from "./web-injection";
 import { CATEGORIES } from "./categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import type { RepoSnapshot } from "./native-mobile";
@@ -209,6 +210,13 @@ const PLAINTEXT_REQUEST = new RegExp(
   "i",
 );
 
+/** The shipped files a rule is true of. Test and fixture files are not the shipped product. */
+function sitesWhere(ctx: WebContext, rule: (path: string, text: string) => boolean): { count: number; where: string } {
+  const hits = [...ctx.files].filter(([path, text]) => !TEST_PATH.test(path) && rule(path, text)).map(([path]) => path);
+  const more = hits.length - MAX_SITES_QUOTED;
+  return { count: hits.length, where: hits.slice(0, MAX_SITES_QUOTED).join(", ") + (more > 0 ? ` (+${more} more)` : "") };
+}
+
 /** sitesMatching, but test and fixture files are not the shipped product. */
 function sitesMatchingOutsideTests(ctx: WebContext, re: RegExp): { count: number; where: string } {
   const shipped = new Map([...ctx.files].filter(([path]) => !TEST_PATH.test(path) && !/(?:^|\/)(?:fixtures?|mocks?|__mocks__|examples?|docs?)\//i.test(path)));
@@ -225,9 +233,16 @@ export const DANGEROUS_CODE_KEYS = [
   "web_plaintext_api_calls", "pulse_open_redirect", "pulse_ssrf", "pulse_url_secret",
 ] as const;
 
+const ONE_LINE_DANGER =
+  /rejectUnauthorized|NODE_TLS_REJECT|InsecureSkipVerify|SSL_VERIFYPEER|\bverify\s*=\s*False|ALLOWED_HOSTS|\b(?:jwt|jsonwebtoken|jose)\.(?:decode|verify)|\b(?:jwtDecode|jwt_decode|decodeJwt)\(|(?:\(|[:=])\s*["'`]http:\/\/|[?&](?:api[_-]?key|access[_-]?token|auth(?:orization)?|password|secret)=/i;
+/** A visitor's value and somewhere it could go: the redirect and request rules follow it across lines. */
+const TAKES_INPUT = /\b(?:req|request)\b\s*(?:\.|->|\))|\bparams\[|\$_(?:GET|POST|REQUEST)|\bsearchParams\b/i;
+const SENDS_ON = /\b(?:redirect|location|fetch|axios|got|requests|httpx|urlopen|file_get_contents|request|header|get|post)\b[^\n(]{0,20}\(/i;
+
 /** A cheap first look: a file that cannot match any of those rules is never kept or parsed. */
-export const MAYBE_DANGEROUS =
-  /rejectUnauthorized|NODE_TLS_REJECT|InsecureSkipVerify|SSL_VERIFYPEER|\bverify\s*=\s*False|ALLOWED_HOSTS|\bjwt\.(?:decode|verify)|\b(?:redirect|location|fetch|get|post|request)\s*\(\s*(?:req|request|params)\b|(?:\(|[:=])\s*["'`]http:\/\/|[?&](?:api[_-]?key|access[_-]?token|auth(?:orization)?|password|secret)=/i;
+export const MAYBE_DANGEROUS = {
+  test: (text: string): boolean => ONE_LINE_DANGER.test(text) || (TAKES_INPUT.test(text) && SENDS_ON.test(text)),
+};
 
 /** Those rules, over whichever shipped source files are given. */
 export function dangerousCodeChecks(files: Map<string, string>): PulseScanCheckInput[] {
@@ -395,7 +410,7 @@ function aiRepositorySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
 }
 
 /**
- * Raw-HTML sites (`dangerouslySetInnerHTML`, `.innerHTML =`, `insertAdjacentHTML`),
+ * Raw-HTML sites (`dangerouslySetInnerHTML`, `.innerHTML =`, `insertAdjacentHTML`, Vue's `v-html`),
  * split by what they render. Safe: a string literal with no `${…}`, `JSON.stringify(…)`,
  * or a sanitiser call. Unsafe: anything else, which is a value built at runtime.
  */
@@ -413,6 +428,9 @@ export function rawHtmlSites(files: Map<string, string>): { safe: number; unsafe
       if (SAFE_VALUE.test(v.trim())) safe++;
       else unsafe.push({ path });
     }
+    const vue = vueHtmlSites(text);
+    safe += vue.safe;
+    for (let i = 0; i < vue.unsafe; i++) unsafe.push({ path });
   }
   return { safe, unsafe };
 }
@@ -427,7 +445,9 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
   // Judged per site (rawHtmlSites): markup that is a constant, JSON.stringify output
   // (the standard Next.js JSON-LD `<script type="application/ld+json">` pattern), or
   // passed through a sanitiser cannot carry a user's HTML, so it is not counted.
-  const html = rawHtmlSites(ctx.files);
+  // Vue components are read here only: they are not in SOURCE_RE, so they never count as source left unread.
+  const vue = [...ctx.snapshot.files].filter(([path]) => /\.vue$/i.test(path) && !isVendoredPath(path) && !TEST_PATH.test(path));
+  const html = rawHtmlSites(new Map([...ctx.files, ...vue]));
   if (html.unsafe.length > 0) {
     const sanitises = /DOMPurify|sanitize-html|xss\b|sanitizeHtml/i.test(
       ctx.source + JSON.stringify(ctx.pkg?.dependencies ?? {}),
@@ -443,7 +463,7 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
         ? `Raw HTML is rendered from a value built at runtime in ${files.length} file(s), and a sanitiser (DOMPurify / ` +
           `sanitize-html) is present in this project. Confirm EVERY site that can receive user or remote content ` +
           `passes through it — a sanitiser in the dependency list is not the same as a sanitiser on this code path.`
-        : `\`dangerouslySetInnerHTML\` or a raw \`innerHTML\` assignment renders a value built at runtime in ` +
+        : `\`dangerouslySetInnerHTML\`, \`v-html\` or a raw \`innerHTML\` assignment renders a value built at runtime in ` +
           `${files.length} file(s), with no HTML sanitiser anywhere in the project. If any of that markup can contain ` +
           `something a user typed (a comment, a profile field, a name, anything round-tripped through your API), it ` +
           `is a cross-site-scripting hole, and the attacker's script runs with your users' session. Render text as ` +
@@ -501,45 +521,17 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
   //    at a value — after `=`, `(`, `,`, `FROM`, `INTO`, `IN (`, `LIKE`, `SET`,
   //    `VALUES (`. Prose breaks mid-sentence. That is the discriminator, and it
   //    is why the tests below carry as many negative cases as positive ones.
-  const body = (quote: string) => `[^${quote}\\n]`;
-  const tpl = "[^`]";
-  const sqlShape = (chars: string) =>
-    "(?:" +
-    `\\bSELECT\\b${chars}{0,200}?\\bFROM\\b` +
-    "|\\bINSERT\\s+INTO\\b" +
-    "|\\bDELETE\\s+FROM\\b" +
-    `|\\bUPDATE\\b${chars}{0,200}?\\bSET\\b` +
-    "|\\bVALUES\\s*\\(" +
-    ")";
-  /** Where a value would go in a real statement — immediately before the hole. */
-  const valuePoint =
-    "(?:=\\s*['\"`]?|\\(\\s*['\"`]?|,\\s*['\"`]?|\\bFROM\\s+|\\bINTO\\s+|\\bIN\\s*\\(\\s*|\\bLIKE\\s*['\"`]?%?|\\bSET\\s+\\w+\\s*=\\s*['\"`]?|\\bVALUES\\s*\\(\\s*['\"`]?)";
-  /** A literal placeholder, which prose never contains. Used for %/format(). */
-  const placeholder = "(?:%[sdif]|\\{\\d*\\}|\\{\\w+\\})";
-
-  const sqlPatterns: Array<[RegExp, string]> = [];
-  for (const quote of ['"', "'"]) {
-    const c = body(quote);
-    const shape = sqlShape(c);
-    sqlPatterns.push(
-      [new RegExp(`(?:^|[^A-Za-z0-9_])f${quote}${c}{0,200}?${shape}${c}{0,200}?${valuePoint}\\{`, "i"), "Python f-string"],
-      [new RegExp(`${quote}${c}{0,200}?${shape}${c}{0,200}?${placeholder}${c}{0,200}?${quote}\\s*\\.\\s*format\\s*\\(`, "i"), "str.format()"],
-      [new RegExp(`${quote}${c}{0,200}?${shape}${c}{0,200}?${valuePoint}${quote}\\s*\\+\\s*\\w`, "i"), "string concatenation"],
-      [new RegExp(`${quote}${c}{0,200}?${shape}${c}{0,200}?${placeholder}${c}{0,200}?${quote}\\s*%\\s*\\(?\\w`, "i"), "%-formatting"],
-    );
-  }
-  // 6. A TAGGED template parameterises by construction: Prisma `$queryRaw\`…${id}\``,
-  //    postgres.js / slonik / drizzle `sql\`…${x}\`` send each `${…}` as a bound value.
-  //    The tag sits immediately before the backtick, so an untagged template is one not
-  //    preceded by an identifier, `)`, `]` or `.`. `$queryRawUnsafe(\`…\`)` is not tagged.
-  sqlPatterns.push([
-    new RegExp(`(?<![\\w$)\\].]\\s*)\`${tpl}{0,300}?${sqlShape(tpl)}${tpl}{0,300}?${valuePoint}\\$\\{`, "i"),
-    "template literal",
-  ]);
-  const found = sqlPatterns.filter(([re]) => re.test(ctx.source));
-  if (found.length > 0) {
-    const combined = new RegExp(sqlPatterns.map(([re]) => re.source).join("|"), "i");
-    const sites = sitesMatching(ctx, combined);
+  //
+  // 6. WHAT LANDS THERE MATTERS (web-injection.ts). A list of placeholders, a constant, a number,
+  //    an escaped value or a name picked from a list in the code is not a stranger's text, and a
+  //    tagged template (`sql`, `Prisma.sql`, `$queryRaw`) sends each value separately anyway.
+  const sqlKinds = new Set<string>();
+  const sqlSites = sitesWhere(ctx, (path, text) => {
+    const kind = sqlFromValues(path, text);
+    if (kind) sqlKinds.add(kind);
+    return kind !== null;
+  });
+  if (sqlSites.count > 0) {
     checks.push({
       category: CATEGORIES.SECURITY,
       checkKey: "web_sql_string_building",
@@ -547,12 +539,12 @@ function injectionChecks(ctx: WebContext): PulseScanCheckInput[] {
       status: "FAIL",
       confidence: "MEDIUM",
       detail:
-        `SQL appears to be assembled by ${found.map(([, name]) => name).join(" and ")} in ${sites.count} file(s). ` +
+        `SQL appears to be assembled by ${[...sqlKinds].join(" and ")} in ${sqlSites.count} file(s). ` +
         `Any value interpolated that way becomes part of the query rather than data, so a single crafted input can ` +
         `read other users' rows, or drop the table. Pass values as query PARAMETERS (\`?\` / \`$1\` placeholders, or ` +
         `your ORM's binding) — the driver then sends them separately from the statement and no escaping is needed. ` +
         `Note that "user input" here includes anything your own API returned, not just form fields.`,
-      evidence: sites.where.slice(0, 200) || undefined,
+      evidence: sqlSites.where.slice(0, 200) || undefined,
     });
   }
 
@@ -795,7 +787,9 @@ function frameworkDefaultChecks(ctx: WebContext): PulseScanCheckInput[] {
     ctx,
     /\bjwt\.decode\([^;\n]{0,300}(?:\bverify\s*=\s*False\b|["']verify_signature["']\s*:\s*False\b)|\bjwt\.decode\([^;\n]{0,300}\boptions\s*=\s*\{[^}\n]{0,120}["']verify_signature["']\s*:\s*False/,
   );
-  if (jwtNone.count > 0 || jwtUnverified.count > 0) {
+  // `jwt.decode(token).sub` in JavaScript never checks the signature at all.
+  const jwtTrusted = sitesWhere(ctx, trustsUncheckedToken);
+  if (jwtNone.count > 0 || jwtUnverified.count > 0 || jwtTrusted.count > 0) {
     checks.push({
       category: CATEGORIES.AUTHENTICATION,
       checkKey: "web_jwt_verification",
@@ -806,10 +800,15 @@ function frameworkDefaultChecks(ctx: WebContext): PulseScanCheckInput[] {
         ? `A JWT call accepts the \`none\` algorithm in ${jwtNone.where}. A token with alg "none" carries no signature, ` +
           `so anyone can mint one claiming to be any user, including an administrator. Remove "none" from the ` +
           `algorithm list.`
+        : jwtTrusted.count > 0
+        ? `A token from the request is decoded without checking its signature in ${jwtTrusted.where}, and what it says ` +
+          `is used to decide who the person is. Decoding only reads a token, so anyone can write one naming another ` +
+          `user. Use a call that verifies it (\`jwt.verify\`, or \`jwtVerify\` in jose), unless something in front of ` +
+          `this code has already done so.`
         : `A JWT is decoded with signature verification switched off in ${jwtUnverified.where}. That is safe only if ` +
           `the claims read this way choose which key to verify with and are never trusted on their own; otherwise ` +
           `anyone can edit the payload and be believed. Confirm the token is verified before its claims are used.`,
-      evidence: (jwtNone.count > 0 ? jwtNone.where : jwtUnverified.where).slice(0, 200) || undefined,
+      evidence: (jwtNone.count > 0 ? jwtNone.where : jwtTrusted.count > 0 ? jwtTrusted.where : jwtUnverified.where).slice(0, 200) || undefined,
     });
   }
 
@@ -1461,7 +1460,6 @@ function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
     checks.push({ category: CATEGORIES.SECRETS_KEYS, checkKey: "pulse_container_secret_layer", label: "Container layers do not embed secrets", status: secretLayer ? "FAIL" : "PASS", confidence: "HIGH", detail: secretLayer ? "A container build argument or environment layer appears to embed a secret." : "No secret-like container layer declaration found." });
   }
   const checksSource = ctx.source;
-  const addFail = (key: string, label: string, pattern: RegExp, detail: string) => { const sites = sitesMatching(ctx, pattern); if (sites.count) checks.push({ category: CATEGORIES.SECURITY, checkKey: key, label, status: "FAIL", confidence: "HIGH", detail, evidence: sites.where }); };
   // The label is about WRITING. `createBucket("avatars", { public: true })` publishes files for
   // reading, which is how avatars and product images are normally served, so on its own it
   // proves nothing about who can upload.
@@ -1475,10 +1473,15 @@ function deliverySafetyChecks(ctx: WebContext): PulseScanCheckInput[] {
   // A user-SUPPLIED value (query string, form body, route param), not the request's own
   // path: djangoproject.com's `redirect(request.path[:-6])` trims "index/" off the current
   // URL and took a HIGH FAIL as an open redirect.
-  addFail("pulse_open_redirect", "Redirect targets are allow-listed", /(?:redirect|location)\s*\(\s*(?:req\.(?:query|body|params)|request\.(?:GET|POST|args|form|values|query_params|data|params|query|body)\b|params\[)/i, "A redirect target appears to come directly from request input (a query, form or route parameter).");
+  // Both rules follow one step through a variable, and stop at anything that looks at the value.
+  const addSink = (key: string, label: string, sink: Sink, detail: string) => {
+    const sites = sitesWhere(ctx, (_, text) => inputReaches(text, sink));
+    if (sites.count > 0) checks.push({ category: CATEGORIES.SECURITY, checkKey: key, label, status: "FAIL", confidence: "HIGH", detail, evidence: sites.where });
+  };
+  addSink("pulse_open_redirect", "Redirect targets are allow-listed", "redirect", "A redirect target appears to come directly from request input (a query, form or route parameter).");
   // Only named user input counts: `fetch(request.clone())` and `fetch(request.url)` are how a
   // service worker or a proxy passes on the request it was given.
-  addFail("pulse_ssrf", "Server-side fetch targets are not user-controlled", /(?:fetch|axios\.(?:get|post)|request)\s*\(\s*(?:req|request)\.(?:query|body|params|args|GET|POST|form|values|data|json|query_params|nextUrl\.searchParams|headers\.get|cookies)\b/i, "A server-side request target appears to come directly from request input.");
+  addSink("pulse_ssrf", "Server-side fetch targets are not user-controlled", "request", "A server-side request target appears to come directly from request input.");
   const webhook = webhookVerdict(ctx);
   if (webhook) checks.push({ category: CATEGORIES.SECURITY, checkKey: "pulse_webhook_replay", label: "Webhooks verify signatures and replay windows", ...webhook });
   // `tools:` alone is any config object; a tool CALL is the trigger. The label names

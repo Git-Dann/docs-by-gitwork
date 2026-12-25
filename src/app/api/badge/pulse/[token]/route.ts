@@ -2,6 +2,7 @@ import { unstable_cache } from "next/cache";
 import type { NextRequest } from "next/server";
 
 import { renderPulseBadge, type BadgeBar, type BadgeStyle, type BadgeTheme } from "@/lib/badge/pulse-badge";
+import { unreadFromChecks } from "@/lib/pulse-unread";
 import { prisma } from "@/lib/prisma";
 import { computePillarBreakdown } from "@/server/pulse-checks/pillars";
 import type { PulseScanCheckInput } from "@/types/pulse";
@@ -53,6 +54,7 @@ const loadBadgeScan = (token: string) =>
         select: {
           projectName: true,
           healthScore: true,
+          scoreBreakdown: true,
           // EVERY field the score maths reads. The previous select was
           // category/status/confidence with a comment claiming that was all
           // `computeScoreBreakdown` touches — it is not. It also reads `severity`
@@ -68,15 +70,17 @@ const loadBadgeScan = (token: string) =>
             select: {
               checkKey: true, category: true, status: true, confidence: true,
               severity: true, evidenceStrength: true, scoreEligible: true,
-              completenessEligible: true, controlId: true,
+              completenessEligible: true, controlId: true, trustBucket: true,
             },
           },
         },
       });
-      if (!scan) return null;
+      // Never opened, so there is no score to put on a badge.
+      if (!scan || unreadFromChecks(scan.checks)) return null;
       return {
         projectName: scan.projectName,
         healthScore: scan.healthScore,
+        scoreVersion: (scan.scoreBreakdown as { scoreVersion?: string } | null)?.scoreVersion ?? "older",
         checks: scan.checks as unknown as PulseScanCheckInput[],
       };
     },
@@ -85,7 +89,7 @@ const loadBadgeScan = (token: string) =>
   )();
 
 /** Domain rollup for the `card` style, ordered by how much weight each carries. */
-function domainBars(checks: PulseScanCheckInput[]): BadgeBar[] {
+function domainBars(checks: PulseScanCheckInput[], scoreVersion: string): BadgeBar[] {
   if (checks.length === 0) return [];
 
   // The published pillars, not a per-scan pick of domains.
@@ -101,7 +105,7 @@ function domainBars(checks: PulseScanCheckInput[]): BadgeBar[] {
   // reader sees first are the ones that matter most, and pillars that measured
   // nothing are already excluded — `computePillarBreakdown` drops and names them
   // rather than showing a zero it did not earn.
-  return computePillarBreakdown(checks)
+  return computePillarBreakdown(checks, scoreVersion)
     .pillars.filter((pillar) => pillar.score !== null)
     .sort((a, b) => b.publishedWeight - a.publishedWeight)
     .slice(0, MAX_BARS)
@@ -141,7 +145,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     motion: q.get("motion") === "1",
     project: scan.projectName,
     // Only the card renders bars; skip the rollup entirely otherwise.
-    bars: style === "card" ? domainBars(scan.checks) : undefined,
+    bars: style === "card" ? domainBars(scan.checks, scan.scoreVersion) : undefined,
   });
 
   return new Response(svg, {

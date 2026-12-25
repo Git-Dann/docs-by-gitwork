@@ -4,6 +4,7 @@ import { apiOk, fromError } from "@/lib/api-response";
 import { requireScanAccess } from "@/server/pulse";
 import { assertCan, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { getFindingStates, setFindingDecision } from "@/server/pulse-findings";
+import { projectViewer } from "@/server/pulse-project-access";
 
 export const dynamic = "force-dynamic";
 
@@ -12,7 +13,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { scanId } = await params;
     await requireScanAccess(request, scanId);
-    return apiOk(await getFindingStates(scanId));
+    return apiOk(await getFindingStates(scanId, await projectViewer(await getEffectiveUserOrNull(request))));
   } catch (error) {
     return fromError(error);
   }
@@ -37,7 +38,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     await requireScanAccess(request, scanId);
     const body = decisionSchema.parse(await request.json());
     await setFindingDecision(user, scanId, body.checkKey, body.decision, body.note ?? null, body.alsoKeys ?? [], body.reviewInMonths ?? null);
-    return apiOk(await getFindingStates(scanId));
+    return apiOk(await getFindingStates(scanId, await projectViewer(user)));
   } catch (error) {
     return fromError(error);
   }

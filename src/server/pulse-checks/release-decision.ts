@@ -31,6 +31,7 @@
 import type { PulseScanCheckInput, ScoreBreakdown } from "@/types/pulse";
 import { CATEGORIES, type CheckCategory } from "./categories";
 import { isDerivedRestatement } from "./standards-derived";
+import { computePriority } from "./priority";
 import { detectStoreTarget, storeSubjectLabel, type StoreTarget } from "@/lib/pulse-store-url";
 
 export type ReleaseDecision = "READY" | "CONDITIONAL" | "BLOCKED" | "INCONCLUSIVE";
@@ -101,7 +102,7 @@ const UNIVERSAL_BLOCKERS = [
 export const GATE_POLICIES: GatePolicy[] = [
   {
     id: "launch-ready",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Launch ready",
     description:
       "The general bar for putting something in front of real users: nothing leaking, nothing legally unshippable, and enough of the product actually assessed to say so.",
@@ -113,7 +114,7 @@ export const GATE_POLICIES: GatePolicy[] = [
   },
   {
     id: "saas-production",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "SaaS production",
     description:
       "For multi-tenant software where one customer seeing another's data is the failure that ends the contract. Adds access control to the blocking set and demands higher coverage.",
@@ -131,7 +132,7 @@ export const GATE_POLICIES: GatePolicy[] = [
   },
   {
     id: "handover",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Agency handover",
     description:
       "For giving a build to the client who will own it. Source access is mandatory — handing over a product whose repository was never read is the one thing this policy exists to prevent.",
@@ -165,7 +166,7 @@ export const GATE_POLICIES: GatePolicy[] = [
 const STORE_POLICIES: Record<StoreTarget, GatePolicy> = {
   app_store: {
     id: "ios-app-listing",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "iOS app · App Store listing",
     description:
       "For an iOS app assessed from its App Store listing: the listing is live, it links a privacy policy, it declares its App Privacy details, and enough of it could be read to say so. The app's code is not in scope — scan its repository for that.",
@@ -177,7 +178,7 @@ const STORE_POLICIES: Record<StoreTarget, GatePolicy> = {
   },
   play_store: {
     id: "android-app-listing",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Android app · Google Play listing",
     description:
       "For an Android app assessed from its Google Play listing: the listing is live, it links a privacy policy, it declares its Data safety section, and enough of it could be read to say so. The app's code is not in scope — scan its repository for that.",
@@ -189,7 +190,7 @@ const STORE_POLICIES: Record<StoreTarget, GatePolicy> = {
   },
   chrome_web_store: {
     id: "chrome-extension-listing",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Chrome extension · Chrome Web Store listing",
     description:
       "For a Chrome extension assessed from its Chrome Web Store listing: the item is listed, it discloses its privacy practices, links a privacy policy if it handles user data, and ships Manifest V3 — the only version Chrome still runs. The extension's source is not in scope — scan its repository for that.",
@@ -212,7 +213,7 @@ const STORE_POLICIES: Record<StoreTarget, GatePolicy> = {
  */
 const SOURCE_POLICY: GatePolicy = {
   id: "source-code",
-  version: "1.1.0",
+  version: "1.2.0",
   label: "Source repository",
   description:
     "For a codebase assessed from its repository: no committed secrets, no package known to be malicious, and enough of the source read to say so. A deployed site, an API or a store listing is a separate scan.",
@@ -230,7 +231,7 @@ const SOURCE_POLICY: GatePolicy = {
  */
 const WEB_PRESENCE_POLICY: GatePolicy = {
   id: "web-presence",
-  version: "1.0.0",
+  version: "1.1.0",
   label: "Public website",
   description:
     "For the public website of an app, extension, desktop or command-line product: served securely, nothing exposed, and readable. The product itself is a separate scan (its store listing or its repository).",
@@ -244,7 +245,7 @@ const WEB_PRESENCE_POLICY: GatePolicy = {
 /** An API endpoint (the URL answered with JSON): transport and exposure, not web pages. */
 const API_POLICY: GatePolicy = {
   id: "api-production",
-  version: "1.0.0",
+  version: "1.1.0",
   label: "API",
   description:
     "For a JSON API: served over valid TLS, no exposed secrets or data stores, and enough of it assessed to say so. Page-level legal and consent checks do not apply to an endpoint.",
@@ -487,7 +488,7 @@ export function evaluateReleaseGate(
   if (breakdown.finalScore < policy.minHealth) {
     conditional.push({
       code: "HEALTH_BELOW_FLOOR",
-      summary: `Technical health is ${breakdown.finalScore}, below this policy's floor of ${policy.minHealth}. Spread across many controls rather than one blocker, so it is debt to schedule, not a reason to stop.`,
+      summary: `Technical health is ${breakdown.finalScore}, below this policy's floor of ${policy.minHealth}. None of it blocks a release on its own, so it is work to schedule, not a reason to stop.`,
       checkKeys: [],
     });
   }
@@ -501,9 +502,14 @@ export function evaluateReleaseGate(
   // consent, every one of them a MEDIUM-confidence FAIL. LOW-confidence adverse checks are still
   // excluded: they bucket as INCONCLUSIVE, and score-breakdown already treats those as unproven
   // alarms rather than findings.
+  //
+  // A warning counts too once it is something to fix first or next. The missing security headers,
+  // HTTPS redirect and email records only ever warned, so a site with none of them was READY.
+  const worthFixing = (check: PulseScanCheckInput) =>
+    check.status === "FAIL" || (check.status === "WARN" && ["P1", "P2"].includes(computePriority(check).tier ?? ""));
   const reservations = checks.filter(
     (check) =>
-      check.status === "FAIL" &&
+      worthFixing(check) &&
       // A derived standards row restates a failure already counted here.
       !isDerivedRestatement(check.checkKey) &&
       (check.trustBucket === "CONFIRMED" || check.trustBucket === "LIKELY") &&
@@ -519,7 +525,7 @@ export function evaluateReleaseGate(
     ].filter(Boolean).join(", ");
     conditional.push({
       code: "UNRESOLVED_FAILURES",
-      summary: `${reservations.length} ${plural(reservations.length, "failure", "failures")} outside the blocking set (${grading}).`,
+      summary: `${reservations.length} ${plural(reservations.length, "problem", "problems")} worth fixing outside the blocking set (${grading}).`,
       checkKeys: reservations.map((check) => check.checkKey),
     });
   }

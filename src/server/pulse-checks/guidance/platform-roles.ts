@@ -6,7 +6,7 @@ export const PLATFORM_ROLES_GUIDANCE: GuidanceTable = {
   "roles_depth_server_authorization": {
     problem: "No clear server-side permission check was found on admin routes",
     why: "Hiding an admin button does not protect the action behind it. Anyone who works out the address could call it directly and delete or export customer data.",
-    fix: "Check the signed-in person's role inside every admin route or server action before doing anything, for example `await requireRole(session, \"admin\")`, and return 403 when it fails. Middleware alone is not enough, because one new route can miss its pattern. Test each admin endpoint with an ordinary user's session: every one should answer 403.",
+    fix: "Check the signed-in person's role on the server for every admin route, before doing anything, and return 403 when it fails. Put the check where a new route gets it by default, such as a shared base for the whole admin area, because one forgotten route is enough. Test each admin endpoint with an ordinary user's session: every one should answer 403.",
     effort: "M",
   },
   "roles_depth_default_deny": {
@@ -18,13 +18,13 @@ export const PLATFORM_ROLES_GUIDANCE: GuidanceTable = {
   "roles_depth_tenant_query_scope": {
     problem: "Some database queries may not be limited to one customer's data",
     why: "If a query forgets to filter by customer, one company can see another's records. For a business product that is usually the most damaging kind of leak.",
-    fix: "Take the workspace or tenant ID from the session, never from the request, and add it to every query: `where: { id, workspaceId: session.workspaceId }`. Put it in one shared data helper so it cannot be forgotten, and add Postgres row level security as a second barrier. Test with two workspaces: each must get 404 for the other's record IDs.",
+    fix: "Take the workspace or tenant ID from the session, never from the request, and add it to every query. Put it in one shared data helper so it cannot be forgotten, and add Postgres row level security as a second barrier. Test with two workspaces: each must get 404 for the other's record IDs.",
     effort: "L",
   },
   "roles_depth_object_ownership": {
     problem: "Records may be opened by ID without checking who owns them",
     why: "If changing a number in the address shows someone else's order or document, any customer can read the others' data. This is one of the most common serious faults in web apps.",
-    fix: "Add the owner to the lookup itself: `findFirst({ where: { id: params.id, ownerId: session.user.id } })`, and return 404 when nothing matches. Do the same on updates and deletes. Test it with two accounts: sign in as one and request the other's IDs on every route that takes an ID. Records meant to be public need no check.",
+    fix: "Add the owner to the lookup itself, `WHERE id = $1 AND owner_id = $2` with the owner taken from the session, and return 404 when nothing matches. Do the same on updates and deletes. Test it with two accounts: sign in as one and request the other's IDs on every route that takes an ID. Records meant to be public need no check.",
     effort: "M",
   },
   "roles_depth_role_change_audit": {

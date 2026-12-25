@@ -90,7 +90,7 @@ describe("audit repo-react-native-app-1 — rn_metered_network", () => {
         `import NetInfo, {NetInfoStateType} from '@react-native-community/netinfo';\n` +
         `private netType: NetInfoStateType = NetInfoStateType.none;\n` +
         `const netInfo = await NetInfo.fetch();\nthis.netStateSubscription = NetInfo.addEventListener(this.onNetStateChange);\n` +
-        `if (netInfo.isConnected) { this.reconnect(); }\n`,
+        `if (netInfo.isConnected) { this.reconnect(); FileSystem.downloadAsync(url, path); }\n`,
     })), "rn_metered_network");
     expect(c?.status).toBe("WARN");
   });

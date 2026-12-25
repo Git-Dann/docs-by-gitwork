@@ -6,7 +6,7 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   repo_secret_keys: {
     problem: "A working-looking secret key is saved in the code",
     why: "Everyone who can see the repository, now or later, can use it. Keys in public repositories are found by automated scanners very quickly.",
-    fix: "Replace the key at its provider first; deleting the line is not enough, as git keeps the old version. Put the new value in your host's environment settings and read it with `process.env.NAME`. Check the provider's usage log for calls you do not recognise, then turn on secret scanning and push protection in GitHub.",
+    fix: "Replace the key at its provider first; deleting the line is not enough, as git keeps the old version. Put the new value in your host's environment settings and have the code read it from there. An app people install can't keep a secret at all, so make that call from your server. Check the provider's usage log for calls you do not recognise, then turn on secret scanning and push protection in GitHub.",
     effort: "S",
   },
   repo_env_committed: {
@@ -36,19 +36,19 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   web_hardcoded_password: {
     problem: "A password appears to be written directly in the code",
     why: "If it is real, everyone with the code has it, and changing it means a new release. Old versions stay in git after you remove it.",
-    fix: "If it is real, change it on the system it belongs to, then read the new one from the environment, for example `process.env.DB_PASSWORD`, and stop at start-up if it is missing. If it is only an example or test value, use an obvious stand-in such as `change-me` and keep it in test or sample files.",
+    fix: "If it is real, change it on the system it belongs to, then read the new one from an environment variable such as `DB_PASSWORD`, and stop at start-up if it is missing. If it is only an example or test value, use an obvious stand-in such as `change-me` and keep it in test or sample files.",
     effort: "S",
   },
   pulse_url_secret: {
     problem: "A key or token is placed inside a web address in the code",
     why: "Web addresses are saved in browser history, server logs and analytics, and passed on to other sites. The key ends up in places you cannot control.",
-    fix: "Send it in a header instead: `fetch(url, { headers: { Authorization: \"Bearer \" + process.env.API_TOKEN } })`, and make the call from your server. Replace the key, since it is already in the code and probably in logs. If the provider accepts keys only in the address, call it from the server and keep the address out of your logs.",
+    fix: "Send it in an `Authorization` header instead, read it from an environment variable, and make the call from your server. Replace the key, since it is already in the code and probably in logs. If the provider accepts keys only in the address, call it from the server and keep the address out of your logs.",
     effort: "S",
   },
   pulse_container_secret_layer: {
     problem: "The container image appears to have a password or key built in",
     why: "Anyone who can download the image can read the value with one command, even if a later step removes it.",
-    fix: "Remove the `ARG` or `ENV` line and replace the credential. If it is needed only while building, use a build secret: `RUN --mount=type=secret,id=npm_token ...` with `docker build --secret id=npm_token,src=token.txt .`. If the running app needs it, pass it in when the container starts. Check with `docker history --no-trunc <image>`.",
+    fix: "Remove the `ARG` or `ENV` line and replace the credential. If it is needed only while building, use a build secret: `RUN --mount=type=secret,id=registry_token ...` with `docker build --secret id=registry_token,src=token.txt .`. If the running app needs it, pass it in when the container starts. Check with `docker history --no-trunc <image>`.",
     effort: "S",
   },
 
@@ -56,25 +56,25 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   web_raw_html_injection: {
     problem: "Changing content is put on the page as raw HTML",
     why: "If any of it comes from a person or another system, hidden code in it can run in other customers' browsers and act as them.",
-    fix: "Show plain text normally, as `{value}` in React or with `textContent`. Where you need formatting, clean it at that exact line: `dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }}` (`isomorphic-dompurify` if it runs on the server). Test with `<img src=x onerror=alert(1)>`. Content only your team writes is lower risk, but still worth cleaning.",
+    fix: "Show plain text through your template's normal output, which escapes it. Where you need formatting, clean the HTML with a maintained sanitiser at that exact line. Test with `<img src=x onerror=alert(1)>`. Content only your team writes is lower risk, but still worth cleaning.",
     effort: "M",
   },
   web_sql_string_building: {
     problem: "Database queries are built by joining text together",
     why: "Someone could type part of a query into a form or address and read, change or delete your data.",
-    fix: "Pass values separately: `db.query(\"SELECT * FROM users WHERE email = $1\", [email])`, or `cursor.execute(\"... WHERE email = %s\", (email,))` in Python. In Prisma use `$queryRaw` with a template, not `$queryRawUnsafe`. Choose table and column names from a fixed list. Test the form with `' OR '1'='1`.",
+    fix: "Pass values separately from the query: `SELECT * FROM users WHERE email = $1` (or `?`, depending on the database) with the email sent as a parameter. In a database library, use its normal query methods and avoid the raw or unsafe ones. Choose table and column names from a fixed list. Test the form with `' OR '1'='1`.",
     effort: "M",
   },
   web_dynamic_code_execution: {
     problem: "The code runs text as a program",
     why: "If a visitor can influence that text, they can run their own instructions on your server or in other people's browsers.",
-    fix: "Replace `eval`, `new Function` or `exec` with something limited: `JSON.parse` for data, `ast.literal_eval` for simple Python values, or a lookup of named functions for choices. For formulas, use a parser library that understands only arithmetic. If you must run customers' code, do it in an isolated sandbox service.",
+    fix: "Replace it with something limited: a JSON parser for data, or a lookup of named functions for choices. For formulas, use a parser library that understands only arithmetic. If you must run customers' code, do it in an isolated sandbox service.",
     effort: "M",
   },
   web_shell_injection: {
     problem: "The code runs operating system commands through a shell",
     why: "If a file name or form value reaches that command, a visitor could add their own command and take over the server.",
-    fix: "Pass the program and its arguments separately. In Node: `execFile(\"convert\", [input, output])`. In Python: `subprocess.run([\"convert\", input, output], check=True)`, without `shell=True`, in place of `os.system`. Check values against a strict pattern first, or use a library that does the job without a command.",
+    fix: "Pass the program and its arguments separately, as a list, so that no shell reads them. Check values against a strict pattern first, or use a library that does the job without a command.",
     effort: "S",
   },
   web_unsafe_deserialization: {
@@ -86,7 +86,7 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   pulse_open_redirect: {
     problem: "The site sends people to an address taken from the request",
     why: "A scammer can share a link that starts with your domain and ends on a copied sign-in page. People trust it because it begins with your name.",
-    fix: "Accept only paths on your own site: `const u = new URL(next, \"https://example.com\"); res.redirect(u.origin === \"https://example.com\" ? u.pathname + u.search : \"/\")`. Checking that it starts with `/` is not enough, because `//evil.test` does too. For outside addresses, use a short name that maps to a fixed list.",
+    fix: "Accept only paths on your own site: resolve the value against your own address, compare the host, and use a fixed page if it differs. Checking that it starts with `/` is not enough, because `//evil.test` does too. For outside addresses, use a short name that maps to a fixed list.",
     effort: "S",
   },
   pulse_ssrf: {
@@ -98,13 +98,13 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   pulse_webhook_replay: {
     problem: "Incoming webhooks are not fully checked for fakes or repeats",
     why: "Someone could send a false or copied event, such as a payment that never happened, and your system would act on it.",
-    fix: "Check the provider's signature against the raw request body before anything else. For Stripe: `stripe.webhooks.constructEvent(rawBody, req.headers[\"stripe-signature\"], secret)`, which also refuses old timestamps. For others, compare an HMAC with `crypto.timingSafeEqual`. Save each event's ID with a unique constraint and ignore repeats. An unsigned request should get a 400.",
+    fix: "Check the provider's signature against the raw request body before anything else, with the provider's own library where there is one; Stripe's also refuses old timestamps. For others, compute the HMAC and compare it with a constant-time function. Save each event's ID with a unique constraint and ignore repeats. An unsigned request should get a 400.",
     effort: "S",
   },
   pulse_upload_limit: {
     problem: "File uploads have no size limit",
     why: "One huge file, sent by accident or on purpose, can fill the disk or memory and stop the service for everyone.",
-    fix: "Set it where the file is received: `multer({ limits: { fileSize: 10 * 1024 * 1024, files: 1 } })`, `MAX_CONTENT_LENGTH` in Flask, or count bytes while reading in FastAPI. Add the same cap at the proxy, such as `client_max_body_size 10m;` in nginx. Send a larger file and expect a 413 with a clear message on the form.",
+    fix: "Set it where the file is received, such as 10 MB and one file, and stop reading once it is passed. Add the same cap at the proxy, such as `client_max_body_size 10m;` in nginx. Send a larger file and expect a 413 with a clear message on the form.",
     effort: "S",
   },
 
@@ -138,7 +138,7 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   web_cors_source_config: {
     problem: "The code lets any website read your API's responses",
     why: "For a public API that can be fine. Where people sign in with cookies, it can let another site read a customer's data while they are visiting it.",
-    fix: "Name your own sites: `cors({ origin: [\"https://app.example.com\"] })`, or `allow_origins=[\"https://app.example.com\"]` in FastAPI. Add `credentials: true` only alongside a named list. If the API really is public, keep `*`, accept no cookies, and leave a comment saying so.",
+    fix: "Name your own sites, such as `https://app.example.com`, in the cross-site settings. Allow credentials only alongside a named list. If the API really is public, keep `*`, accept no cookies, and leave a comment saying so.",
     effort: "S",
   },
   web_security_headers_middleware: {
@@ -150,7 +150,7 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   web_tls_verification_disabled: {
     problem: "The code ignores security certificate errors on outgoing calls",
     why: "Someone between your server and the other service could pretend to be it, then read or change what you send.",
-    fix: "Remove `verify=False`, `rejectUnauthorized: false` or `NODE_TLS_REJECT_UNAUTHORIZED=0`. If the other server uses a private certificate, trust that one: `verify=\"/path/ca.pem\"` in Python, or `NODE_EXTRA_CA_CERTS=/path/ca.pem` for Node. If its certificate has expired, get it renewed.",
+    fix: "Remove the setting that skips the certificate check. If the other server uses a private certificate, give your HTTP client that certificate to trust, and nothing wider. If its certificate has expired, get it renewed.",
     effort: "S",
   },
   web_plaintext_api_calls: {
@@ -164,13 +164,13 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   web_dependency_pinning: {
     problem: "The project's libraries are not fixed to known versions",
     why: "A fresh install can bring in different code from the last one. That can break a release or let in a compromised package without anyone noticing.",
-    fix: "Replace `*`, `latest` and links to git branches with version numbers. Run `npm install` (or your own tool's equivalent), commit the lockfile, and use `npm ci` in CI and deployment. Turn on Dependabot or Renovate so updates arrive as changes you can test.",
+    fix: "Replace `*`, `latest` and links to git branches with version numbers. Install once to update the lockfile, commit it, and have CI and deployment install from it. Turn on Dependabot or Renovate so updates arrive as changes you can test.",
     effort: "S",
   },
   dependency_osv_vulnerabilities: {
     problem: "The project uses library versions with known security flaws",
     why: "These flaws are public, so attackers know what to look for. How much it matters depends on whether your app uses the affected part.",
-    fix: "Work down the libraries table: it puts what reaches the live product first, and says what to do for each. Upgrade the library named, for example `npm install next@15.5.29`. If another library brings it in, upgrade that one, or set `overrides` in `package.json` if it has no newer version. Run your tests and deploy. Ones only developers use can wait for the next round.",
+    fix: "Work down the libraries table: it puts what reaches the live product first, and says what to do for each. Raise the library named with your package manager and commit the lockfile. If another library brings it in, raise that one. Run your tests and release. Ones only developers use can wait for the next round.",
     effort: "M",
   },
   web_curl_pipe_shell: {
@@ -208,7 +208,7 @@ export const SECURITY_REPO_GUIDANCE: GuidanceTable = {
   pulse_container_nonroot: {
     problem: "The app's container runs as the all-powerful root user",
     why: "If someone breaks into the app, they control everything in the container and have a better chance of reaching the server beneath it.",
-    fix: "In the final stage of the Dockerfile, copy files with `COPY --chown=node:node . .` and add `USER node` before `CMD` in Node images. In others, create a user first: `RUN useradd --system --uid 10001 app` then `USER 10001`. Listen on a port above 1024. `docker run --rm <image> id -u` should not print 0.",
+    fix: "In the final stage of the Dockerfile, create a user, `RUN useradd --system --uid 10001 app`, copy files with `COPY --chown=10001 . .` and add `USER 10001` before `CMD`. Listen on a port above 1024. `docker run --rm <image> id -u` should not print 0.",
     effort: "S",
   },
 };

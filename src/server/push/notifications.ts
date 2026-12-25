@@ -150,6 +150,8 @@ export type PulseScanCompletedInput = {
   triggeredByUserId: string | null;
   projectName: string;
   healthScore: number | null;
+  /** Pulse could not open it, so there is no score. */
+  unread?: boolean;
   previousHealthScore: number | null;
   failedCheckCount: number;
 };
@@ -177,7 +179,7 @@ export async function sendPulseScanCompletedPush(
     aps: {
       alert: {
         title: input.projectName,
-        body: buildScanCompletedBody(input.healthScore, input.failedCheckCount),
+        body: buildScanCompletedBody(input.healthScore, input.failedCheckCount, input.unread),
       },
       sound: "default",
       "thread-id": `pulse-${input.workspaceId}`,
@@ -231,7 +233,8 @@ export async function sendPulseScanFailedPush(
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-function buildScanCompletedBody(score: number | null, failedCheckCount: number): string {
+function buildScanCompletedBody(score: number | null, failedCheckCount: number, unread?: boolean): string {
+  if (unread) return "Pulse couldn't open it, so there is no score";
   const scorePart = score === null ? "Scan complete" : `${score}/100`;
   if (failedCheckCount === 0) return `${scorePart} · No issues found`;
   if (failedCheckCount === 1) return `${scorePart} · 1 issue found`;

@@ -340,6 +340,8 @@ export interface DigestEmailInput {
   score: number | null;
   /** Change since the last digest. Null on the first one. */
   scoreDelta: number | null;
+  /** Pulse's scoring changed since the last digest, so no change is given. */
+  scoringChanged?: boolean;
   /** When the period this digest covers began (the last digest, or the first scan). */
   since: string | null;
   /** Confirmed failing checks now, worst first. */
@@ -420,7 +422,7 @@ export function renderWeeklyDigestEmail(input: DigestEmailInput): { subject: str
       <td style="vertical-align:top;padding:0 16px 0 0;">
         <div style="font-family:${DISPLAY};font-size:48px;line-height:1;font-weight:700;letter-spacing:-0.03em;color:${SIGNAL};">${input.score ?? "&ndash;"}</div>
         <div style="padding-top:8px;">${label("Health score / 100")}</div>
-        <div style="padding-top:6px;font-family:${MONO};font-size:12px;">${delta(input.scoreDelta)}</div>
+        <div style="padding-top:6px;font-family:${MONO};font-size:12px;">${input.scoringChanged ? `<span style="color:${MUTED};">scoring changed since the last email</span>` : delta(input.scoreDelta)}</div>
       </td>
       ${stat(String(input.openIssues.length), "Open issues", TEXT)}
       ${stat(String(input.newIssues.length), "New", TEXT)}

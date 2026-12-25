@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { buildAgentVerdict } from "../pulse-agent";
+import { describe, it, expect, vi } from "vitest";
+import { agentComparison, buildAgentVerdict, runAgentScan } from "../pulse-agent";
 import { annotateTrust } from "../pulse-checks/confidence";
 import { CATEGORIES } from "../pulse-checks/categories";
 import type { PulseScanCheckInput } from "@/types/pulse";
@@ -86,6 +86,26 @@ describe("buildAgentVerdict", () => {
       }),
     ]);
     expect(v.warnings).toEqual([]);
+  });
+});
+
+describe("an address with tracking tags", () => {
+  it("is scanned and reported without them", async () => {
+    const lite = await import("../pulse-lite/run-lite-scan");
+    const scan = vi.spyOn(lite, "runLiteScan").mockRejectedValue(new Error("stop"));
+    const v = await runAgentScan({ url: "https://harbour.test/?gclid=1" });
+    expect(v.url).toBe("https://harbour.test/");
+    expect(scan.mock.calls[0]![0]).toMatchObject({ url: "https://harbour.test/" });
+    scan.mockRestore();
+  });
+});
+
+describe("a target Pulse could not open", () => {
+  it("has no health score, and the summary says why instead of 0/100", () => {
+    const v = verdict([check({ checkKey: "target_content_accessible", status: "INCONCLUSIVE" })]);
+    expect(v.healthScore).toBeNull();
+    expect(v.summary).toMatch(/couldn't open this site/);
+    expect(v.summary).not.toContain("/100");
   });
 });
 
@@ -247,5 +267,21 @@ describe("buildAgentVerdict carries a release decision", () => {
       gatePolicyId: "handover",
     });
     expect(v.gate.policy.id).toBe("handover");
+  });
+});
+
+describe("the fix an agent is given is in the project's own language", () => {
+  const long = check({ checkKey: "code_health_complex_functions", status: "WARN", detail: "OrderView.swift: checkout() scores 31.", confidence: "HIGH" });
+
+  it("names SwiftLint for a Swift app, not ESLint", () => {
+    const fix = verdict([long]).issues.find((i) => i.checkKeys.includes(long.checkKey))!.fix;
+    expect(fix).toContain("SwiftLint");
+    expect(fix).not.toMatch(/ESLint|Ruff/);
+  });
+
+  it("and the same for what a change made worse", () => {
+    const passed = { checkKey: long.checkKey, label: long.checkKey, category: long.category, status: "PASS", detail: "", evidence: null, confidence: "HIGH", trustBucket: "CONFIRMED", guidance: null };
+    const found = { note: null, baseline: { scanId: "s", scannedAt: "2026-12-01T00:00:00.000Z", healthScore: 80, scoreVersion: null, scanVersion: null, checks: [passed], states: [] } } as unknown as Parameters<typeof agentComparison>[1];
+    expect(agentComparison([long], found, [], "swift").newIssues.map((i) => i.fix).join()).toContain("SwiftLint");
   });
 });
