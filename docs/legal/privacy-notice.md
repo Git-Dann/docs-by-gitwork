@@ -62,7 +62,7 @@ Our main servers are in [[HOSTING LOCATION: confirm the Fasthosts data centre co
 We keep personal data only as long as we need it. Our [data retention schedule](/foundry/legal/data-retention-schedule) gives the period for each kind. In short:
 
 - your account: while it is active, and deleted or anonymised within one month of a deletion request;
-- a business's workspace data: until the business deletes it, or within 30 days of the business asking us to delete its account [[CONFIRM: once business deletion with a 30-day grace period ships]];
+- a business's workspace data: until the business deletes it, or 30 days after it asks us to delete its account, which leaves time to undo a mistake;
 - billing and accounting records: [[6 YEARS from the end of the financial year, confirm with accountant]];
 - sign-up and password-reset links: deleted 7 days after they are used or expire;
 - the audit log: [[AUDIT LOG RETENTION: currently kept with no time limit; decide a period]].

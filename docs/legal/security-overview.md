@@ -10,8 +10,8 @@ Foundry runs on a dedicated server hosted by Fasthosts in [[HOSTING LOCATION: co
 
 - **In transit.** All traffic to Foundry uses HTTPS (TLS), with certificates from Let's Encrypt. Browsers are told to use only HTTPS for two years (HTTP Strict Transport Security).
 - **Passwords.** Stored only as bcrypt hashes. We cannot see your password.
-- **Credentials and secrets.** AI and email API keys, the Slack connection token and email passwords a business saves in Foundry are encrypted with AES-256-GCM when they are saved. A key saved before this was introduced is encrypted the next time it is saved. [[CONFIRM: whether Google sign-in tokens stored on user accounts are encrypted; if not, consider encrypting them before publishing]]
-- **Backups.** Database backups are encrypted with AES-256-GCM before they leave the server, and the storage only ever holds the encrypted copy.
+- **Credentials and secrets.** AI and email API keys, the Slack connection token and email passwords a business saves in Foundry are encrypted with AES-256-GCM when they are saved. A key saved before this was introduced is encrypted the next time it is saved. When someone at a customer's business connects their Google account, its token is encrypted the same way. [[CONFIRM: Google tokens for Gitwork's own staff accounts]]
+- **Backups.** Backups sent off-site are encrypted with AES-256-GCM before they leave the server, so the storage only ever holds the encrypted copy.
 - **At rest.** [[DISK ENCRYPTION: confirm whether the server's disks are encrypted at rest; do not claim it until confirmed]]
 
 ## Keeping businesses apart
@@ -31,7 +31,7 @@ Foundry keeps an audit log of significant actions: who did what, and when. A bus
 
 ## Backups and recovery
 
-The database is backed up daily, encrypted, to off-site storage, and a monthly test restores the latest backup to check it is complete. [[BACKUP RETENTION PERIOD AND LOCATION]]
+The database is backed up on our server every week and before every release. [[OFF-SITE BACKUPS: confirm they are switched on before saying so, then give the provider, location and how long they are kept. When on: daily, encrypted, with a monthly test that restores the latest one]]
 
 ## Browser protections
 
