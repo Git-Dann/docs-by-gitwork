@@ -35,7 +35,7 @@ export function PulseSignOffs({ num, scanId, canManage }: { num: string; scanId:
     <section className="widget-card">
       <div className="widget-header">
         <span className="widget-header-label">{num} {"// ONLY A PERSON CAN CONFIRM"}</span>
-        {data && <span className="widget-header-right">{settled} of {SIGN_OFF_QUESTIONS.length} settled</span>}
+        {data && <span className="widget-header-right">{settled} of {SIGN_OFF_QUESTIONS.length}<span className="hidden sm:inline"> settled</span></span>}
       </div>
       <div className="widget-body">
         {isPending ? <div className="h-32 animate-pulse rounded-[6px] bg-[var(--surface-2)]" />
