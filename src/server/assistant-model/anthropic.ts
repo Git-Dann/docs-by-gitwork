@@ -6,6 +6,9 @@
  * request (a 400, on every account) if any of that has changed since. The phone's instructions
  * carry the time of day, so approving an action a minute later is such a change (§494).
  * `drop_block` has the API leave the outdated thinking out and answer, instead of refusing.
+ *
+ * The phone answers on whatever model the business chose, so an older one gets the plain request:
+ * Haiku 4.5 refuses adaptive thinking and an effort level (§497).
  */
 
 import Anthropic from "@anthropic-ai/sdk";
@@ -22,13 +25,16 @@ function stopOf(reason: string | null | undefined): StepResult["stop"] {
 
 export async function anthropicStep(apiKey: string, args: StepArgs): Promise<StepResult> {
   const client = new Anthropic({ apiKey, maxRetries: 2, ...(args.timeoutMs ? { timeout: args.timeoutMs } : {}) });
-  const { alwaysThinks, bindsThinking } = claudeTraits(args.model);
-  const modelParams = args.thinking
+  const { takesEffort, alwaysThinks, bindsThinking, hasFallback } = claudeTraits(args.model);
+  const betas = [...(hasFallback ? ["server-side-fallback-2026-07-01"] : []), ...(bindsThinking ? ["thinking-binding-controls-2026-08-01"] : [])];
+  const modelParams = !takesEffort
+    ? {}
+    : args.thinking
     ? {
         thinking: { type: "adaptive" as const, ...(bindsThinking ? { block_binding: { prefix_mismatch_behavior: "drop_block" as const } } : {}) },
         output_config: { effort: args.effort },
-        betas: ["server-side-fallback-2026-07-01", ...(bindsThinking ? ["thinking-binding-controls-2026-08-01"] : [])],
-        fallbacks: "default" as const,
+        ...(betas.length ? { betas } : {}),
+        ...(hasFallback ? { fallbacks: "default" as const } : {}),
       }
     : { ...(alwaysThinks ? {} : { thinking: { type: "disabled" as const } }), output_config: { effort: args.effort } };
   const params = {

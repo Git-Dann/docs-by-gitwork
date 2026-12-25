@@ -214,7 +214,7 @@ API_KEY=""             # never NEXT_PUBLIC_API_KEY: no longer accepted (§353). 
 # GitHub — required for Pulse repo scans. Read only: Pulse never writes to a repo (§470)
 GITHUB_TOKEN=""        # PAT with repo + metadata read permissions
 
-HEADLESS_BROWSER_LIMIT="" # optional: how many browsers may run at once in one process. Default 6 (§497)
+HEADLESS_BROWSER_LIMIT="" # optional: how many browsers may run at once in one process. Default 6 (§498)
 
 # Encryption — used by the client onboarding flow to encrypt bank details
 # at rest (AES-256-GCM via src/lib/encryption.ts). Generate with:
@@ -1293,4 +1293,5 @@ be resolved by reading. Do not renumber either one.
 - **§494** — AI models that still answer, and a saved one that has gone is swapped
 - **§495** — Prisma 7
 - **§496** — The database image is pinned
-- **§497** — Pulse: a stricter score, leaked keys first, handovers for apps and Laravel, advice in the project's language, and guests kept out of the team's decisions
+- **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
+- **§498** — Pulse: a stricter score, leaked keys first, handovers for apps and Laravel, advice in the project's language, and guests kept out of the team's decisions
