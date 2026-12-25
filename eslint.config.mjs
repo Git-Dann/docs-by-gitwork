@@ -1,16 +1,9 @@
-import { dirname } from "node:path";
-import { fileURLToPath } from "node:url";
-import { FlatCompat } from "@eslint/eslintrc";
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = dirname(__filename);
-
-const compat = new FlatCompat({
-  baseDirectory: __dirname,
-});
+import nextCoreWebVitals from "eslint-config-next/core-web-vitals";
+import nextTypescript from "eslint-config-next/typescript";
 
 const eslintConfig = [
-  ...compat.extends("next/core-web-vitals", "next/typescript"),
+  ...nextCoreWebVitals,
+  ...nextTypescript,
   {
     ignores: [
       "node_modules/**",
@@ -35,6 +28,18 @@ const eslintConfig = [
   },
   {
     rules: {
+      // Rules for the React Compiler, which we don't run (§496). Each of these describes code that
+      // works today and the compiler would skip; there were 277 when they arrived with Next 16.
+      // Turn them back on as part of adopting the compiler. The rest of that set stays on.
+      "react-hooks/set-state-in-effect": "off",
+      "react-hooks/refs": "off",
+      "react-hooks/immutability": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/preserve-manual-memoization": "off",
+      "react-hooks/use-memo": "off",
+      "react-hooks/globals": "off",
+      // Ours are full page loads on purpose: signing in, switching business, starting a download.
+      "@next/next/no-location-assign-relative-destination": "off",
       // A leading underscore marks a parameter or binding that is unused on purpose (a callback's
       // required position, a mock's signature). Everything else unused is still reported.
       "@typescript-eslint/no-unused-vars": [

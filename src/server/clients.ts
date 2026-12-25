@@ -1004,7 +1004,7 @@ export async function createClientRecord(workspaceId: string, input: {
     (proposal) => getClientLookupKey(proposal.clientName) === clientKey,
   ).length;
 
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return toClientListItem({
     id: client.id,
     name: client.name,
@@ -1150,7 +1150,7 @@ export async function updateClientRecord(
     hiddenSlugs,
   );
 
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return toClientListItem(
     updatedClients.find((client) => client.slug === persisted.slug) ?? {
       id: persisted.id,
@@ -1195,7 +1195,7 @@ export async function setClientProductTeam(
     where: { id: client.id },
     data: { productTeamUserIds: clean },
   });
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return clean;
 }
 
@@ -1241,7 +1241,7 @@ export async function restoreClientRecord(workspaceId: string, slug: string, act
     target: `client:${existing.id}`,
     metadata: { clientSlug: slug, clientName: existing.name },
   });
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return true;
 }
 
@@ -1284,7 +1284,7 @@ export async function purgeClientRecord(
     target: `client:${existing.id}`,
     metadata: { clientSlug: slug, clientName: existing.name },
   });
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return "purged";
 }
 
@@ -1315,7 +1315,7 @@ export async function deleteClientRecord(workspaceId: string, slug: string): Pro
     ]);
     // Bust the 60s collection cache so the deleted client disappears immediately — without
     // this the list keeps serving the stale snapshot and the card "doesn't go anywhere".
-    revalidateTag("client-collections");
+    revalidateTag("client-collections", { expire: 0 });
     return true;
   }
 
@@ -1340,7 +1340,7 @@ export async function deleteClientRecord(workspaceId: string, slug: string): Pro
     },
   });
 
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return true;
 }
 
@@ -2408,7 +2408,7 @@ export async function setClientStatus(
     }
   }
 
-  revalidateTag("client-collections");
+  revalidateTag("client-collections", { expire: 0 });
   return toClientListItem({
     id: persisted.id,
     name: persisted.name,

@@ -241,7 +241,7 @@ export async function removeSampleClient(user: EffectiveUser): Promise<void> {
     if (client) {
       await prisma.task.deleteMany({ where: { clientId: client.id, workspaceId: user.workspaceId } });
       await prisma.workspaceClient.delete({ where: { id: client.id } });
-      revalidateTag("client-collections");
+      revalidateTag("client-collections", { expire: 0 });
     }
   }
   await prisma.workspace.update({ where: { id: user.workspaceId }, data: { onboardingSampleClientId: null } });
