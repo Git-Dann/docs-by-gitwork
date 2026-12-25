@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { modelFor } from "@/server/ai-provider";
 import { readSecret } from "@/server/stored-secret";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 
@@ -188,6 +189,9 @@ interface CostWorkspace {
   openaiModel?: string | null;
 }
 
+/** The model the business chose, or what answers in its place once that has been shut down (§494). */
+const modelInUse = (provider: "ANTHROPIC" | "OPENAI", saved: string | null | undefined) => (saved ? modelFor(provider, saved) : null);
+
 async function buildSummary(ws: CostWorkspace): Promise<AiCostSummary> {
   const keys = await resolveAdminKeys(ws);
   const now = new Date();
@@ -195,20 +199,20 @@ async function buildSummary(ws: CostWorkspace): Promise<AiCostSummary> {
 
   providers.push(
     keys.anthropic
-      ? await anthropicCost(keys.anthropic, now, ws.anthropicModel ?? "Claude")
+      ? await anthropicCost(keys.anthropic, now, modelInUse("ANTHROPIC", ws.anthropicModel) ?? "Claude")
       : {
           provider: "ANTHROPIC",
           status: "not_configured",
           today: 0,
           monthToDate: 0,
           currency: "USD",
-          modelLabel: ws.anthropicModel ?? "Claude",
+          modelLabel: modelInUse("ANTHROPIC", ws.anthropicModel) ?? "Claude",
         },
   );
 
   // Only surface OpenAI when an OpenAI admin key exists (most workspaces are Anthropic-only).
   if (keys.openai) {
-    providers.push(await openaiCost(keys.openai, now, ws.openaiModel ?? "OpenAI"));
+    providers.push(await openaiCost(keys.openai, now, modelInUse("OPENAI", ws.openaiModel) ?? "OpenAI"));
   }
 
   return {

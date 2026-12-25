@@ -37,8 +37,9 @@ async function fetchOpenAIModels(apiKey: string): Promise<ModelOption[]> {
   });
   if (!res.ok) throw new Error(`OpenAI API error ${res.status}`);
   const data = (await res.json()) as { data: { id: string }[] };
-  // By shape, not a list of names: a list needs a new line for every generation.
-  const chat = (id: string) => /^(gpt-\d|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct/.test(id) && !isShutDown(id);
+  // By shape, not a list of names: a list needs a new line for every generation. Codex, pro and
+  // deep-research models answer only on OpenAI's other API, so choosing one would stop every feature.
+  const chat = (id: string) => /^(gpt-\d|o\d)/.test(id) && !/audio|realtime|image|transcribe|tts|search|instruct|codex|-pro\b|deep-research/.test(id) && !isShutDown(id);
   return (data.data ?? [])
     .filter((m) => chat(m.id))
     .sort((a, b) => b.id.localeCompare(a.id))
@@ -58,7 +59,8 @@ async function fetchGeminiModels(apiKey: string): Promise<ModelOption[]> {
     .filter(
       (m) =>
         (m.supportedGenerationMethods ?? []).includes("generateContent") &&
-        m.name.includes("gemini"),
+        m.name.includes("gemini") &&
+        !isShutDown(m.name.replace(/^models\//, "")),
     )
     .map((m) => ({
       id: m.name.replace(/^models\//, ""),

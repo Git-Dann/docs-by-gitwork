@@ -75,6 +75,11 @@ describe("a tool it can only be asked for", () => {
     await ask("claude-sonnet-5-6");
     expect(create).toHaveBeenCalledTimes(2);
   });
+  it("counts both calls, because both are billed", async () => {
+    const usage = { input_tokens: 100, output_tokens: 10, cache_read_input_tokens: 5, cache_creation_input_tokens: 1 };
+    create.mockResolvedValue({ stop_reason: "end_turn", content: [], usage });
+    expect((await ask("claude-sonnet-5-6")).usage).toMatchObject({ input_tokens: 200, output_tokens: 20, cache_read_input_tokens: 10, cache_creation_input_tokens: 2 });
+  });
   it("isn't when it answered, was cut off, or the model could be made to", async () => {
     create.mockResolvedValue({ stop_reason: "tool_use", content: [] });
     await ask("claude-sonnet-5-6");
@@ -147,6 +152,24 @@ describe("a model the provider has shut down", () => {
     expect(modelFor("OPENAI", "gpt-5.6-terra")).toBe("gpt-5.6-terra");
     expect(modelFor("ANTHROPIC", " ")).toBe(DEFAULT_MODELS.ANTHROPIC);
   });
+  it("knows every model Settings used to offer that has gone (§497)", () => {
+    const gone = {
+      OPENAI: ["gpt-3.5-turbo", "gpt-3.5-turbo-0125", "gpt-4", "gpt-4-0613", "gpt-4-turbo", "gpt-4-turbo-2024-04-09", "gpt-4.1-nano", "o1", "o1-2024-12-17", "o1-pro", "o3", "o3-2025-04-16", "o3-mini", "o4-mini", "o4-mini-2025-04-16", "gpt-5-chat-latest", "gpt-5.1-codex-max", "gpt-5.2-codex"],
+      GEMINI: ["gemini-1.5-pro", "gemini-2.0-flash-001", "gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-preview-05-20", "gemini-2.5-flash-lite-preview-09-2025", "gemini-3-pro-preview", "gemini-4-argon"],
+      GROQ: ["llama-3.3-70b-versatile", "llama3-8b-8192", "meta-llama/llama-4-scout-17b-16e-instruct", "qwen/qwen3-32b", "groq/compound"],
+    } as const;
+    for (const [provider, ids] of Object.entries(gone)) {
+      for (const id of ids) expect(modelFor(provider as keyof typeof gone, id, day("2026-12-24")), id).not.toBe(id);
+    }
+  });
+  it("doesn't touch their neighbours that still answer", () => {
+    for (const m of ["gpt-4o", "gpt-4.1", "gpt-4.1-mini", "gpt-5.1", "gpt-5.3-codex", "gpt-5.4", "gpt-5.4-mini", "gpt-5.6-sol", "gpt-6-luna"]) expect(modelFor("OPENAI", m, day("2026-12-24"))).toBe(m);
+    for (const m of ["gemini-2.5-flash-lite", "gemini-3-flash-preview", "gemini-3.1-pro-preview", "gemini-3.1-flash-lite", "gemini-4-carbon"]) expect(modelFor("GEMINI", m, day("2026-12-24"))).toBe(m);
+    for (const m of ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]) expect(modelFor("GROQ", m, day("2026-12-24"))).toBe(m);
+  });
+  it("never swaps a model on the business's own server, whatever it's called", () => {
+    for (const m of ["gpt-4", "llama-3.1-8b-instant", "meta-llama/llama-4-scout-17b-16e-instruct"]) expect(modelFor("LOCAL", m)).toBe(m);
+  });
   it("doesn't end a stored chat: it carries on with today's equivalent", () => {
     expect(chatModel("gpt-5-mini")).toBe(ASSISTANT_MODELS.OPENAI.everyday);
     expect(chatModel("gpt-5")).toBe(ASSISTANT_MODELS.OPENAI.deep);
@@ -175,6 +198,22 @@ describe("the phone assistant on a model that ties its thinking to the chat", ()
     });
     await anthropicStep("k", { ...step, model: "claude-sonnet-4-6", thinking: true });
     expect(create.mock.calls[1][0].thinking).toEqual({ type: "adaptive" });
+    expect(create.mock.calls[1][0]).not.toHaveProperty("fallbacks");
+  });
+  it("does the same on Haiku 5.5, which has the rule too, and asks for no fallback", async () => {
+    create.mockResolvedValue({ content: [], stop_reason: "end_turn", usage: {} });
+    await anthropicStep("k", { ...step, model: "claude-haiku-5-5", thinking: true });
+    expect(create.mock.calls[0][0]).toMatchObject({ thinking: { block_binding: { prefix_mismatch_behavior: "drop_block" } }, betas: ["thinking-binding-controls-2026-08-01"] });
+    expect(create.mock.calls[0][0]).not.toHaveProperty("fallbacks");
+    // The setting is refused with thinking off, which is how Dispatch uses Haiku.
+    await anthropicStep("k", { ...step, model: "claude-haiku-5-5", thinking: false });
+    expect(create.mock.calls[1][0].thinking).toEqual({ type: "disabled" });
+    expect(create.mock.calls[1][0]).not.toHaveProperty("betas");
+  });
+  it("sends an older model neither thinking nor an effort level, which it refuses", async () => {
+    create.mockResolvedValue({ content: [], stop_reason: "end_turn", usage: {} });
+    await anthropicStep("k", { ...step, model: "claude-haiku-4-5", thinking: true });
+    for (const k of ["thinking", "output_config", "fallbacks", "betas"]) expect(create.mock.calls[0][0]).not.toHaveProperty(k);
   });
 });
 

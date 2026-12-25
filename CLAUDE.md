@@ -1291,3 +1291,4 @@ be resolved by reading. Do not renumber either one.
 - **§494** — AI models that still answer, and a saved one that has gone is swapped
 - **§495** — Prisma 7
 - **§496** — The database image is pinned
+- **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
