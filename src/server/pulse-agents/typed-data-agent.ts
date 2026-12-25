@@ -152,7 +152,7 @@ async function fill(page: Page, userAgent: string, out: TypedPage & { stored: St
     await page.keyboard.type(value, { delay: 12 });
     const keeps = (held: unknown) => (field.kind === "phone" ? String(held).replace(/\D/g, "").includes(token.slice(-8)) : String(held).toLowerCase().includes(token));
     // A window the page opens takes the keyboard for a moment, and a letter or two goes with it
-    // (§498). So look before leaving the field, and once only, type over what's there.
+    // (§499). So look before leaving the field, and once only, type over what's there.
     if (!keeps(await page.evaluate(heldScript(n))) && (await page.evaluate(focusScript(n, true)))) await page.keyboard.type(value, { delay: 12 });
     if (keeps(await page.evaluate(leaveScript(n)))) out.typed.push(typed);
     else out.refused.push(field.label);

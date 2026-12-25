@@ -10443,7 +10443,7 @@ have saved any model Settings offered, and until §494 that was every OpenAI mod
 - ⚠️ Still not tried against the real services.
 
 
-## §498 — Pulse's typing check types a field again when a pop-up swallowed letters
+## §499 — Pulse's typing check types a field again when a pop-up swallowed letters
 
 One of the browser tests §493 said now passes every time failed again on a busy machine: 6 runs in 24 with
 eight at once. The page opens a window while Pulse is typing, the browser moves the keyboard to it for a

@@ -1292,4 +1292,4 @@ be resolved by reading. Do not renumber either one.
 - **§495** — Prisma 7
 - **§496** — The database image is pinned
 - **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
-- **§498** — Pulse's typing check types a field again when a pop-up swallowed letters
+- **§499** — Pulse's typing check types a field again when a pop-up swallowed letters
