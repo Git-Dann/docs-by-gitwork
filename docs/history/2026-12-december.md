@@ -10513,3 +10513,14 @@ A review ran the shipped engine on real sites and repos and read every answer. F
 - **A journey that can't run three times in a row says so once** (`PulseJourney.stuckAlertedAt`).
 
 Schema is additive: three nullable columns and one index.
+
+
+## §499 — Pulse's typing check types a field again when a pop-up swallowed letters
+
+One of the browser tests §493 said now passes every time failed again on a busy machine: 6 runs in 24 with
+eight at once. The page opens a window while Pulse is typing, the browser moves the keyboard to it for a
+moment, and one to three letters are lost. Pulse saw a half-typed field and reported it as one it couldn't
+test, which a real site that opens a window would have got too.
+
+- It now looks at the field before leaving it. If letters are missing it types once more, over what is
+  there. A field that empties itself is still reported as one it couldn't type in.

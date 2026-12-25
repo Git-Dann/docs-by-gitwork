@@ -18,7 +18,7 @@ import { companyFor } from "@/server/pulse-speed/third-parties";
 import { evaluateTypedData, madeUpValue, typedDataUnavailable, type FieldKind, type OutgoingAttempt, type TypedField, type TypedPage } from "@/server/pulse-privacy/typed-data";
 import type { PulseScanCheckInput } from "@/types/pulse";
 import { openCutOffGateway, type ApproveHost } from "./cut-off-gateway";
-import { FIND_FIELDS_SCRIPT, focusScript, leaveScript, SOCKET_WATCH_SCRIPT } from "./typed-data-scripts";
+import { FIND_FIELDS_SCRIPT, focusScript, heldScript, leaveScript, SOCKET_WATCH_SCRIPT } from "./typed-data-scripts";
 import { COOKIE_WATCH_SCRIPT } from "./cookie-watch-script";
 import { readStored, watchCookieHeaders, type StoredRaw } from "./stored-items";
 
@@ -150,9 +150,11 @@ async function fill(page: Page, userAgent: string, out: TypedPage & { stored: St
     const typed: TypedField = { ...field, value, token };
     if (!(await page.evaluate(focusScript(n)))) { out.refused.push(field.label); continue; }
     await page.keyboard.type(value, { delay: 12 });
-    const held = String(await page.evaluate(leaveScript(n))).toLowerCase();
-    const kept = field.kind === "phone" ? held.replace(/\D/g, "").includes(token.slice(-8)) : held.includes(token);
-    if (kept) out.typed.push(typed);
+    const keeps = (held: unknown) => (field.kind === "phone" ? String(held).replace(/\D/g, "").includes(token.slice(-8)) : String(held).toLowerCase().includes(token));
+    // A window the page opens takes the keyboard for a moment, and a letter or two goes with it
+    // (§499). So look before leaving the field, and once only, type over what's there.
+    if (!keeps(await page.evaluate(heldScript(n))) && (await page.evaluate(focusScript(n, true)))) await page.keyboard.type(value, { delay: 12 });
+    if (keeps(await page.evaluate(leaveScript(n)))) out.typed.push(typed);
     else out.refused.push(field.label);
     await wait(150);
   }

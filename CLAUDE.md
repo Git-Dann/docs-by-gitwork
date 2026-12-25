@@ -1295,3 +1295,4 @@ be resolved by reading. Do not renumber either one.
 - **§496** — The database image is pinned
 - **§497** — Every model that has been shut down is swapped, not only the ones Foundry used
 - **§498** — Pulse: a stricter score, leaked keys first, handovers for apps and Laravel, advice in the project's language, and guests kept out of the team's decisions
+- **§499** — Pulse's typing check types a field again when a pop-up swallowed letters
